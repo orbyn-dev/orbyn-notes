@@ -107,9 +107,12 @@ describe("settings", () => {
     const exportDialog = screen.getByRole("dialog", {
       name: "Export Markdown",
     });
-    fireEvent.click(
-      within(exportDialog).getByRole("button", { name: "Cancel" }),
-    );
+    const cancel = within(exportDialog).getByRole("button", { name: "Cancel" });
+    const exportAction = within(exportDialog).getByRole("button", { name: "Export" });
+    expect(cancel.parentElement).toBe(exportAction.parentElement);
+    expect(cancel.parentElement).toHaveClass("notes-export-actions");
+    expect(cancel.compareDocumentPosition(exportAction) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    fireEvent.click(cancel);
     expect(exportButton).toHaveFocus();
     const eraseButton = within(dialog).getByRole("button", {
       name: "Erase this browser",
