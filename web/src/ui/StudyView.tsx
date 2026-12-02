@@ -887,13 +887,28 @@ export function StudyView({
     if (
       !session ||
       form ||
-      busy ||
       event.defaultPrevented ||
       event.repeat ||
       event.nativeEvent.isComposing
     )
       return;
     const target = event.target as HTMLElement;
+    if (
+      event.key === "Escape" &&
+      !target.closest(
+        'input,textarea,select,dialog,[contenteditable="true"],[role="menu"],[role="listbox"]',
+      )
+    ) {
+      event.preventDefault();
+      event.stopPropagation();
+      if (!busy && !pendingReview.current) {
+        setSession(null);
+        setToast(null);
+        setError("");
+      }
+      return;
+    }
+    if (busy) return;
     // On the first Tab stop, Space reveals a hidden answer; otherwise the
     // button retains its normal keyboard activation.
     if (
