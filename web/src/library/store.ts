@@ -1,4 +1,5 @@
 import { SearchSourceError } from "../search/contracts";
+import { journalChanges, projected, readIndex, syncOwners } from "../sync/model";
 import {
   createSearchAdmission,
   notesSearchData,
@@ -15,6 +16,7 @@ import type {
 import { sameOwnerState, linkToken } from "../links/model";
 import {
   charge,
+  carriesNoteLink,
   inspectLinkDocument,
   scanLinkDocument,
   sameTargets,
@@ -134,6 +136,8 @@ type Context = {
   protectedVersion?: string;
   protectedReceipt?: string;
   collections?: CollectionsState;
+  // True only while the legacy certificate still covers this exact owner state.
+  legacyCertified: boolean;
   sourceWorkUnits?: number;
   sourceEdit?: {
     baseJSON: string;
@@ -184,6 +188,9 @@ export async function openNotesStore(
     } | null = null;
   let searchAdmission: ReturnType<typeof createSearchAdmission> | null = null;
   let state: PersistenceState = { status: "ready" };
+  let pendingWrites = 0;
+  // A failed wave stays failed until a later write succeeds or a new one starts.
+  let writeFailure: string | null = null;
   let channel: BroadcastChannel | null = null;
   const listeners = new Set<() => void>();
   const stopLock = onLock(close);
@@ -211,6 +218,14 @@ export async function openNotesStore(
           /* Observers do not control persistence outcomes. */
         }
       }
+  }
+  function publishPersistence() {
+    state = pendingWrites
+      ? { status: "saving" }
+      : writeFailure
+        ? { status: "failed", message: writeFailure }
+        : { status: "ready" };
+    notify();
   }
   let initial: DeviceRecord;
   try {
@@ -264,19 +279,23 @@ export async function openNotesStore(
     repair?: boolean;
     beforeStage?: () => void;
     signal?: AbortSignal;
+    sync?: { run: (engine: SyncEngine) => unknown; materialize: boolean; readOnly: boolean; requireWritable: boolean };
   }): Promise<T> {
     // Immutable invocation fence: adopting an erase result must not admit queued old work.
     const operationEpoch = handleEpoch,
       operationLockVersion = lockVersion();
     assertOpen();
     options.signal?.throwIfAborted();
-    if (options.change && legacyReadOnly && !options.legacyErase)
+    if ((options.change || options.sync?.requireWritable) && legacyReadOnly && !options.legacyErase)
       throw new LibraryReadOnlyError();
     const secret = await wrappingSecret(initial.wrapKey);
     let result: T | undefined,
       resultingEpoch: string | null = null,
       wrote = false,
-      committed = false;
+      committed = false,
+      libraryChanged = false,
+      // This invocation's own slot in the overlapping-write count.
+      writePending = false;
     // Track explicit owner and validation rejections separately from storage failures.
     let rejectedChange: { error: unknown } | undefined;
     const rejectChange = (error: unknown): never => {
@@ -366,7 +385,7 @@ export async function openNotesStore(
             else recoveryCommon = common;
           }
           if (
-            options.change &&
+            (options.change || options.sync?.requireWritable) &&
             !options.repair &&
             !options.erase &&
             common &&
@@ -399,7 +418,7 @@ export async function openNotesStore(
               "library_missing: Reopen the library before retrying.",
             );
           if (
-            options.change &&
+            (options.change || options.sync?.requireWritable) &&
             (library ?? recoveryCommon) &&
             operationEpoch !== (library ?? recoveryCommon)!.epoch
           )
@@ -414,10 +433,14 @@ export async function openNotesStore(
             recordIdentity: { core: core.identity, library: envelope.identity },
             index,
             skipWrite: false,
+            legacyCertified: false,
             collections: options.collections
               ? readCollectionsForTransaction(engine)
               : undefined,
           };
+          const syncBase = options.change && !options.sync && readIndex(engine).enabled ? structuredClone(ctx.notes) : null;
+          if (options.erase && readIndex(engine).enabled)
+            rejectChange(new Error("Sign out before erasing a library enrolled in the sync test."));
           const annotationBases =
             options.change && library?.anchors.length
               ? new Map(
@@ -437,7 +460,36 @@ export async function openNotesStore(
                 )
               : null;
           const linkSnapshot = library ? ownerSnapshot(ctx) : null;
+          ctx.legacyCertified = Boolean(
+            legacyCertificate &&
+            linkSnapshot &&
+            sameOwnerState(legacyCertificate.snapshot, linkSnapshot),
+          );
           try {
+            if (options.sync) {
+              if (options.sync.requireWritable && !ctx.library) throw new LibraryReadOnlyError();
+              options.sync.run(engine);
+              wrote = !options.sync.readOnly;
+              ctx.skipWrite = true;
+              if (options.sync.materialize) {
+                if (!ctx.library) throw new LibraryReadOnlyError();
+                for (const remote of projected(engine)) {
+                  const existing = ctx.notes.find(note => note.id === remote.id);
+                  // Revisions are local CAS fences, never imported from another device.
+                  if (existing && JSON.stringify({ ...existing, revision: 0 }) === JSON.stringify({ ...remote, revision: 0 })) continue;
+                  const next = { ...remote, revision: (existing?.revision ?? 0) + 1 };
+                  if (!Number.isSafeInteger(next.revision)) throw new Error("Note revision exhausted.");
+                  // The existing v2 library was fully read under the plain
+                  // document policy. Promote it before admitting remote references;
+                  // the normal mutation path below builds and validates the v3 index.
+                  if (ctx.library.version === 2) ctx.library = { ...ctx.library, version: 3, noteLinks: [] };
+                  if (existing) ctx.notes[ctx.notes.indexOf(existing)] = next;
+                  else ctx.notes.push(next);
+                  syncMembership(ctx.library, next, new Date().toISOString());
+                  ctx.skipWrite = false;
+                }
+              }
+            }
             options.change?.(ctx);
           } catch (error) {
             rejectChange(error);
@@ -450,12 +502,7 @@ export async function openNotesStore(
             !options.erase
           ) {
             const work = { utf8Units: ctx.sourceWorkUnits ?? 0, nodeVisits: 0 };
-            if (
-              ctx.library.version === 2 &&
-              legacyCertificate &&
-              linkSnapshot &&
-              sameOwnerState(legacyCertificate.snapshot, linkSnapshot)
-            ) {
+            if (ctx.library.version === 2 && ctx.legacyCertified) {
               ctx.library = { ...ctx.library, version: 3, noteLinks: [] };
             }
             if (ctx.library.version === 3) {
@@ -551,6 +598,9 @@ export async function openNotesStore(
           options.signal?.throwIfAborted();
           options.beforeStage?.();
           const changed = Boolean(options.change && !ctx.skipWrite);
+          libraryChanged ||= changed;
+          // The local note and encrypted sync event commit in one IDB transaction.
+          if (changed && syncBase) journalChanges(engine, syncBase, ctx.notes);
           if (changed && !ctx.library) rejectChange(new LibraryReadOnlyError());
           // Capture the old collections revision while its authenticated owner
           // still exists. Purge and all fresh-key replacements share this IDB put.
@@ -621,10 +671,12 @@ export async function openNotesStore(
           keys.free();
         }
       }
-      if (options.change || options.initialize) {
-        if (options.change) {
-          state = { status: "saving" };
-          notify();
+      if (options.change || options.initialize || (options.sync && !options.sync.readOnly)) {
+        if (options.change && !options.sync) {
+          if (pendingWrites === 0) writeFailure = null;
+          pendingWrites++;
+          writePending = true;
+          publishPersistence();
         }
         await mutateRecord<DeviceRecord>(
           "devices",
@@ -641,9 +693,13 @@ export async function openNotesStore(
         await publishSearch();
         guard();
         if (options.change) {
-          state = { status: "ready" };
-          if (wrote) channel?.postMessage("changed");
-          notify();
+          if (wrote && (!options.sync || libraryChanged)) channel?.postMessage("changed");
+          if (writePending) {
+            writePending = false;
+            pendingWrites--;
+          }
+          if (!options.sync) publishPersistence();
+          else if (libraryChanged) notify();
         }
       } else {
         const record = await readRecord<DeviceRecord>(
@@ -657,22 +713,23 @@ export async function openNotesStore(
       guard();
       return result as T;
     } catch (error) {
-      if (options.change && !closed) {
+      if (options.change && !options.sync && !closed) {
         // A rejected change or a pre-commit cancellation did not write.
-        state =
+        const rejected =
           (rejectedChange && Object.is(rejectedChange.error, error)) ||
           (options.signal?.aborted &&
             error === options.signal.reason &&
-            !committed)
-            ? { status: "ready" }
-            : {
-                status: "failed",
-                message:
-                  error instanceof Error
-                    ? error.message
-                    : "The library could not be saved.",
-              };
-        notify();
+            !committed);
+        if (writePending) {
+          writePending = false;
+          pendingWrites--;
+        }
+        if (!rejected)
+          writeFailure =
+            error instanceof Error
+              ? error.message
+              : "The library could not be saved.";
+        publishPersistence();
       }
       throw error;
     } finally {
@@ -726,10 +783,20 @@ export async function openNotesStore(
       updatedAt: new Date().toISOString(),
     });
     checkedNote(ctx, id, expected, attempted);
-    validateNotes(
-      [attempted],
-      library.version === 3 || legacyCertificate ? "notes" : "plain",
-    );
+    const notesPolicy = library.version === 3 || ctx.legacyCertified;
+    if (notesPolicy) validateNotes([attempted], "notes");
+    else {
+      try {
+        validateNotes([attempted], "plain");
+      } catch (error) {
+        // A reference atom needs the "notes" codec. When the certificate that
+        // proved it is stale, the premise must be verified again rather than
+        // reporting a codec failure.
+        if (legacyCertificate && carriesNoteLink(attempted.document))
+          throw new NoteLinkError("note_link_migration_pending");
+        throw error;
+      }
+    }
     const proof = ctx.sourceEdit;
     const documentChanged = !sameDocument(attempted.document, current.document);
     if (
@@ -762,7 +829,7 @@ export async function openNotesStore(
           )
         : 0;
       const graphUnits =
-        documentChanged && (library.version === 3 || legacyCertificate)
+        documentChanged && (library.version === 3 || ctx.legacyCertified)
           ? (JSON.stringify(current.document).length +
               JSON.stringify(attempted.document).length) *
             6
@@ -1510,6 +1577,16 @@ export async function openNotesStore(
     persistence: () => ({ ...state }),
     close,
   };
+  syncOwners.set(store, async (run, materialize = false, readOnly = false, requireWritable = false) => {
+    if (materialize && readOnly) throw new Error("A read cannot materialize synced notes.");
+    let value: unknown;
+    await access({
+      change: materialize ? () => {} : undefined,
+      sync: { run: engine => { value = run(engine); }, materialize, readOnly, requireWritable },
+      project: () => null,
+    });
+    return value as never;
+  });
   function ownerSnapshot(ctx: Context): LinkOwnerSnapshot {
     return {
       accountId: identity.accountId,
