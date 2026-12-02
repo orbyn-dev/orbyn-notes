@@ -258,6 +258,20 @@ function closeState() {
 }
 
 describe("local Study", () => {
+  it("keeps review content keyboard reachable separately from its actions", async () => {
+    const { store } = memoryStore(true);
+    render(<StudyView store={store} />);
+    fireEvent.click(await screen.findByRole("button", { name: "Study 1 card" }));
+    const content = screen.getByRole("region", { name: "Card content" });
+    expect(content).toHaveAttribute("tabindex", "0");
+    expect(content).toHaveTextContent("Where does glycolysis take place?");
+    expect(content).not.toContainElement(screen.getByRole("button", { name: "Show answer" }));
+    await revealAnswer();
+    const answer = screen.getByRole("region", { name: "Card content" });
+    expect(answer).toHaveTextContent("In the cytoplasm");
+    expect(answer).not.toContainElement(screen.getByRole("button", { name: /^Good/ }));
+  });
+
   it("clears the held source editor when a remote erase replaces the collections epoch", async () => {
     vi.stubGlobal("matchMedia", (query: string) => ({
       matches: query.includes("min-width"),
