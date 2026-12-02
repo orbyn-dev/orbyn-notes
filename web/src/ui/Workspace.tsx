@@ -2279,8 +2279,8 @@ export function Workspace({
           </button>
         </nav>
         <footer>
-          <p title={ecosystem ? "Account sync is enabled for this test. Export a copy before clearing local app data." : storageCopy(!!desktop).encryptedHelp}>
-            ◉ {ecosystem ? "Beta · Account sync test" : "Beta · Local only"}
+          <p role="status" title={ecosystem ? "Account sync is enabled for this test. Export a copy before clearing local app data." : offline ? storageCopy(!!desktop).offline : storageCopy(!!desktop).encryptedHelp}>
+            {offline && !ecosystem ? <><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M4 4l16 16M8 7.5A5.5 5.5 0 0 1 17.4 10 4 4 0 0 1 19.6 17M15 18H7.5a4 4 0 0 1-1.2-7.8" /></svg> Offline · Local only</> : ecosystem ? "◉ Beta · Account sync test" : "◉ Beta · Local only"}
           </p>
           <button
             className="nav"
@@ -2367,7 +2367,7 @@ export function Workspace({
           className="workspace-route"
           inert={searchActive}
         >
-          {offline && module === "notes" && (
+          {offline && (ecosystem || !!newDraft) && module === "notes" && (
             <p className="banner">
               {storageCopy(!!desktop).offline}
             </p>
@@ -2638,10 +2638,11 @@ export function Workspace({
                               ? "Search results"
                               : "All notes"}
                   </h1>
-                  <span className="notes-library-count">
+                  <span className="notes-library-count" role="status">
                     {linkedOnly && linkedQuery?.status !== "ready"
                       ? "Checking links"
                       : `${visible.length} ${visible.length === 1 ? "note" : "notes"}`}
+                    {offline && !ecosystem && <span className="notes-library-offline"> · Offline · Local only</span>}
                   </span>
                 </div>
                 <div className="actions notes-library-toolbar">
@@ -2955,6 +2956,8 @@ export function Workspace({
                 data-note-actor-active={actor.id === selected && !searchActive}
               >
                 <NoteEditor
+                  offline={offline && !ecosystem}
+                  localPresentation={!ecosystem}
                   active={actor.id === selected && !searchActive}
                   key={actor.id}
                   note={actor}

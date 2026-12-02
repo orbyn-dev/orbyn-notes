@@ -78,8 +78,12 @@ export function NoteEditor({
   noteLinks,
   formatNoteLink,
   active = true,
+  offline = false,
+  localPresentation = false,
 }: {
   active?: boolean;
+  offline?: boolean;
+  localPresentation?: boolean;
   formatNoteLink?: NoteLinkCopyFormatter;
   noteLinks?: EditorNoteLinks;
   source?: SourceCardOwners & {
@@ -593,6 +597,7 @@ export function NoteEditor({
     onExport(base.current);
   }
   const actionBlocked = dirty || tagPending || formatDraftPending;
+  const saveStatus = error ? "Couldn’t save" : busy ? "Saving…" : actionBlocked ? "Unsaved changes" : storageCopy(!!desktop).saved;
   // design: notes/save-states
   const chrome = (
     <header
@@ -610,16 +615,14 @@ export function NoteEditor({
         </span>
       </nav>
       <span role="status" className="note-header-status">
-        {!error && !busy && !actionBlocked && (
-          <Check size={13} aria-hidden="true" />
-        )}
-        {error
-          ? "Couldn’t save"
-          : busy
-            ? "Saving…"
-            : actionBlocked
-              ? "Unsaved changes"
-              : storageCopy(!!desktop).saved}
+        {localPresentation ? <>
+          <span className="note-status-announcement">{offline ? "Offline · " : ""}{saveStatus}</span>
+          <span className="note-status-wide" aria-hidden="true">{offline ? "Offline · " : ""}{saveStatus}</span>
+          <span className="note-phone-connectivity" aria-hidden="true">{offline ? "Offline" : ""}</span>
+        </> : <>
+          {!error && !busy && !actionBlocked && <Check size={13} aria-hidden="true" />}
+          {saveStatus}
+        </>}
       </span>
       {noteLinks && (
         <span className="note-header-action">
@@ -946,6 +949,7 @@ export function NoteEditor({
               ?.focus({ preventScroll: true })
           }
         >
+          {localPresentation && <span className="note-phone-save-status" aria-hidden="true">{saveStatus}</span>}
           <span aria-hidden="true">·</span>
           <time dateTime={base.current.updatedAt}>
             Edited{" "}
