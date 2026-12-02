@@ -1268,7 +1268,7 @@ export function StudyView({
                   tabIndex={-1}
                   aria-label={shownAnswer ? "Card answer" : "Card question"}
                 >
-                  <div className="study-flash-content">
+                  <div className="study-flash-content" role="region" aria-label="Card content" tabIndex={0}>
                   <span className="study-caption">
                     {
                       state.decks.find((item) => item.id === shownEntry.deckId)

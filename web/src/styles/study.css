@@ -582,7 +582,17 @@
     padding: 2px 0;
     font-size: 12px;
   }
+  .study-review-body {
+    min-height: 0;
+    padding: 0 16px 24px;
+  }
+  .study-review-stack {
+    height: 100%;
+    min-height: 0;
+  }
   .study-flash {
+    height: 100%;
+    min-height: 0;
     padding: 0;
     background: transparent;
     border-radius: 0;
@@ -594,7 +604,12 @@
     flex-direction: column;
     align-items: center;
     gap: 14px;
-    padding: 36px 20px;
+    flex: 1;
+    min-height: 0;
+    overflow: auto;
+    overscroll-behavior: contain;
+    scroll-behavior: auto;
+    padding: 28px 20px;
     border-radius: 16px;
     background: var(--raise);
   }
@@ -616,9 +631,6 @@
   }
   .study-answer {
     font-size: 17px;
-  }
-  .study-review-body {
-    padding: 12px 16px 32px;
   }
   .study-grades {
     grid-template-columns: repeat(2, minmax(0, 1fr));
