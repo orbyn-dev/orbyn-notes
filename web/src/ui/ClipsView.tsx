@@ -87,6 +87,7 @@ export function ClipsView({
   const urlErrorId = useId(),
     urlInput = useRef<HTMLInputElement>(null),
     [urlError, setUrlError] = useState("");
+  const laterFilter = useRef<HTMLButtonElement>(null);
   const headingLive = useRef(heading);
   headingLive.current = heading;
   const headingOwner = useRef(store);
@@ -899,6 +900,7 @@ export function ClipsView({
         ).map(([key, label, count]) => (
           <button
             key={key}
+            ref={key === "later" ? laterFilter : undefined}
             aria-pressed={filter === key}
             onClick={() => setFilter(key)}
           >
@@ -1041,7 +1043,7 @@ export function ClipsView({
             laterCount > 0 && (
               <>
                 <p>{laterCount} {laterCount === 1 ? "clip" : "clips"} in Read later.</p>
-                <button onClick={() => setFilter("later")}>Open Read later</button>
+                <button onClick={() => { setFilter("later"); laterFilter.current?.focus(); }}>Open Read later</button>
               </>
             )
           ) : (

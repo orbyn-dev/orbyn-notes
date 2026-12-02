@@ -7,6 +7,7 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import userEvent from "@testing-library/user-event";
 import { ClipsView } from "../../src/ui/ClipsView";
 import type {
   Clip,
@@ -691,4 +692,18 @@ it("pluralizes the active Read later count", async () => {
   render(<ClipsView store={f.api} />);
   fireEvent.click(await screen.findByRole("button", { name: /^Unread/ }));
   expect(screen.getByText("2 clips in Read later.")).toBeInTheDocument();
+});
+
+it("moves keyboard focus to Read later after opening it from Unread", async () => {
+  const user = userEvent.setup();
+  const f = fixture([{ ...clip, readAt: new Date().toISOString(), readLater: true }]);
+  render(<ClipsView store={f.api} />);
+  await user.click(await screen.findByRole("button", { name: /^Unread/ }));
+  const action = screen.getByRole("button", { name: "Open Read later" });
+  action.focus();
+  await user.keyboard("{Enter}");
+  const destination = screen.getByRole("button", { name: /^Read later/ });
+  expect(destination).toHaveAttribute("aria-pressed", "true");
+  expect(destination).toHaveFocus();
+  expect(f.prepare).not.toHaveBeenCalled();
 });
