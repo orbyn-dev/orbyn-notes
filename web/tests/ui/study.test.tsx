@@ -8,7 +8,9 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import userEvent from "@testing-library/user-event";
 import { StudyView } from "../../src/ui/StudyView";
+import { SourceError } from "../../src/study/sourceContracts";
 import type {
   CollectionsState,
   CollectionsStore,
@@ -19,7 +21,7 @@ import {
   emptyStudy,
   validateCollections,
 } from "../../src/collections/validation";
-import { createDeck, saveEntry } from "../../src/study/model";
+import { createDeck, deleteEntry, saveEntry } from "../../src/study/model";
 import { checkClose } from "../../src/desktop/closeGuard";
 import { Workspace } from "../../src/ui/Workspace";
 import { openCollectionsStore } from "../../src/collections/store";
@@ -88,7 +90,11 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-function memoryStore(populated = false, sourceNoteId: string | null = null) {
+function memoryStore(
+  populated = false,
+  sourceNoteId: string | null = null,
+  anchoredSource = false,
+) {
   const at = new Date(Date.now() - 60_000);
   let study = emptyStudy("UTC");
   if (populated) {
@@ -101,11 +107,20 @@ function memoryStore(populated = false, sourceNoteId: string | null = null) {
       back: "In the cytoplasm",
       tags: [],
       source: sourceNoteId
-        ? {
-            noteId: sourceNoteId,
-            noteRevision: 1,
-            quote: "Glycolysis takes place in the cytoplasm.",
-          }
+        ? anchoredSource
+          ? {
+              version: 2,
+              noteId: sourceNoteId,
+              noteRevision: 1,
+              quote: "Glycolysis takes place in the cytoplasm.",
+              libraryEpoch: crypto.randomUUID(),
+              anchorId: crypto.randomUUID(),
+            }
+          : {
+              noteId: sourceNoteId,
+              noteRevision: 1,
+              quote: "Glycolysis takes place in the cytoplasm.",
+            }
         : null,
       revision: 1,
     };
@@ -487,19 +502,238 @@ describe("local Study", () => {
     expect(state().study.cards[0]!.schedule.due).toBe(expectedDue);
   });
 
-  it("does not intercept Space on the focused End session button", async () => {
+  it("reveals the answer with Space on the focused End session button", async () => {
+    const user = userEvent.setup();
     const { store } = memoryStore(true);
     render(<StudyView store={store} />);
     fireEvent.click(
       await screen.findByRole("button", { name: "Study 1 card" }),
     );
+    // The ✕ is the review's first Tab stop, and Space shows the answer here.
     const end = screen.getByRole("button", { name: "End session" });
     end.focus();
-    expect(fireEvent.keyDown(end, { key: " " })).toBe(true);
+    await user.keyboard(" ");
+    await finishReveal();
+    expect(screen.getByRole("button", { name: "End session" })).toBeVisible();
+    expect(screen.getByLabelText("Card answer")).toBeVisible();
+    end.focus();
+    await user.keyboard("{Enter}");
     expect(screen.queryByLabelText("Card answer")).not.toBeInTheDocument();
-    fireEvent.click(end);
+  });
+
+  it("ends the review on Escape, like the end-session control", async () => {
+    const { store } = memoryStore(true);
+    render(<StudyView store={store} />);
+    fireEvent.click(
+      await screen.findByRole("button", { name: "Study 1 card" }),
+    );
+    expect(screen.getByLabelText("Card question")).toBeVisible();
+    const view = screen.getByRole("region", { name: "Study" });
+    fireEvent.keyDown(view, { key: "Escape" });
+    expect(screen.queryByLabelText("Card question")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Study 1 card" })).toBeVisible();
+  });
+  it("ends a revealed session with Space on End session", async () => {
+    const user = userEvent.setup();
+    const { store } = memoryStore(true);
+    render(<StudyView store={store} />);
+    await user.click(
+      await screen.findByRole("button", { name: "Study 1 card" }),
+    );
+    await revealAnswer();
+    screen.getByRole("button", { name: "End session" }).focus();
+    await user.keyboard(" ");
+    expect(screen.queryByLabelText("Card answer")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Study 1 card" })).toBeVisible();
+  });
+
+  it("ends a completed session with Space on End session", async () => {
+    const user = userEvent.setup();
+    const { store } = memoryStore(true);
+    render(<StudyView store={store} />);
+    await user.click(
+      await screen.findByRole("button", { name: "Study 1 card" }),
+    );
+    await revealAnswer();
+    await user.click(screen.getByRole("button", { name: /^Good/ }));
+    await screen.findByRole("heading", { name: "Done for today" });
+    screen.getByRole("button", { name: "End session" }).focus();
+    await user.keyboard(" ");
+    expect(
+      screen.queryByRole("heading", { name: "Done for today" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it.each(["Show answer", "End session"])(
+    "ends from focused %s and stops ancestor handlers",
+    async (name) => {
+      const user = userEvent.setup();
+      const ancestor = vi.fn();
+      const { store } = memoryStore(true);
+      render(
+        <div onKeyDown={ancestor}>
+          <StudyView store={store} />
+        </div>,
+      );
+      await user.click(
+        await screen.findByRole("button", { name: "Study 1 card" }),
+      );
+      screen.getByRole("button", { name }).focus();
+      await user.keyboard("{Escape}");
+      expect(screen.queryByLabelText("Card question")).not.toBeInTheDocument();
+      expect(ancestor).not.toHaveBeenCalled();
+    },
+  );
+
+  it("ends from a focused grade control", async () => {
+    const user = userEvent.setup();
+    const { store } = memoryStore(true);
+    render(<StudyView store={store} />);
+    await user.click(
+      await screen.findByRole("button", { name: "Study 1 card" }),
+    );
+    await revealAnswer();
+    screen.getByRole("button", { name: /^Good/ }).focus();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByLabelText("Card answer")).not.toBeInTheDocument();
+  });
+
+  it("ends on Escape immediately after opening a review", async () => {
+    const user = userEvent.setup();
+    const { store } = memoryStore(true);
+    render(<StudyView store={store} />);
+    await user.click(
+      await screen.findByRole("button", { name: "Study 1 card" }),
+    );
+    expect(screen.getByLabelText("Card question")).toBeVisible();
+    expect(screen.getByRole("region", { name: "Study" })).toHaveFocus();
+    await user.keyboard("{Escape}");
     expect(screen.queryByLabelText("Card question")).not.toBeInTheDocument();
   });
+
+  it.each(["grade", "undo"] as const)(
+    "consumes Escape while a %s write is pending without ending the session",
+    async (operation) => {
+      const user = userEvent.setup();
+      const ancestor = vi.fn();
+      const windowHandler = vi.fn();
+      const { store, update, state } = memoryStore(true);
+      let release: (() => void) | undefined;
+      window.addEventListener("keydown", windowHandler);
+      try {
+        render(
+          <div onKeyDown={ancestor}>
+            <StudyView store={store} />
+          </div>,
+        );
+        await user.click(
+          await screen.findByRole("button", { name: "Study 1 card" }),
+        );
+        await revealAnswer();
+        if (operation === "undo") {
+          await user.click(screen.getByRole("button", { name: /^Good/ }));
+          await screen.findByRole("heading", { name: "Done for today" });
+        }
+        const original = update.getMockImplementation()!;
+        const pending = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        update.mockImplementationOnce(async (...args) => {
+          await pending;
+          return original(...args);
+        });
+        await user.click(
+          screen.getByRole("button", {
+            name: operation === "grade" ? /^Good/ : "Undo",
+          }),
+        );
+        await waitFor(() =>
+          expect(
+            screen.getByRole("button", { name: "End session" }),
+          ).toBeDisabled(),
+        );
+        screen.getByRole("region", { name: "Study" }).focus();
+        ancestor.mockClear();
+        windowHandler.mockClear();
+        await user.keyboard("{Escape}");
+        expect(ancestor).not.toHaveBeenCalled();
+        expect(windowHandler).not.toHaveBeenCalled();
+        expect(
+          screen.getByRole("button", { name: "End session" }),
+        ).toBeVisible();
+        if (operation === "grade")
+          expect(screen.getByLabelText("Card answer")).toBeVisible();
+        else
+          expect(
+            screen.getByRole("heading", { name: "Done for today" }),
+          ).toBeVisible();
+        await act(async () => release?.());
+        await waitFor(() => expect(state().study.events).toHaveLength(1));
+        if (operation === "undo")
+          await waitFor(() =>
+            expect(state().study.events[0]!.undoneAt).not.toBeNull(),
+          );
+        else await screen.findByRole("heading", { name: "Done for today" });
+      } finally {
+        await act(async () => release?.());
+        window.removeEventListener("keydown", windowHandler);
+      }
+    },
+  );
+
+  it("keeps a failed grade recoverable across Escape and retries it once", async () => {
+    const user = userEvent.setup();
+    const { store, update, state } = memoryStore(true);
+    render(<StudyView store={store} />);
+    await user.click(
+      await screen.findByRole("button", { name: "Study 1 card" }),
+    );
+    await revealAnswer();
+    update.mockRejectedValueOnce(new Error("Write failed before commit"));
+    await user.click(screen.getByRole("button", { name: /^Good/ }));
+    const reload = await screen.findByRole("button", { name: "Reload" });
+    expect(state().study.events).toHaveLength(0);
+    expect(screen.getByRole("button", { name: "End session" })).toBeDisabled();
+    screen.getByRole("region", { name: "Study" }).focus();
+    await user.keyboard("{Escape}");
+    expect(screen.getByLabelText("Card answer")).toBeVisible();
+    expect(reload).toBeVisible();
+    await user.click(reload);
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /^Good/ })).toBeEnabled(),
+    );
+    screen.getByRole("region", { name: "Study" }).focus();
+    await user.keyboard("{Escape}");
+    expect(screen.getByLabelText("Card answer")).toBeVisible();
+    expect(screen.getByRole("button", { name: "End session" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: /^Good/ }));
+    await screen.findByRole("heading", { name: "Done for today" });
+    expect(update).toHaveBeenCalledTimes(2);
+    expect(state().study.events).toHaveLength(1);
+  });
+
+  it("keeps an unconfirmed grade recoverable when Escape is pressed", async () => {
+    const user = userEvent.setup();
+    const { store, update, state, loseNextCommitResponse } = memoryStore(true);
+    render(<StudyView store={store} />);
+    await user.click(
+      await screen.findByRole("button", { name: "Study 1 card" }),
+    );
+    await revealAnswer();
+    loseNextCommitResponse();
+    await user.click(screen.getByRole("button", { name: /^Good/ }));
+    await screen.findByRole("button", { name: "Reload" });
+    expect(screen.getByRole("button", { name: "End session" })).toBeDisabled();
+    screen.getByRole("region", { name: "Study" }).focus();
+    await user.keyboard("{Escape}");
+    expect(screen.getByRole("button", { name: "Reload" })).toBeVisible();
+    expect(screen.getByLabelText("Card answer")).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Reload" }));
+    await screen.findByRole("heading", { name: "Done for today" });
+    expect(update).toHaveBeenCalledTimes(1);
+    expect(state().study.events).toHaveLength(1);
+  });
+
   it("reconciles a committed grade after a lost response without grading twice", async () => {
     const { store, update, state, loseNextCommitResponse } = memoryStore(true);
     render(<StudyView store={store} />);
@@ -706,5 +940,82 @@ describe("local Study", () => {
     await screen.findByRole("button", { name: "Show streak" });
     expect(state().study.preferences.showStreak).toBe(false);
     expect(screen.queryByText("Streak 0 days")).not.toBeInTheDocument();
+  });
+
+  it("reopens with a fresh owner when deleting a source card reports revocation", async () => {
+    const old = memoryStore(true, crypto.randomUUID(), true);
+    const fresh = memoryStore();
+    const remove = vi
+      .fn()
+      .mockRejectedValue(new SourceError("source_revoked", "Workspace erased"));
+    const reopen = vi.fn(() => rerender(<StudyView store={fresh.store} />));
+    const { rerender } = render(
+      <StudyView
+        store={old.store}
+        onDeleteSourceEntries={remove}
+        onReopen={reopen}
+      />,
+    );
+    await openDeck();
+    fireEvent.click(await screen.findByRole("button", { name: "Card menu" }));
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Delete card" }),
+    );
+    const dialog = await screen.findByRole("dialog", { name: "Delete card?" });
+    const readsBefore = vi.mocked(old.store.read).mock.calls.length;
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Delete card" }),
+    );
+    expect(
+      await screen.findByText("Study is no longer available."),
+    ).toBeVisible();
+    expect(
+      screen.queryByText("Where does glycolysis take place?"),
+    ).not.toBeInTheDocument();
+    expect(
+      screen.queryByRole("button", { name: "Delete card" }),
+    ).not.toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: "Try again" }));
+    expect(reopen).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(fresh.store.read).toHaveBeenCalled());
+    expect(vi.mocked(old.store.read).mock.calls).toHaveLength(readsBefore);
+    expect(remove).toHaveBeenCalledTimes(1);
+  });
+
+  it("deletes a card made from a note through the source owner that releases its anchor", async () => {
+    const { store, state } = memoryStore(true, crypto.randomUUID(), true),
+      entryId = state().study.entries[0]!.id;
+    const remove = vi.fn(async (entryIds: string[], expectedEpoch: string) => {
+      const current = state();
+      expect(entryIds).toEqual([entryId]);
+      expect(expectedEpoch).toBe(current.epoch);
+      return validateCollections({
+        ...current,
+        revision: current.revision + 1,
+        study: deleteEntry(current.study, entryId),
+      });
+    });
+    render(<StudyView store={store} onDeleteSourceEntries={remove} />);
+    await openDeck();
+    fireEvent.click(await screen.findByRole("button", { name: "Card menu" }));
+    fireEvent.click(
+      await screen.findByRole("menuitem", { name: "Delete card" }),
+    );
+    const dialog = await screen.findByRole("dialog", { name: "Delete card?" });
+    fireEvent.click(
+      within(dialog).getByRole("button", { name: "Delete card" }),
+    );
+    await waitFor(() => expect(remove).toHaveBeenCalledTimes(1));
+    expect(remove).toHaveBeenCalledWith([entryId], state().epoch);
+    await waitFor(() =>
+      expect(screen.queryByRole("dialog")).not.toBeInTheDocument(),
+    );
+    expect(
+      screen.queryByRole("button", {
+        name: "Where does glycolysis take place?",
+      }),
+    ).not.toBeInTheDocument();
+    // The fixture Collections writer never ran: the source owner owned the delete.
+    expect(state().study.entries).toHaveLength(1);
   });
 });

@@ -1,5 +1,5 @@
 import { useRouteHeading, type HeadingPresentation } from "./routeHeadingMotion";
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import { zipSync, strToU8 } from "fflate";
 import type {
@@ -13,6 +13,7 @@ import type {
 } from "../clips/contracts";
 import { ClipDuplicateError } from "../clips/contracts";
 import { exportClipsFiles } from "../clips/transfer";
+import { clipUrl } from "../clips/validation";
 import { registerCloseGuard, trackOperation } from "../desktop/closeGuard";
 import { isDesktop } from "../desktop/window";
 import { saveDesktopFile } from "../desktop/files";
@@ -61,6 +62,7 @@ const isConflict = (error: unknown) => {
     "clip_operation_reused",
   ].includes(code);
 };
+// design: notes/read-later
 export function ClipsView({
   store,
   heading,
@@ -82,6 +84,9 @@ export function ClipsView({
   searchInvocation?: number;
   restoreSearchOrigin?: number;
 }) {
+  const urlErrorId = useId(),
+    urlInput = useRef<HTMLInputElement>(null),
+    [urlError, setUrlError] = useState("");
   const headingLive = useRef(heading);
   headingLive.current = heading;
   const headingOwner = useRef(store);
@@ -270,6 +275,7 @@ export function ClipsView({
         setDiscard(null);
         setDuplicate(null);
         setOperationError("");
+        setUrlError("");
         setConflict(false);
         setReloaded(false);
         setBusy(false);
@@ -366,6 +372,7 @@ export function ClipsView({
     draftRef.current = next;
     setDraft(next);
     setOperationError("");
+    if ("url" in patch) setUrlError("");
     setDuplicate(null);
   }
   function openForm() {
@@ -376,6 +383,7 @@ export function ClipsView({
     setDuplicate(null);
     setForm(true);
     setOperationError("");
+    setUrlError("");
   }
   function closeForm() {
     if (pending.current) return;
@@ -538,6 +546,15 @@ export function ClipsView({
   }
   async function save(allowDuplicate = false) {
     if (!current.current || pending.current || operation.current) return;
+    if (!allowDuplicate) {
+      try {
+        clipUrl(draftRef.current.url);
+      } catch {
+        setUrlError("Enter a web link that starts with http:// or https://.");
+        urlInput.current?.focus();
+        return;
+      }
+    }
     const input: ClipActionInput = {
       kind: "create",
       ...structuredClone(draftRef.current),
@@ -688,10 +705,11 @@ export function ClipsView({
       }
     }
   }
-  const { items, active, unread, visible } = useMemo(() => {
+  const { items, active, unread, laterCount, visible } = useMemo(() => {
     const items = snapshot?.clips.items ?? [],
       active = items.filter((item) => !item.archivedAt),
-      unread = active.filter((item) => !item.readAt).length;
+      unread = active.filter((item) => !item.readAt).length,
+      laterCount = active.filter((item) => item.readLater).length;
     const visible = items
       .filter((item) =>
         filter === "archived"
@@ -705,7 +723,7 @@ export function ClipsView({
           Date.parse(b.createdAt) - Date.parse(a.createdAt) ||
           a.id.localeCompare(b.id),
       );
-    return { items, active, unread, visible };
+    return { items, active, unread, laterCount, visible };
   }, [snapshot, filter]);
   const item = items.find((item) => item.id === selected),
     undoItem =
@@ -870,7 +888,7 @@ export function ClipsView({
             [
               "later",
               "Read later",
-              active.filter((item) => item.readLater).length,
+              laterCount,
             ],
             [
               "archived",
@@ -1014,20 +1032,27 @@ export function ClipsView({
             {filter === "archived"
               ? "No archived clips"
               : filter === "unread"
-                ? "No unread clips"
+                ? "Nothing unread"
                 : filter === "later"
-                  ? "Nothing in read later"
+                  ? "Nothing in Read later"
                   : "No clips yet"}
           </h2>
-          <p>
-            {filter === "archived"
-              ? "Archived clips appear here."
-              : filter === "unread"
-                ? "You’re all caught up."
+          {filter === "unread" ? (
+            laterCount > 0 && (
+              <>
+                <p>{laterCount} {laterCount === 1 ? "clip" : "clips"} in Read later.</p>
+                <button onClick={() => setFilter("later")}>Open Read later</button>
+              </>
+            )
+          ) : (
+            <p>
+              {filter === "archived"
+                ? "Clips you archive appear here."
                 : filter === "later"
-                  ? "Clips you mark for read later appear here."
+                  ? "Mark a clip Read later to keep it here."
                   : "Save a link and any text you want to keep. Orbyn does not fetch the page in this version."}
-          </p>
+            </p>
+          )}
           {filter === "all" && (
             <button onClick={openForm} disabled={busy || !!operation.current}>
               Save a link
@@ -1049,12 +1074,20 @@ export function ClipsView({
               URL
               <input
                 aria-label="Clip URL"
+                ref={urlInput}
                 autoFocus
+                aria-invalid={urlError ? true : undefined}
+                aria-describedby={urlError ? urlErrorId : undefined}
                 value={draft.url}
                 disabled={busy || !!operation.current || !!duplicate}
                 onChange={(event) => change({ url: event.target.value })}
               />
             </label>
+            {urlError && (
+              <p className="error" id={urlErrorId} role="alert">
+                {urlError}
+              </p>
+            )}
             <label>
               Title (optional)
               <input

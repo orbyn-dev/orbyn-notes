@@ -63,8 +63,12 @@ export function clipUrl(value: unknown): {
 } {
   text(value, CLIP_LIMITS.url);
   if (!safeHref(value)) invalid();
+  // The raw text before the first path/query/fragment delimiter is the
+  // authority as other parsers may read it, so a backslash there is ambiguous
+  // (it can hide a host). A backslash after "/", "?" or "#" cannot.
   const authority = /^https?:\/\/([^/?#]*)/i.exec(value)?.[1];
-  if (!authority || authority.includes("@") || value.includes("\\")) invalid();
+  if (!authority || authority.includes("@") || authority.includes("\\"))
+    invalid();
   let url: URL;
   try {
     url = new URL(value);
@@ -85,6 +89,28 @@ export function clipUrl(value: unknown): {
     canonicalUrl: url.toString(),
     hostname: url.hostname,
   };
+}
+/** Duplicate detection only. The stored `canonicalUrl` keeps the shape older
+ * rows were written with, so the address noise BE-13 names is resolved here
+ * instead: WHATWG `URL` already drops the fragment, lower-cases the host, drops
+ * a default port and fills a bare origin, and this also ignores a trailing path
+ * slash and the `utm_*` tracking family. Documented differences stay distinct
+ * (scheme, host, port, path case and every other query parameter). */
+export function clipIdentity(value: string): string {
+  const url = new URL(value);
+  url.hash = "";
+  if (url.pathname !== "/") {
+    const path = url.pathname.replace(/\/+$/, "");
+    url.pathname = path || "/";
+  }
+  const components = url.search.slice(1).split("&");
+  const kept = components.filter((component) => {
+    const key = new URLSearchParams(`?${component}`).keys().next().value;
+    return key !== undefined && !/^utm_/i.test(key);
+  });
+  if (kept.length !== components.length)
+    url.search = kept.length ? `?${kept.join("&")}` : "";
+  return url.toString();
 }
 export function validateClipAction(value: unknown): ClipActionInput {
   if (!value || typeof value !== "object") invalid();

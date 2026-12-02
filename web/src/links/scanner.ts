@@ -67,6 +67,22 @@ export function scanLinkDocument(
     .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
     .map(([, row]) => row);
 }
+/** Detects reference atoms without charging work or validating their targets. */
+export function carriesNoteLink(document: unknown): boolean {
+  const queue: unknown[] = [document];
+  let visits = 0;
+  while (queue.length) {
+    const node = queue.pop();
+    if (!node || typeof node !== "object") continue;
+    if (++visits > NOTE_LINK_LIMITS.documentNodes) return false;
+    const value = node as RichNode;
+    if (value.type === "noteLink") return true;
+    if (Array.isArray(value.content))
+      for (let i = value.content.length - 1; i >= 0; i--)
+        queue.push(value.content[i]);
+  }
+  return false;
+}
 export function validateLinkRows(
   input: unknown,
   notes: readonly { id: string; revision: number }[],
@@ -151,14 +167,25 @@ export async function scanLinkDocumentAsync(
     fresh();
     const node = queue.pop()!;
     charge(work, 0, 1);
-    if (snippet && snippet.text.length < 160)
-      snippet.text += (
-        node.type === "noteLink"
-          ? "Note reference"
-          : node.type === "hardBreak"
-            ? "\n"
-            : (node.text ?? "")
-      ).slice(0, 160 - snippet.text.length);
+    if (snippet) {
+      // Separate adjacent blocks so their text never runs together. Only nodes
+      // with children are block containers; inline children carry text.
+      if (
+        node.content &&
+        snippet.text &&
+        !/\s$/.test(snippet.text) &&
+        snippet.text.length < 160
+      )
+        snippet.text += " ";
+      if (snippet.text.length < 160)
+        snippet.text += (
+          node.type === "noteLink"
+            ? "Note reference"
+            : node.type === "hardBreak"
+              ? "\n"
+              : (node.text ?? "")
+        ).slice(0, 160 - snippet.text.length);
+    }
     if (node.type === "noteLink") {
       const target = validateNoteTarget(node.attrs?.target),
         key = targetKey(target),
