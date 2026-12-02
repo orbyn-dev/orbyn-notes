@@ -204,7 +204,7 @@ it("retains newer edits while an earlier conflict copy is being persisted", asyn
 
 it("keeps offline connectivity separate from save failure and reconnects", async () => {
   const store = { update: vi.fn().mockRejectedValue(new Error("Storage denied")) } as unknown as NotesStore;
-  const props = { note: initial, store, onSaved: vi.fn(), onBack: vi.fn(), onTrash: vi.fn(), onExport: vi.fn() };
+  const props = { note: initial, store, onSaved: vi.fn(), onBack: vi.fn(), onTrash: vi.fn(), onExport: vi.fn(), localPresentation: true };
   const view = render(<NoteEditor {...props} offline />);
   expect(document.querySelector(".note-header-status")).toHaveTextContent("Offline · Saved in this browser");
   fireEvent.change(screen.getByLabelText("Note title"), { target: { value: "Keep this draft" } });
@@ -214,4 +214,15 @@ it("keeps offline connectivity separate from save failure and reconnects", async
   view.rerender(<NoteEditor {...props} offline={false} />);
   expect(document.querySelector(".note-header-status")).toHaveTextContent("Couldn’t save");
   expect(document.querySelector(".note-header-status")).not.toHaveTextContent("Offline");
+});
+
+it("provides a stable phone save receipt in metadata and one live status", () => {
+  const props = { note: initial, store: {} as NotesStore, onSaved: vi.fn(), onBack: vi.fn(), onTrash: vi.fn(), onExport: vi.fn(), localPresentation: true };
+  const view = render(<NoteEditor {...props} offline />);
+  expect(document.querySelector(".note-metadata .note-phone-save-status")).toHaveTextContent("Saved in this browser");
+  expect(document.querySelector(".note-header-status .note-phone-connectivity")).toHaveTextContent("Offline");
+  expect(document.querySelectorAll(".note-editor-header [role=status]")).toHaveLength(1);
+  view.rerender(<NoteEditor {...props} offline={false} />);
+  expect(document.querySelector(".note-metadata .note-phone-save-status")).toHaveTextContent("Saved in this browser");
+  expect(document.querySelector(".note-header-status .note-phone-connectivity")).toBeEmptyDOMElement();
 });

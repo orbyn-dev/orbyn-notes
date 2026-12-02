@@ -145,3 +145,16 @@ it("preserves the account sync test offline banner", async () => {
   expect(document.querySelector(".sidebar footer p")).toHaveTextContent("Account sync test");
   expect(document.querySelector(".notes-library-count")).not.toHaveTextContent("Offline");
 });
+
+it("retains the offline banner while creating a note", async () => {
+  workspace();
+  await screen.findByRole("heading", { name: "All notes" });
+  act(() => {
+    vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    window.dispatchEvent(new Event("offline"));
+  });
+  fireEvent.click(screen.getByRole("main").querySelector(".notes-library-toolbar button[aria-label='List view']")!);
+  fireEvent.click(screen.getAllByRole("button", { name: "New note" })[0]!);
+  expect(await screen.findByRole("region", { name: "New note" })).toBeInTheDocument();
+  expect(document.querySelector(".workspace-route > .banner")).toHaveTextContent("You’re offline");
+});

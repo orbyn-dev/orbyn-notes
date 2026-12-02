@@ -2366,7 +2366,7 @@ export function Workspace({
           className="workspace-route"
           inert={searchActive}
         >
-          {offline && ecosystem && module === "notes" && (
+          {offline && (ecosystem || !!newDraft) && module === "notes" && (
             <p className="banner">
               {storageCopy(!!desktop).offline}
             </p>
@@ -2956,6 +2956,7 @@ export function Workspace({
               >
                 <NoteEditor
                   offline={offline && !ecosystem}
+                  localPresentation={!ecosystem}
                   active={actor.id === selected && !searchActive}
                   key={actor.id}
                   note={actor}

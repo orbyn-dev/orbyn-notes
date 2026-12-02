@@ -79,9 +79,11 @@ export function NoteEditor({
   formatNoteLink,
   active = true,
   offline = false,
+  localPresentation = false,
 }: {
   active?: boolean;
   offline?: boolean;
+  localPresentation?: boolean;
   formatNoteLink?: NoteLinkCopyFormatter;
   noteLinks?: EditorNoteLinks;
   source?: SourceCardOwners & {
@@ -595,6 +597,7 @@ export function NoteEditor({
     onExport(base.current);
   }
   const actionBlocked = dirty || tagPending || formatDraftPending;
+  const saveStatus = error ? "Couldn’t save" : busy ? "Saving…" : actionBlocked ? "Unsaved changes" : storageCopy(!!desktop).saved;
   // design: notes/save-states
   const chrome = (
     <header
@@ -612,17 +615,14 @@ export function NoteEditor({
         </span>
       </nav>
       <span role="status" className="note-header-status">
-        {!offline && !error && !busy && !actionBlocked && (
-          <Check size={13} aria-hidden="true" />
-        )}
-        {offline && <><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M4 4l16 16M8 7.5A5.5 5.5 0 0 1 17.4 10 4 4 0 0 1 19.6 17M15 18H7.5a4 4 0 0 1-1.2-7.8" /></svg>Offline · </>}
-        {error
-          ? "Couldn’t save"
-          : busy
-            ? "Saving…"
-            : actionBlocked
-              ? "Unsaved changes"
-              : storageCopy(!!desktop).saved}
+        {localPresentation ? <>
+          <span className="note-status-announcement">{offline ? "Offline · " : ""}{saveStatus}</span>
+          <span className="note-status-wide" aria-hidden="true">{offline ? "Offline · " : ""}{saveStatus}</span>
+          <span className="note-phone-connectivity" aria-hidden="true">{offline ? "Offline" : ""}</span>
+        </> : <>
+          {!error && !busy && !actionBlocked && <Check size={13} aria-hidden="true" />}
+          {saveStatus}
+        </>}
       </span>
       {noteLinks && (
         <span className="note-header-action">
@@ -949,6 +949,7 @@ export function NoteEditor({
               ?.focus({ preventScroll: true })
           }
         >
+          {localPresentation && <span className="note-phone-save-status" aria-hidden="true">{saveStatus}</span>}
           <span aria-hidden="true">·</span>
           <time dateTime={base.current.updatedAt}>
             Edited{" "}
