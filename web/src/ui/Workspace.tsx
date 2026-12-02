@@ -94,6 +94,7 @@ import { TagsView } from "./TagsView";
 import { VersionHistory } from "./VersionHistory";
 import { LibraryActionFeedback, useLibraryAction } from "./libraryAction";
 import "../styles/library.css";
+import "../styles/notes-export-actions.css";
 import "../styles/desktop-note-split.css";
 import { NoteTagPills } from "./CompactNoteTags";
 import { SearchView, type SearchTab } from "./SearchView";
@@ -3296,16 +3297,18 @@ export function Workspace({
             identity tokens, not access grants. Markdown import does not restore
             the note-link graph.
           </p>
-          <button disabled={exportBusy} onClick={() => setExportNotes(null)}>
-            Cancel
-          </button>
-          <button
-            disabled={exportBusy}
-            className="primary"
-            onClick={() => void prepareExport()}
-          >
-            Export
-          </button>
+          <div className="notes-export-actions">
+            <button disabled={exportBusy} onClick={() => setExportNotes(null)}>
+              Cancel
+            </button>
+            <button
+              disabled={exportBusy}
+              className="primary"
+              onClick={() => void prepareExport()}
+            >
+              Export
+            </button>
+          </div>
         </Dialog>
       )}
       {erase && (
