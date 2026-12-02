@@ -201,3 +201,17 @@ it("retains newer edits while an earlier conflict copy is being persisted", asyn
   ).toBeVisible();
   expect(screen.queryByText("Saved in this browser")).not.toBeInTheDocument();
 });
+
+it("keeps offline connectivity separate from save failure and reconnects", async () => {
+  const store = { update: vi.fn().mockRejectedValue(new Error("Storage denied")) } as unknown as NotesStore;
+  const props = { note: initial, store, onSaved: vi.fn(), onBack: vi.fn(), onTrash: vi.fn(), onExport: vi.fn() };
+  const view = render(<NoteEditor {...props} offline />);
+  expect(document.querySelector(".note-header-status")).toHaveTextContent("Offline · Saved in this browser");
+  fireEvent.change(screen.getByLabelText("Note title"), { target: { value: "Keep this draft" } });
+  await screen.findByText("Storage denied");
+  expect(document.querySelector(".note-header-status")).toHaveTextContent("Offline · Couldn’t save");
+  expect(screen.getByLabelText("Note title")).toHaveValue("Keep this draft");
+  view.rerender(<NoteEditor {...props} offline={false} />);
+  expect(document.querySelector(".note-header-status")).toHaveTextContent("Couldn’t save");
+  expect(document.querySelector(".note-header-status")).not.toHaveTextContent("Offline");
+});

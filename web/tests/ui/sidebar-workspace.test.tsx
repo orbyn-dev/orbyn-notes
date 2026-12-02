@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { Workspace } from "../../src/ui/Workspace";
 import type { NotesStore } from "../../src/domain/contracts";
+import { EcosystemContextForTests } from "../../src/sync/Provider";
 
 let wide = true;
 const mediaListeners = new Set<() => void>();
@@ -23,7 +24,7 @@ afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
 });
-function workspace() {
+function workspace(accountSync = false) {
   const unsupported = vi.fn(async () => {
     throw new Error("Unexpected domain mutation");
   });
@@ -39,7 +40,7 @@ function workspace() {
     persistence: () => ({ status: "ready" }),
     close: vi.fn(),
   };
-  const view = render(
+  const component = (
     <Workspace
       store={store}
       session={{
@@ -49,8 +50,10 @@ function workspace() {
         deviceState: "trusted",
       }}
       onSignOut={async () => {}}
-    />,
+    />
   );
+  const controller = { getSnapshot: () => null, subscribe: () => () => {}, syncNow: vi.fn(), link: vi.fn() };
+  const view = render(accountSync ? <EcosystemContextForTests.Provider value={controller as never}>{component}</EcosystemContextForTests.Provider> : component);
   return { view, unsupported };
 }
 it("persists only the width preference and restores it on remount without a domain write", async () => {
@@ -110,4 +113,35 @@ it("removes resizing on narrow layouts and restores the wide width when returnin
     "aria-valuenow",
     "240",
   );
+});
+
+it("moves local offline status into existing slots and restores them on reconnect", async () => {
+  workspace();
+  await screen.findByRole("heading", { name: "All notes" });
+  act(() => {
+    vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    window.dispatchEvent(new Event("offline"));
+  });
+  expect(screen.getByText("Offline · Local only")).toBeInTheDocument();
+  expect(document.querySelector(".workspace-route > .banner")).toBeNull();
+  expect(document.querySelector(".notes-library-count")).toHaveTextContent("Offline · Local only");
+  act(() => {
+    vi.spyOn(navigator, "onLine", "get").mockReturnValue(true);
+    window.dispatchEvent(new Event("online"));
+  });
+  expect(screen.queryByText("Offline · Local only")).not.toBeInTheDocument();
+  expect(document.querySelector(".notes-library-count")).not.toHaveTextContent("Offline");
+});
+
+
+it("preserves the account sync test offline banner", async () => {
+  workspace(true);
+  await screen.findByRole("heading", { name: "All notes" });
+  act(() => {
+    vi.spyOn(navigator, "onLine", "get").mockReturnValue(false);
+    window.dispatchEvent(new Event("offline"));
+  });
+  expect(document.querySelector(".workspace-route > .banner")).toHaveTextContent("You’re offline");
+  expect(document.querySelector(".sidebar footer p")).toHaveTextContent("Account sync test");
+  expect(document.querySelector(".notes-library-count")).not.toHaveTextContent("Offline");
 });

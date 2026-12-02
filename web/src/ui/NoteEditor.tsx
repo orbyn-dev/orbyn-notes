@@ -78,8 +78,10 @@ export function NoteEditor({
   noteLinks,
   formatNoteLink,
   active = true,
+  offline = false,
 }: {
   active?: boolean;
+  offline?: boolean;
   formatNoteLink?: NoteLinkCopyFormatter;
   noteLinks?: EditorNoteLinks;
   source?: SourceCardOwners & {
@@ -610,9 +612,10 @@ export function NoteEditor({
         </span>
       </nav>
       <span role="status" className="note-header-status">
-        {!error && !busy && !actionBlocked && (
+        {!offline && !error && !busy && !actionBlocked && (
           <Check size={13} aria-hidden="true" />
         )}
+        {offline && <><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M4 4l16 16M8 7.5A5.5 5.5 0 0 1 17.4 10 4 4 0 0 1 19.6 17M15 18H7.5a4 4 0 0 1-1.2-7.8" /></svg>Offline · </>}
         {error
           ? "Couldn’t save"
           : busy
