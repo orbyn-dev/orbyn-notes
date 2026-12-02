@@ -2227,7 +2227,7 @@ export function Workspace({
               </button>
             </>
           )}
-          <p className="group">Tags</p>
+          {tags.length > 0 && <p className="group">Tags</p>}
           {tags.map((t, index) => {
             const count = notes.filter(
               (note) => !note.trashedAt && note.tags.includes(t),

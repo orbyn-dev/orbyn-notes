@@ -170,6 +170,26 @@ function workspace(api: NotesLibrary, synced = false) {
   );
 }
 
+it.each([false, true])("hides the empty Tags group with notes present: %s", async (hasNotes) => {
+  const empty = { ...snapshot, notes: hasNotes ? [{ ...note, tags: [] }] : [], tags: [], metadata: [] };
+  workspace(library({ read: vi.fn(async () => ({ mode: "ready" as const, snapshot: empty })) }));
+  const nav = await screen.findByRole("complementary", { name: "Notes navigation" });
+  await screen.findByRole("heading", { name: "All notes" });
+  expect(within(nav).queryByText("Tags", { selector: ".group" })).not.toBeInTheDocument();
+  expect(within(nav).getByRole("button", { name: "Manage tags" })).toBeEnabled();
+  expect(within(nav).getByRole("button", { name: /^Trash/ })).toBeEnabled();
+});
+
+it("keeps an unused stored tag available for filtering", async () => {
+  const unused = { ...snapshot, notes: [], metadata: [] };
+  workspace(library({ read: vi.fn(async () => ({ mode: "ready" as const, snapshot: unused })) }));
+  const nav = await screen.findByRole("complementary", { name: "Notes navigation" });
+  const tag = await within(nav).findByRole("button", { name: "Trip, 0 notes" });
+  expect(within(nav).getByText("Tags", { selector: ".group" })).toBeInTheDocument();
+  fireEvent.click(tag);
+  expect(tag).toHaveAttribute("aria-current", "page");
+});
+
 it("explains retained synced copies and blocks permanent erase in the sync test", async () => {
   const api = library();
   workspace(api, true);
