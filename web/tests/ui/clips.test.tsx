@@ -7,6 +7,7 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import userEvent from "@testing-library/user-event";
 import { ClipsView } from "../../src/ui/ClipsView";
 import type {
   Clip,
@@ -618,6 +619,24 @@ it("initializes persisted reader preferences when Clips opens before the editor 
   expect(f.prepare).not.toHaveBeenCalled();
   localStorage.removeItem("notes.editor.v1");
 });
+it.each([
+  ["Read later", "Nothing in Read later", "Mark a clip Read later to keep it here."],
+  ["Archived", "No archived clips", "Clips you archive appear here."],
+])("words the empty %s filter on its own with no Save a link action", async (label, heading, body) => {
+  const f = fixture([{ ...clip, readAt: new Date().toISOString() }]);
+  render(<ClipsView store={f.api} />);
+  await screen.findByRole("button", { name: /^Unread/ });
+  fireEvent.click(screen.getByRole("button", { name: new RegExp(`^${label}`) }));
+  expect(screen.getByRole("heading", { name: heading })).toBeInTheDocument();
+  expect(screen.getByText(body)).toBeInTheDocument();
+  expect(screen.queryByText(/Orbyn does not fetch/)).not.toBeInTheDocument();
+  expect(screen.getAllByRole("button", { name: "Save a link" })).toHaveLength(1);
+});
+it("keeps the Save a link empty state for All", async () => {
+  render(<ClipsView store={fixture().api} />);
+  expect(await screen.findByRole("heading", { name: "No clips yet" })).toBeInTheDocument();
+  expect(screen.getAllByRole("button", { name: "Save a link" })).toHaveLength(2);
+});
 it.each(["javascript:void(0)", "not a url"])(
   "ties the same inline URL error to the field for %s",
   async (value) => {
@@ -643,3 +662,48 @@ it.each(["javascript:void(0)", "not a url"])(
     ).not.toBeInTheDocument();
   },
 );
+
+it("shows the active Read later count and opens that filter from empty Unread", async () => {
+  const f = fixture([
+    { ...clip, id: "a", readAt: new Date().toISOString(), readLater: true },
+    { ...clip, id: "b", readAt: new Date().toISOString(), readLater: true, archivedAt: new Date().toISOString() },
+  ]);
+  render(<ClipsView store={f.api} />);
+  fireEvent.click(await screen.findByRole("button", { name: /^Unread/ }));
+  expect(screen.getByRole("heading", { name: "Nothing unread" })).toBeInTheDocument();
+  expect(screen.getByText("1 clip in Read later.")).toBeInTheDocument();
+  fireEvent.click(screen.getByRole("button", { name: "Open Read later" }));
+  expect(screen.getByRole("button", { name: /^Read later/ })).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByRole("button", { name: /Real source title/ })).toBeInTheDocument();
+});
+it("omits the unavailable Read later action when only archived items are flagged", async () => {
+  const f = fixture([{ ...clip, archivedAt: new Date().toISOString(), readLater: true }]);
+  render(<ClipsView store={f.api} />);
+  fireEvent.click(await screen.findByRole("button", { name: /^Unread/ }));
+  expect(screen.getByRole("heading", { name: "Nothing unread" })).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Open Read later" })).not.toBeInTheDocument();
+  expect(screen.getAllByRole("button", { name: "Save a link" })).toHaveLength(1);
+});
+it("pluralizes the active Read later count", async () => {
+  const f = fixture([
+    { ...clip, id: "a", readAt: new Date().toISOString(), readLater: true },
+    { ...clip, id: "b", readAt: new Date().toISOString(), readLater: true },
+  ]);
+  render(<ClipsView store={f.api} />);
+  fireEvent.click(await screen.findByRole("button", { name: /^Unread/ }));
+  expect(screen.getByText("2 clips in Read later.")).toBeInTheDocument();
+});
+
+it("moves keyboard focus to Read later after opening it from Unread", async () => {
+  const user = userEvent.setup();
+  const f = fixture([{ ...clip, readAt: new Date().toISOString(), readLater: true }]);
+  render(<ClipsView store={f.api} />);
+  await user.click(await screen.findByRole("button", { name: /^Unread/ }));
+  const action = screen.getByRole("button", { name: "Open Read later" });
+  action.focus();
+  await user.keyboard("{Enter}");
+  const destination = screen.getByRole("button", { name: /^Read later/ });
+  expect(destination).toHaveAttribute("aria-pressed", "true");
+  expect(destination).toHaveFocus();
+  expect(f.prepare).not.toHaveBeenCalled();
+});

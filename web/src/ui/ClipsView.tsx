@@ -87,6 +87,7 @@ export function ClipsView({
   const urlErrorId = useId(),
     urlInput = useRef<HTMLInputElement>(null),
     [urlError, setUrlError] = useState("");
+  const laterFilter = useRef<HTMLButtonElement>(null);
   const headingLive = useRef(heading);
   headingLive.current = heading;
   const headingOwner = useRef(store);
@@ -705,10 +706,11 @@ export function ClipsView({
       }
     }
   }
-  const { items, active, unread, visible } = useMemo(() => {
+  const { items, active, unread, laterCount, visible } = useMemo(() => {
     const items = snapshot?.clips.items ?? [],
       active = items.filter((item) => !item.archivedAt),
-      unread = active.filter((item) => !item.readAt).length;
+      unread = active.filter((item) => !item.readAt).length,
+      laterCount = active.filter((item) => item.readLater).length;
     const visible = items
       .filter((item) =>
         filter === "archived"
@@ -722,7 +724,7 @@ export function ClipsView({
           Date.parse(b.createdAt) - Date.parse(a.createdAt) ||
           a.id.localeCompare(b.id),
       );
-    return { items, active, unread, visible };
+    return { items, active, unread, laterCount, visible };
   }, [snapshot, filter]);
   const item = items.find((item) => item.id === selected),
     undoItem =
@@ -887,7 +889,7 @@ export function ClipsView({
             [
               "later",
               "Read later",
-              active.filter((item) => item.readLater).length,
+              laterCount,
             ],
             [
               "archived",
@@ -898,6 +900,7 @@ export function ClipsView({
         ).map(([key, label, count]) => (
           <button
             key={key}
+            ref={key === "later" ? laterFilter : undefined}
             aria-pressed={filter === key}
             onClick={() => setFilter(key)}
           >
@@ -1031,18 +1034,32 @@ export function ClipsView({
             {filter === "archived"
               ? "No archived clips"
               : filter === "unread"
-                ? "No unread clips"
+                ? "Nothing unread"
                 : filter === "later"
-                  ? "Nothing in read later"
+                  ? "Nothing in Read later"
                   : "No clips yet"}
           </h2>
-          <p>
-            Save a link and any text you want to keep. Orbyn does not fetch the
-            page in this version.
-          </p>
-          <button onClick={openForm} disabled={busy || !!operation.current}>
-            Save a link
-          </button>
+          {filter === "unread" ? (
+            laterCount > 0 && (
+              <>
+                <p>{laterCount} {laterCount === 1 ? "clip" : "clips"} in Read later.</p>
+                <button onClick={() => { setFilter("later"); laterFilter.current?.focus(); }}>Open Read later</button>
+              </>
+            )
+          ) : (
+            <p>
+              {filter === "archived"
+                ? "Clips you archive appear here."
+                : filter === "later"
+                  ? "Mark a clip Read later to keep it here."
+                  : "Save a link and any text you want to keep. Orbyn does not fetch the page in this version."}
+            </p>
+          )}
+          {filter === "all" && (
+            <button onClick={openForm} disabled={busy || !!operation.current}>
+              Save a link
+            </button>
+          )}
         </div>
       )}
       {form && (
