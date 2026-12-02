@@ -611,6 +611,76 @@ describe("local Study", () => {
     expect(screen.queryByLabelText("Card question")).not.toBeInTheDocument();
   });
 
+  it.each(["grade", "undo"] as const)(
+    "consumes Escape while a %s write is pending without ending the session",
+    async (operation) => {
+      const user = userEvent.setup();
+      const ancestor = vi.fn();
+      const windowHandler = vi.fn();
+      const { store, update, state } = memoryStore(true);
+      let release: (() => void) | undefined;
+      window.addEventListener("keydown", windowHandler);
+      try {
+        render(
+          <div onKeyDown={ancestor}>
+            <StudyView store={store} />
+          </div>,
+        );
+        await user.click(
+          await screen.findByRole("button", { name: "Study 1 card" }),
+        );
+        await revealAnswer();
+        if (operation === "undo") {
+          await user.click(screen.getByRole("button", { name: /^Good/ }));
+          await screen.findByRole("heading", { name: "Done for today" });
+        }
+        const original = update.getMockImplementation()!;
+        const pending = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        update.mockImplementationOnce(async (...args) => {
+          await pending;
+          return original(...args);
+        });
+        await user.click(
+          screen.getByRole("button", {
+            name: operation === "grade" ? /^Good/ : "Undo",
+          }),
+        );
+        await waitFor(() =>
+          expect(
+            screen.getByRole("button", { name: "End session" }),
+          ).toBeDisabled(),
+        );
+        screen.getByRole("region", { name: "Study" }).focus();
+        ancestor.mockClear();
+        windowHandler.mockClear();
+        await user.keyboard("{Escape}");
+        expect(ancestor).not.toHaveBeenCalled();
+        expect(windowHandler).not.toHaveBeenCalled();
+        expect(
+          screen.getByRole("button", { name: "End session" }),
+        ).toBeVisible();
+        if (operation === "grade")
+          expect(screen.getByLabelText("Card answer")).toBeVisible();
+        else
+          expect(
+            screen.getByRole("heading", { name: "Done for today" }),
+          ).toBeVisible();
+        await act(async () => release?.());
+        await waitFor(() => expect(state().study.events).toHaveLength(1));
+        if (operation === "undo")
+          await waitFor(() =>
+            expect(state().study.events[0]!.undoneAt).not.toBeNull(),
+          );
+        else await screen.findByRole("heading", { name: "Done for today" });
+      } finally {
+        await act(async () => release?.());
+        window.removeEventListener("keydown", windowHandler);
+      }
+    },
+  );
+
   it("keeps a failed grade recoverable across Escape and retries it once", async () => {
     const user = userEvent.setup();
     const { store, update, state } = memoryStore(true);

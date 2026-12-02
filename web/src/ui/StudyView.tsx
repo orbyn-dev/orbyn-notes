@@ -887,7 +887,6 @@ export function StudyView({
     if (
       !session ||
       form ||
-      busy ||
       event.defaultPrevented ||
       event.repeat ||
       event.nativeEvent.isComposing
@@ -902,13 +901,14 @@ export function StudyView({
     ) {
       event.preventDefault();
       event.stopPropagation();
-      if (!pendingReview.current) {
+      if (!busy && !pendingReview.current) {
         setSession(null);
         setToast(null);
         setError("");
       }
       return;
     }
+    if (busy) return;
     // On the first Tab stop, Space reveals a hidden answer; otherwise the
     // button retains its normal keyboard activation.
     if (
