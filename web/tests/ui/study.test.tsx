@@ -598,6 +598,50 @@ describe("local Study", () => {
     expect(screen.queryByLabelText("Card answer")).not.toBeInTheDocument();
   });
 
+  it("ends on Escape immediately after opening a review", async () => {
+    const user = userEvent.setup();
+    const { store } = memoryStore(true);
+    render(<StudyView store={store} />);
+    await user.click(
+      await screen.findByRole("button", { name: "Study 1 card" }),
+    );
+    expect(screen.getByLabelText("Card question")).toBeVisible();
+    expect(screen.getByRole("region", { name: "Study" })).toHaveFocus();
+    await user.keyboard("{Escape}");
+    expect(screen.queryByLabelText("Card question")).not.toBeInTheDocument();
+  });
+
+  it("keeps a failed grade recoverable across Escape and retries it once", async () => {
+    const user = userEvent.setup();
+    const { store, update, state } = memoryStore(true);
+    render(<StudyView store={store} />);
+    await user.click(
+      await screen.findByRole("button", { name: "Study 1 card" }),
+    );
+    await revealAnswer();
+    update.mockRejectedValueOnce(new Error("Write failed before commit"));
+    await user.click(screen.getByRole("button", { name: /^Good/ }));
+    const reload = await screen.findByRole("button", { name: "Reload" });
+    expect(state().study.events).toHaveLength(0);
+    expect(screen.getByRole("button", { name: "End session" })).toBeDisabled();
+    screen.getByRole("region", { name: "Study" }).focus();
+    await user.keyboard("{Escape}");
+    expect(screen.getByLabelText("Card answer")).toBeVisible();
+    expect(reload).toBeVisible();
+    await user.click(reload);
+    await waitFor(() =>
+      expect(screen.getByRole("button", { name: /^Good/ })).toBeEnabled(),
+    );
+    screen.getByRole("region", { name: "Study" }).focus();
+    await user.keyboard("{Escape}");
+    expect(screen.getByLabelText("Card answer")).toBeVisible();
+    expect(screen.getByRole("button", { name: "End session" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: /^Good/ }));
+    await screen.findByRole("heading", { name: "Done for today" });
+    expect(update).toHaveBeenCalledTimes(2);
+    expect(state().study.events).toHaveLength(1);
+  });
+
   it("keeps an unconfirmed grade recoverable when Escape is pressed", async () => {
     const user = userEvent.setup();
     const { store, update, state, loseNextCommitResponse } = memoryStore(true);
