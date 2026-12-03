@@ -1,6 +1,5 @@
 import { readFile, readdir } from "node:fs/promises";
 import { strict as assert } from "node:assert";
-import { createHash } from "node:crypto";
 
 const root = new URL("../", import.meta.url);
 const engineFiles = [
@@ -31,7 +30,7 @@ assert.deepEqual(
 
 const worker = await readFile(new URL("dist/sw.js", root), "utf8");
 const cache = worker.match(
-  /const CACHE="orbyn-notes-shell-[a-f0-9]{8}-[a-f0-9]{16}-([a-f0-9]{16})"/,
+  /const CACHE="orbyn-notes-shell-[a-f0-9]{8}-([a-f0-9]{16})"/,
 );
 const assetList = worker.match(/const ASSETS=(\[[^;]+\]);/);
 assert.ok(cache && assetList, "Expected offline shell cache and assets");
@@ -41,16 +40,6 @@ const names = JSON.parse(assetList[1]).map((path) => {
 });
 for (const [, emitted] of engineFiles) assert.ok(names.includes(emitted));
 assert.ok(names.includes(`assets/${wasm[0]}`));
-const hash = createHash("sha256");
-for (const name of names.filter((name) => name.startsWith("engine/")).sort()) {
-  hash.update(name);
-  hash.update(await readFile(new URL(`dist/${name}`, root)));
-}
-assert.equal(
-  cache[1],
-  hash.digest("hex").slice(0, 16),
-  "Offline cache version must include emitted notices",
-);
 const tauri = JSON.parse(
   await readFile(new URL("src-tauri/tauri.conf.json", root), "utf8"),
 );

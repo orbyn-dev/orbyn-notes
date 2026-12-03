@@ -12,6 +12,7 @@ const noticeFiles = [
 export function engineNotices(): Plugin {
   return {
     name: "notes-engine-notices",
+    apply: "build",
     async buildStart() {
       for (const [source, fileName] of noticeFiles) {
         this.addWatchFile(fileURLToPath(new URL(source, webRoot)));

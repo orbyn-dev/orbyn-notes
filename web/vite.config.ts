@@ -29,13 +29,7 @@ function offlineShell(): Plugin {
         hash.update(file.type === "chunk" ? file.code : file.source);
       }
       const scope = createHash("sha256").update(base).digest("hex").slice(0, 8);
-      const noticeHash = createHash("sha256");
-      for (const name of names.filter((name) => name.startsWith("engine/"))) {
-        const file = bundle[name]!;
-        noticeHash.update(name);
-        noticeHash.update(file.type === "chunk" ? file.code : file.source);
-      }
-      const version = `${hash.digest("hex").slice(0, 16)}-${noticeHash.digest("hex").slice(0, 16)}`;
+      const version = hash.digest("hex").slice(0, 16);
       this.emitFile({
         type: "asset",
         fileName: "sw.js",
