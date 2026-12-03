@@ -1,10 +1,11 @@
 import { render, screen } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { ReactNode } from "react";
 const fixture = vi.hoisted(() => ({
   original: { library: {}, close: () => {} },
   sync: null as unknown,
   workspace: null as unknown,
+  copyMode: false,
 }));
 vi.mock("../../src/account", () => ({
   createAccountService: () => ({
@@ -54,12 +55,14 @@ vi.mock("../../src/sync/Provider", () => ({
   },
 }));
 vi.mock("../../src/ui/Workspace", () => ({
-  Workspace: ({ store }: { store: unknown }) => {
+  Workspace: ({ store, accountSyncTest }: { store: unknown; accountSyncTest: boolean }) => {
     fixture.workspace = store;
+    fixture.copyMode = accountSyncTest;
     return <p>Desktop workspace opened</p>;
   },
 }));
 import { App } from "../../src/App";
+beforeEach(() => { fixture.sync = null; fixture.workspace = null; fixture.copyMode = false; });
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.unstubAllGlobals();
@@ -75,4 +78,14 @@ it("keeps the registered store identity for sync while tracking desktop workspac
   expect(await screen.findByText("Desktop workspace opened")).toBeVisible();
   expect(fixture.sync).toBe(fixture.original);
   expect(fixture.workspace).not.toBe(fixture.original);
+  expect(fixture.copyMode).toBe(true);
+});
+
+it("does not advertise test sync when the provider gate is disabled", async () => {
+  vi.stubEnv("VITE_ECOSYSTEM_SYNC", "0");
+  vi.stubGlobal("matchMedia", () => ({ matches: false, addEventListener() {}, removeEventListener() {} }));
+  render(<App />);
+  expect(await screen.findByText("Desktop workspace opened")).toBeVisible();
+  expect(fixture.sync).toBeNull();
+  expect(fixture.copyMode).toBe(false);
 });

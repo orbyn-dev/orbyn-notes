@@ -140,7 +140,9 @@ export function Workspace({
   onNoteLinkScopeRevoked,
   incomingNoteIntentActive = false,
   setupPreference = profileSetupPreference,
+  accountSyncTest = false,
 }: {
+  accountSyncTest?: boolean;
   incomingNoteIntentActive?: boolean;
   setupPreference?: SetupPreference;
   onNoteLinkScopeRevoked?: () => void;
@@ -190,6 +192,9 @@ export function Workspace({
   const createFocusTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const localSession = isLocalSession(session);
   const ecosystem = useEcosystemEnabled();
+  // App's stable gate covers startup; an already active provider also owns this mode.
+  // Neither signal is an upload receipt, and local workspaces never enroll.
+  const syncTest = !localSession && (accountSyncTest || ecosystem);
   const accountLabel = localSession ? "Local workspace" : session.email;
   const accountInitial = useMemo(() => {
     const first = new Intl.Segmenter(undefined, { granularity: "grapheme" })
@@ -523,6 +528,7 @@ export function Workspace({
   // design: notes/layout-narrow
   const [drawer, setDrawer] = useState(false);
   const desktop = useDesktop();
+  const guidance = storageCopy(!!desktop, syncTest ? "account-sync-test" : "local-only");
   const mainRef = useRef<HTMLElement>(null);
   const [tagResultFocus, requestTagResultFocus] = useState(0);
   useLayoutEffect(() => {
@@ -2002,7 +2008,7 @@ export function Workspace({
           <Menu size={18} />
         </button>
         <b>Orbyn Notes</b>
-        <span>{ecosystem ? "Beta · Account sync test" : "Beta · Local only"}</span>
+        <span>{syncTest ? "Beta · Account sync test" : "Beta · Local only"}</span>
       </header>
       {drawer && (
         <button
@@ -2279,8 +2285,8 @@ export function Workspace({
           </button>
         </nav>
         <footer>
-          <p role="status" title={ecosystem ? "Account sync is enabled for this test. Export a copy before clearing local app data." : offline ? storageCopy(!!desktop).offline : storageCopy(!!desktop).encryptedHelp}>
-            {offline && !ecosystem ? <><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M4 4l16 16M8 7.5A5.5 5.5 0 0 1 17.4 10 4 4 0 0 1 19.6 17M15 18H7.5a4 4 0 0 1-1.2-7.8" /></svg> Offline · Local only</> : ecosystem ? "◉ Beta · Account sync test" : "◉ Beta · Local only"}
+          <p role="status" title={offline ? guidance.offline : guidance.encryptedHelp}>
+            {offline && !syncTest ? <><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M4 4l16 16M8 7.5A5.5 5.5 0 0 1 17.4 10 4 4 0 0 1 19.6 17M15 18H7.5a4 4 0 0 1-1.2-7.8" /></svg> Offline · Local only</> : syncTest ? "◉ Beta · Account sync test" : "◉ Beta · Local only"}
           </p>
           <button
             className="nav"
@@ -2367,9 +2373,9 @@ export function Workspace({
           className="workspace-route"
           inert={searchActive}
         >
-          {offline && (ecosystem || !!newDraft) && module === "notes" && (
+          {offline && (syncTest || !!newDraft) && module === "notes" && (
             <p className="banner">
-              {storageCopy(!!desktop).offline}
+              {guidance.offline}
             </p>
           )}
           {sourceOwner && sourceOwners.error && (
@@ -2642,7 +2648,7 @@ export function Workspace({
                     {linkedOnly && linkedQuery?.status !== "ready"
                       ? "Checking links"
                       : `${visible.length} ${visible.length === 1 ? "note" : "notes"}`}
-                    {offline && !ecosystem && <span className="notes-library-offline"> · Offline · Local only</span>}
+                    {offline && !syncTest && <span className="notes-library-offline"> · Offline · Local only</span>}
                   </span>
                 </div>
                 <div className="actions notes-library-toolbar">
@@ -2831,7 +2837,7 @@ export function Workspace({
                           </button>
                         </div>
                         <p className="library-local-copy">
-                          {ecosystem ? "Notes sync is enabled for this test account. Export a copy" : "This beta doesn’t sync or back up notes. Export a copy"}
+                          {syncTest ? "Notes can sync with your account in this test. Export a copy" : "This beta doesn’t sync or back up notes. Export a copy"}
                           {" "}before clearing{" "}
                           {desktop ? "app data" : "this browser’s data"}.
                         </p>
@@ -2956,8 +2962,8 @@ export function Workspace({
                 data-note-actor-active={actor.id === selected && !searchActive}
               >
                 <NoteEditor
-                  offline={offline && !ecosystem}
-                  localPresentation={!ecosystem}
+                  offline={offline && !syncTest}
+                  localPresentation={!syncTest}
                   active={actor.id === selected && !searchActive}
                   key={actor.id}
                   note={actor}
@@ -3167,6 +3173,7 @@ export function Workspace({
           }}
         >
           <SettingsView
+            accountSyncTest={syncTest}
             studyOwner={
               sourceOwners.collections
                 ? {
@@ -3220,7 +3227,7 @@ export function Workspace({
           }}
         >
           <p>
-            {localSession ? "Your saved local notes stay on this device. They are not backed up or synced. Export a copy to keep them." : storageCopy(!!desktop).signOut}
+            {localSession ? "Your saved local notes stay on this device. They are not backed up or synced. Export a copy to keep them." : guidance.signOut}
           </p>
           {signOutError && (
             <p className="error" role="alert">
@@ -3326,7 +3333,7 @@ export function Workspace({
             This permanently removes this account’s notes and Trash, tags, pins
             and version history, Study decks, cards and reviews, saved Clips,
             and protected Journal entries, habits and recovery drafts from this
-            device. {ecosystem ? "Copies already uploaded to your account remain there. Permanent erase is unavailable in this sync test. " : "There is no synced copy. "}This can’t be undone. Your account
+            device. {syncTest ? "Copies already uploaded to your account remain there. Permanent erase is unavailable in this sync test. " : "There is no synced copy. "}This can’t be undone. Your account
             stays signed in.
           </p>
           <p>
@@ -3394,7 +3401,7 @@ export function Workspace({
             </label>
             <button
               disabled={
-                ecosystem ||
+                ecosystem || syncTest ||
                 busy ||
                 libraryAction.busy ||
                 !!libraryAction.error ||
