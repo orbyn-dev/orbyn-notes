@@ -408,7 +408,7 @@
 .new-note[data-starter="Meeting"] .tiptap p:has(> br:only-child)::before {
   position: absolute;
   pointer-events: none;
-  color: var(--t4);
+  color: var(--t3);
 }
 
 .quick-note-content textarea::placeholder {
