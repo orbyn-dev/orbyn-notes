@@ -192,8 +192,9 @@ export function Workspace({
   const createFocusTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const localSession = isLocalSession(session);
   const ecosystem = useEcosystemEnabled();
-  // Presentation capability comes from App's provider gate, not upload success.
-  const syncTest = accountSyncTest && !localSession;
+  // App's stable gate covers startup; an already active provider also owns this mode.
+  // Neither signal is an upload receipt, and local workspaces never enroll.
+  const syncTest = !localSession && (accountSyncTest || ecosystem);
   const accountLabel = localSession ? "Local workspace" : session.email;
   const accountInitial = useMemo(() => {
     const first = new Intl.Segmenter(undefined, { granularity: "grapheme" })
