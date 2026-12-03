@@ -1037,7 +1037,9 @@ export function ClipsView({
                 ? "Nothing unread"
                 : filter === "later"
                   ? "Nothing in Read later"
-                  : "No clips yet"}
+                  : items.length > 0 && active.length === 0
+                    ? "No active clips"
+                    : "No clips yet"}
           </h2>
           {filter === "unread" ? (
             laterCount > 0 && (
@@ -1052,7 +1054,9 @@ export function ClipsView({
                 ? "Clips you archive appear here."
                 : filter === "later"
                   ? "Mark a clip Read later to keep it here."
-                  : "Save a link and any text you want to keep. Orbyn does not fetch the page in this version."}
+                  : items.length > 0 && active.length === 0
+                    ? "Your saved clips are in Archived."
+                    : "Save a link and any text you want to keep. Orbyn does not fetch the page in this version."}
             </p>
           )}
           {filter === "all" && (
