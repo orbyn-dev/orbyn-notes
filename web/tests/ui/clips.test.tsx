@@ -707,3 +707,15 @@ it("moves keyboard focus to Read later after opening it from Unread", async () =
   expect(destination).toHaveFocus();
   expect(f.prepare).not.toHaveBeenCalled();
 });
+it.each([1, 3])("shows archived-only guidance for %i saved clips", async (count) => {
+  const archived = Array.from({ length: count }, (_, index) => ({
+    ...clip,
+    id: `archived-${index}`,
+    archivedAt: "2026-11-12T00:00:00.000Z",
+  }));
+  render(<ClipsView store={fixture(archived).api} />);
+  expect(await screen.findByRole("heading", { name: "No active clips" })).toBeInTheDocument();
+  expect(screen.getByText("Your saved clips are in Archived.")).toBeInTheDocument();
+  expect(screen.getByRole("button", { name: new RegExp(`^Archived.*${count}`) })).toBeInTheDocument();
+  expect(screen.getAllByRole("button", { name: "Save a link" })).toHaveLength(2);
+});
