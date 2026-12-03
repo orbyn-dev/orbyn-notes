@@ -16,6 +16,13 @@ It is disabled by default and never enrolls an account-free workspace. Notes and
 Planner use the same configured Engine account with separate approved devices,
 keys and local databases. This does not replace the installed desktop builds.
 
+Account entry explains the test's possible uploads before sign-in or approval.
+Workspace storage guidance uses the same stable capability gate as the account
+sync provider, including its initial render; it does not treat controller creation
+or that gate as an enrollment/upload receipt. Settings, offline, export and sign-out
+copy retain the test's module exclusions and no-backup limitation. Account-free,
+sample and normal builds retain their local-only guidance.
+
 The library writer atomically stages immutable per-note edit events with local
 changes. Only this device's `notes-sync:<device UUID>` and
 `notes-links:<device UUID>` zones are uploaded; local library, collections,
