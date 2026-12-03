@@ -110,7 +110,6 @@
 }
 .new-note-hint {
   font-size: 14px;
-  color: var(--t4);
   margin: 6px 0 12px;
 }
 .new-note-tiles {
@@ -312,7 +311,6 @@
 }
 .new-note-hint {
   font-size: 14px;
-  color: var(--t4);
   margin: 6px 0 0;
 }
 .new-note-foot {
