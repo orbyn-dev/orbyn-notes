@@ -7,7 +7,7 @@
     "dev": "vite --host 127.0.0.1 --port 5177",
     "check": "tsc --noEmit",
     "test": "vitest run",
-    "build": "vite build",
+    "build": "vite build && npm run verify:engine-notices",
     "test:e2e": "playwright test",
     "check:data": "tsc --noEmit -p tsconfig.data.json",
     "test:data": "vitest run --config vitest.data.config.ts",
