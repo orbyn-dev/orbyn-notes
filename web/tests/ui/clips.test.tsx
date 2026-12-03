@@ -719,3 +719,33 @@ it.each([1, 3])("shows archived-only guidance for %i saved clips", async (count)
   expect(screen.getByRole("button", { name: new RegExp(`^Archived.*${count}`) })).toBeInTheDocument();
   expect(screen.getAllByRole("button", { name: "Save a link" })).toHaveLength(2);
 });
+it("updates archived-only copy as the final active clip is archived and restored", async () => {
+  const user = userEvent.setup();
+  render(<ClipsView store={fixture([clip]).api} />);
+  await user.click(await screen.findByRole("button", { name: /Real source title/ }));
+  await user.click(screen.getByRole("button", { name: "Archive" }));
+  await user.click(screen.getByRole("button", { name: "← Back to clips" }));
+  expect(await screen.findByRole("heading", { name: "No active clips" })).toBeInTheDocument();
+  const all = screen.getByRole("button", { name: /^All/ });
+  all.focus();
+  await user.tab();
+  await user.tab();
+  await user.tab();
+  const archived = screen.getByRole("button", { name: /^Archived/ });
+  expect(archived).toHaveFocus();
+  await user.keyboard("{Enter}");
+  expect(archived).toHaveAttribute("aria-pressed", "true");
+  await user.click(screen.getByRole("button", { name: /Real source title/ }));
+  await user.click(screen.getByRole("button", { name: "Unarchive" }));
+  await user.click(screen.getByRole("button", { name: "← Back to clips" }));
+  all.focus();
+  await user.keyboard(" ");
+  expect(all).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByRole("button", { name: /Real source title/ })).toBeInTheDocument();
+  expect(screen.queryByRole("heading", { name: "No active clips" })).not.toBeInTheDocument();
+});
+it("shows active clips when active and archived clips coexist", async () => {
+  render(<ClipsView store={fixture([clip, { ...clip, id: "archived", archivedAt: "2026-11-12T00:00:00Z" }]).api} />);
+  expect(await screen.findByRole("button", { name: /Real source title/ })).toBeInTheDocument();
+  expect(screen.queryByRole("heading", { name: "No active clips" })).not.toBeInTheDocument();
+});
