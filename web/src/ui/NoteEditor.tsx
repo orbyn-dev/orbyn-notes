@@ -664,13 +664,6 @@ export function NoteEditor({
           </EditorTooltip>
         </span>
       )}
-      <span className="note-header-action">
-        <EditorTooltip label="Share" syntax="Planned">
-          <button type="button" aria-label="Share · Planned" disabled>
-            <Share2 size={15} aria-hidden="true" />
-          </button>
-        </EditorTooltip>
-      </span>
       <Menu
         key={note.id}
         label="Note menu"

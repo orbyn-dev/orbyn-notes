@@ -1,5 +1,5 @@
 .desktop-shell {
-  --desktop-titlebar-height: 42px;
+  --desktop-titlebar-height: 44px;
   position: relative;
   height: 100dvh;
   display: flex;
@@ -22,11 +22,10 @@
 .desktop-breadcrumb { display: flex; align-items: center; gap: 8px; margin-left: 4px; font-size: 12px; min-width: 0; }
 .desktop-breadcrumb .desktop-slash { color: var(--t3); }
 .desktop-breadcrumb strong { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.desktop-app-name { position: absolute; left: 50%; top: 0; bottom: 0; transform: translateX(-50%); display: flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 500; color: var(--t2); white-space: nowrap; pointer-events: none; }
-.desktop-app-name svg { width: 16px; height: 16px; flex: none; }
 .desktop-menu-anchor { position: relative; margin-left: auto; margin-right: 6px; }
 .desktop-titlebar .desktop-app-menu { position: absolute; right: 0; top: calc(100% + 4px); min-width: 160px; }
 .desktop-titlebar .desktop-app-menu button { justify-content: flex-start; min-height: 30px; height: 30px; padding: 0 9px; }
+.desktop-titlebar .desktop-app-menu kbd { margin-left: auto; font-family: "JetBrains Mono", ui-monospace, monospace; font-variant-ligatures: none; font-size: 11px; color: var(--t3); }
 .desktop-caption-controls { display: flex; align-self: stretch; flex-shrink: 0; }
 .desktop-caption-controls button { width: 46px; border-radius: 0; }
 .desktop-caption-controls button:hover { background: var(--sel); }
@@ -64,4 +63,4 @@
 .desktop-shell:not([data-settings-open="true"]):has(.desktop-editor-toolbar:not(:empty)) .desktop-sheet-content { margin-top: calc(var(--desktop-titlebar-height) + 44px); }
 .desktop-shell:has(.desktop-editor-toolbar:not(:empty)) .desktop-editor-toolbar { left: var(--desktop-sidebar-width); }
 .desktop-shell[data-sidebar-visible="false"]:has(.desktop-editor-toolbar:not(:empty)) .desktop-editor-toolbar { left: 0; }
-@media (max-width: 700px) { .desktop-app-name { display: none; } .desktop-navigation { max-width: none; } }
+@media (max-width: 700px) { .desktop-navigation { max-width: none; } }

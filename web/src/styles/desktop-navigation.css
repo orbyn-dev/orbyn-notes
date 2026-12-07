@@ -7,7 +7,7 @@
   width: var(--sidebar-width, 224px);
   box-sizing: border-box;
   padding: 8px;
-  padding-top: calc(var(--desktop-titlebar-height, 42px) + 8px);
+  padding-top: calc(var(--desktop-titlebar-height, 44px) + 8px);
   background: var(--bg);
   border-right: 1px solid var(--line);
   overflow: hidden;

@@ -2728,8 +2728,7 @@ export function Workspace({
               </header>
               {trash && (
                 <p className="banner">
-                  Notes stay here until you empty Trash. Emptying Trash also
-                  removes their version history and can’t be undone.
+                  Emptying Trash removes version history permanently.
                 </p>
               )}
               {!loaded ? (
@@ -2793,49 +2792,24 @@ export function Workspace({
                       : trash
                         ? "Trash is empty"
                         : pinnedOnly
-                          ? "No pinned notes yet"
+                          ? "No pinned notes"
                           : linkedOnly
-                            ? "No linked notes yet"
+                            ? "No linked notes"
                             : "No notes yet"}
                   </h2>
-                  <p>
-                    {query
-                      ? "Try another title, word or tag."
-                      : trash
-                        ? "Notes you move to Trash appear here."
-                        : pinnedOnly
-                          ? "Pin a note from its menu to see it here."
-                          : linkedOnly
-                            ? "Link to a note from the editor to connect your notes."
-                            : "Write your first note, or bring in what you already have."}
-                  </p>
                   {query ? (
                     <button onClick={() => setQuery("")}>Clear search</button>
                   ) : (
-                    !trash && (
-                      <>
-                        <p>Notes are encrypted on this device.</p>
-                        <div className="library-empty-actions">
-                          <button
-                            className="primary"
-                            disabled={readOnly || creatingNote}
-                            onClick={() => void create()}
-                          >
-                            New note
-                          </button>
-                          <button
-                            disabled={readOnly}
-                            onClick={() => chooseMarkdown()}
-                          >
-                            Import notes
-                          </button>
-                        </div>
-                        <p className="library-local-copy">
-                          {ecosystem ? "Notes sync is enabled for this test account. Export a copy" : "This beta doesn’t sync or back up notes. Export a copy"}
-                          {" "}before clearing{" "}
-                          {desktop ? "app data" : "this browser’s data"}.
-                        </p>
-                      </>
+                    !trash && !pinnedOnly && !linkedOnly && (
+                      <div className="library-empty-actions">
+                        <button
+                          className="primary"
+                          disabled={readOnly || creatingNote}
+                          onClick={() => void create()}
+                        >
+                          New note
+                        </button>
+                      </div>
                     )
                   )}
                 </section>

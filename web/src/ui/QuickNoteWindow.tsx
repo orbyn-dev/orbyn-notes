@@ -143,7 +143,6 @@ export function QuickNoteWindow({ store }: { store: NotesStore }) {
             void bridge.current?.startDragging();
         }}
       >
-        <NotesMark size={16} />
         <strong>Quick note</strong>
         <button
           aria-label="Keep on top"

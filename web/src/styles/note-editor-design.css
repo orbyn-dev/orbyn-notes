@@ -115,7 +115,8 @@
 }
 .action-menu kbd {
   color: var(--t3);
-  font: inherit;
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-variant-ligatures: none;
   font-size: 11px;
   margin-left: auto;
   background: transparent;
@@ -157,9 +158,6 @@
   }
   .note-header-title {
     max-width: 8ch;
-  }
-  .note-editor-header .note-header-action:has([aria-label="Share · Planned"]) {
-    display: none;
   }
 }
 

@@ -24,7 +24,7 @@ beforeEach(() => {
     dispose: vi.fn(),
   });
 });
-it("shows branding and disabled navigation on account entry", async () => {
+it("omits decorative titlebar branding and disables navigation on account entry", async () => {
   render(
     <DesktopShell>
       <main>Account entry</main>
@@ -32,7 +32,8 @@ it("shows branding and disabled navigation on account entry", async () => {
   );
   await screen.findByText("Account entry");
   const toolbar = screen.getByRole("banner", { name: "Window toolbar" });
-  expect(toolbar).toHaveTextContent("Orbyn Notes");
+  expect(toolbar).not.toHaveTextContent("Orbyn Notes");
+  expect(toolbar.querySelector(".desktop-app-name")).toBeNull();
   expect(screen.getByRole("button", { name: /sidebar/ })).toBeDisabled();
   expect(screen.getByRole("button", { name: "Back" })).toBeDisabled();
   expect(screen.getByRole("button", { name: "Minimize window" })).toBeEnabled();

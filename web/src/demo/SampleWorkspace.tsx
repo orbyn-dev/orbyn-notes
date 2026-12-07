@@ -334,7 +334,6 @@ export default function SampleWorkspace({ onExit }: { onExit: () => void }) {
               {!visible.length && (
                 <div className="sample-empty">
                   <h2>No matching notes</h2>
-                  <p>Try another title, word or tag.</p>
                   <button
                     onClick={() => {
                       setQuery("");

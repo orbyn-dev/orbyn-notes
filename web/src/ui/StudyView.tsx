@@ -1226,11 +1226,6 @@ export function StudyView({
                   {doneForToday ? "Done for today" : "Session complete"}
                 </h1>
                 <p>{countText(session.history.length, "card")} reviewed</p>
-                <p>
-                  {doneForToday
-                    ? "That is everything due. Nothing is waiting for you."
-                    : "Your reviews are saved on this device."}
-                </p>
                 {nextDue && (
                   <p>
                     Next review ·{" "}
@@ -1253,10 +1248,6 @@ export function StudyView({
                     </button>
                   )}
                 </div>
-                <small>
-                  Study more shows cards that are not due yet. It never changes
-                  your schedule beyond normal grading.
-                </small>
               </div>
             ) : shownCard && shownEntry && shownText ? (
               <div
@@ -1547,11 +1538,7 @@ export function StudyView({
                   </div>
                   {cards.length === 0 ? (
                     <div className="study-empty">
-                      <h2>No cards in this deck yet</h2>
-                      <p>
-                        Select words in a note and choose Make a card, or add
-                        one by hand.
-                      </p>
+                      <h2>No cards in this deck</h2>
                       <button
                         className="primary"
                         onClick={() => openForm({ kind: "card" })}
@@ -1663,8 +1650,7 @@ export function StudyView({
               )
             ) : state.decks.length === 0 ? (
               <div className="study-empty">
-                <h2>Make your first card from a note</h2>
-                <p>Select words in any note and choose Make a card.</p>
+                <h2>No cards yet</h2>
                 <button
                   className="primary"
                   onClick={() => openForm({ kind: "deck" })}

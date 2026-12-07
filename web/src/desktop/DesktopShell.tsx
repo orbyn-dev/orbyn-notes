@@ -4,7 +4,6 @@ import { checkClose, lockClosing } from "./closeGuard";
 import { freezeWindow } from "./freeze";
 import { connectWindow, isDesktop, type DesktopWindow } from "./window";
 import "./desktop.css";
-import { NotesMark } from "../ui/NotesMark";
 import { installQuitGuard, openQuickNote } from "./capture";
 import { invoke } from "@tauri-apps/api/core";
 
@@ -162,9 +161,6 @@ function NativeShell({ children }: { children: ReactNode }) {
           <button className="desktop-chrome" aria-label="Back" disabled={!ready || !chrome?.canBack} onClick={chrome?.back}><ChevronLeft size={16} strokeWidth={1.4} /></button>
           <button className="desktop-chrome" aria-label="Forward" disabled={!ready || !chrome?.canForward} onClick={chrome?.forward}><ChevronRight size={16} strokeWidth={1.4} /></button>
           <div className="desktop-breadcrumb" aria-label="Location"><span>Workspace</span>{chrome && <><span className="desktop-slash" aria-hidden="true">/</span><strong>{chrome.title}</strong></>}</div>
-        </div>
-        <div className="desktop-app-name" aria-label="Orbyn Notes">
-          <NotesMark size={16} /><span>Orbyn Notes</span>
         </div>
         <div className="desktop-menu-anchor" ref={menuRef}>
           <button ref={menuButton} className="desktop-chrome desktop-menu" aria-label="App menu" aria-haspopup="menu" aria-expanded={menuOpen} disabled={!ready || !chrome} onClick={() => setMenuOpen(value => !value)}>Menu <ChevronDown size={11} /></button>
