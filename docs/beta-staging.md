@@ -88,5 +88,9 @@ codes, sending them and deploying remain operator actions after review.
 - Record the tested source revision, engine pin, built-file hashes, test profile,
   remaining limitations and independent security-review result.
 
-No sync, attachments, sharing, Study, Journal, Clipper, native app or payment
-capability is part of this beta. Do not describe any of them as shipped.
+No public release is available. Cross-device sync (outside the opt-in
+development test in [ecosystem-sync-test.md](../web/docs/ecosystem-sync-test.md)),
+attachments, sharing, browser-extension capture and payment capability remain
+unshipped; local Study, Journal, Clips and the [Windows shell](windows.md) are
+candidate implementations rather than shipped releases. Do not describe any of
+them as shipped.

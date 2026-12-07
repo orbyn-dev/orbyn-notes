@@ -1,6 +1,6 @@
 # Journal history rows
 
-Issue #65 follows Notes artifact blob `706a8d07e5ccfb77850f4a490ab38e0c90a31a04`,
+Issue #65 follows [orbyn-designs](https://github.com/orbyn-dev/orbyn-designs) Notes artifact blob `706a8d07e5ccfb77850f4a490ab38e0c90a31a04`,
 frame `journal-history`, revalidated at design revision
 `9b69f7bfb2e84dd2ed22223adfa34833fb085045`.
 

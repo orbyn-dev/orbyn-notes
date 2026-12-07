@@ -13,7 +13,10 @@ Orbyn Notes is the second Everyday app in the Orbyn family, beside [Orbyn Planne
 - Study, Clips and Journal in the same app, with connected features planned.
 
 These are product goals. The local beta below implements part of them; the
-product plan and designs are internal.
+product plan is internal. UI designs live in the open-source
+[orbyn-designs](https://github.com/orbyn-dev/orbyn-designs) library, and
+product-line setup and architecture live in
+[orbyn-doc](https://github.com/orbyn-dev/orbyn-doc).
 
 ## Web beta implementation
 
@@ -62,9 +65,10 @@ npm run dev
 Set `VITE_ENGINE_URL` to a compatible local or staging engine before building to
 enable account entry. Missing account configuration fails visibly; production
 never opens a fixture library. An already-retained local library can reopen
-offline. See [the architecture](docs/architecture.md) and
-[staging preparation](docs/beta-staging.md) for the storage boundary, account
-integration, invite operations and release checks.
+offline. See [the architecture](docs/architecture.md),
+[orbyn-doc](https://github.com/orbyn-dev/orbyn-doc) for product-line setup and
+cross-app architecture, and [staging preparation](docs/beta-staging.md) for the
+storage boundary, account integration, invite operations and release checks.
 
 ## Principles
 
@@ -72,7 +76,7 @@ Private by design · Local first · One account · Agent ready.
 
 ## Contributing
 
-Read [CONTRIBUTING.md](CONTRIBUTING.md). Outside contributions need the contributor agreement described there (comment `/orbynAgree` once) before they can be merged.
+Read [CONTRIBUTING.md](CONTRIBUTING.md) and follow the UI designs in [orbyn-designs](https://github.com/orbyn-dev/orbyn-designs). Outside contributions need the contributor agreement described there (comment `/orbynAgree` once) before they can be merged.
 
 ## Security
 

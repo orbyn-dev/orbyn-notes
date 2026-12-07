@@ -1,6 +1,6 @@
 # Settings motion verification
 
-Issue #74 builds on #77 → #75. Design revision `04977bac78f788f54ddadbe6d47d68960c4e470d`; Notes blob `706a8d07e5ccfb77850f4a490ab38e0c90a31a04`, Motion blob `aed675f375329dcf925da4d1b2a2d3b290887027`. Frames: `settings`, `toggle`, `segmented`, and the Notes Settings categories. The reference belongs to Orbyn. This slice matches motion and preserves the reviewed shell geometry.
+Issue #74 builds on #77 → #75. Design revision `04977bac78f788f54ddadbe6d47d68960c4e470d` in [orbyn-designs](https://github.com/orbyn-dev/orbyn-designs); Notes blob `706a8d07e5ccfb77850f4a490ab38e0c90a31a04`, Motion blob `aed675f375329dcf925da4d1b2a2d3b290887027`. Frames: `settings`, `toggle`, `segmented`, and the Notes Settings categories. The reference belongs to Orbyn. This slice matches motion and preserves the reviewed shell geometry.
 
 ## Scope and lifecycle
 
