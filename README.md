@@ -67,8 +67,10 @@ enable account entry. Missing account configuration fails visibly; production
 never opens a fixture library. An already-retained local library can reopen
 offline. See [the architecture](docs/architecture.md),
 [orbyn-doc](https://github.com/orbyn-dev/orbyn-doc) for product-line setup and
-cross-app architecture, and [staging preparation](docs/beta-staging.md) for the
-storage boundary, account integration, invite operations and release checks.
+cross-app architecture, [staging preparation](docs/beta-staging.md) for the
+storage boundary, account integration, invite operations and release checks, and
+[deployment](docs/deployment.md) for hosting, environment variables, and
+packaging details.
 
 ## Principles
 
