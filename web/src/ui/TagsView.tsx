@@ -235,7 +235,7 @@ export function TagsView({
           })}
         </div>
         {active.length === 0 && (
-          <p className="empty">No tags yet. Create a tag to organize your notes.</p>
+          <p className="empty">No tags yet</p>
         )}
         <p className="tags-delete-note">
           Deleting a tag removes it from its notes. The notes stay.

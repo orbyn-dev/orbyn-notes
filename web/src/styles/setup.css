@@ -134,10 +134,6 @@
 .library-empty-actions button {
   margin: 0;
 }
-.library-local-copy {
-  font-size: 12px;
-  color: var(--t3);
-}
 @media (max-width: 600px) {
   .first-run-setup {
     padding: 24px 20px;

@@ -369,7 +369,7 @@ it("epoch replacement clears the answer before the genuine separate next-epoch r
   act(() => f.erase(false));
   expect(screen.queryByText(/Answer [12]/)).not.toBeInTheDocument();
   await screen.findByRole("heading", {
-    name: "Make your first card from a note",
+    name: "No cards yet",
   });
 });
 it("renders a closed owner truthfully without subscribing/reading it and uses only actual reopen callback", async () => {

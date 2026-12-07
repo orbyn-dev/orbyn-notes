@@ -139,8 +139,8 @@ it("shows the exact empty frame only for a complete zero result with one clear a
     screen.getByRole("heading", { name: "No results for “lisbon”" }),
   ).toBeVisible();
   expect(
-    screen.getByText("Nothing in your notes, clips or cards. Try fewer words."),
-  ).toBeVisible();
+    screen.queryByText("Nothing in your notes, clips or cards. Try fewer words."),
+  ).not.toBeInTheDocument();
   expect(screen.getByRole("button", { name: "All 0" })).toHaveAttribute(
     "aria-pressed",
     "true",

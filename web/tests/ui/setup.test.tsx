@@ -267,12 +267,21 @@ it("opens optional setup once for a genuinely scoped empty writable library and 
   expect(f.preference.isDismissed()).toBe(true);
   expect(screen.getByRole("heading", { name: "No notes yet" })).toBeVisible();
   expect(
-    screen.getByText(
+    screen.queryByText(
       "Write your first note, or bring in what you already have.",
     ),
+  ).not.toBeInTheDocument();
+  expect(
+    screen.queryByText("Notes are encrypted on this device."),
+  ).not.toBeInTheDocument();
+  expect(
+    within(document.querySelector(".library-empty")!).getAllByRole("button"),
+  ).toHaveLength(1);
+  expect(
+    within(document.querySelector(".library-empty")!).getByRole("button", {
+      name: "New note",
+    }),
   ).toBeVisible();
-  expect(screen.getByText("Notes are encrypted on this device.")).toBeVisible();
-  expect(screen.getByRole("button", { name: "Import notes" })).toBeVisible();
   expect(
     screen.getByText(
       "Setup closed. This browser couldn’t save the preference.",

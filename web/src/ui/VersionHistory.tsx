@@ -116,7 +116,7 @@ export function VersionHistory({
                   : "Previous edit"}
               </button>
             ))}
-            {!versions.length && <p>No previous versions yet.</p>}
+            {!versions.length && <p>No previous versions</p>}
           </div>
           <section className="version-preview" aria-label="Version preview">
             <h2>{(selected?.title ?? note.title) || "Untitled note"}</h2>

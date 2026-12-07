@@ -148,7 +148,9 @@
   display: flex;
   justify-content: space-between;
   align-items: center;
-  padding: 14px 0 10px;
+  min-height: 44px;
+  padding: 0;
+  border-bottom: 1px solid var(--line);
 }
 .note-links-panel button {
   color: var(--t1);
