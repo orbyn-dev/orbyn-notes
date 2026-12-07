@@ -60,7 +60,7 @@ Exact scripts defined in [web/package.json](../web/package.json):
 
 ## 3. Production web deployment
 
-> **Note:** No `Dockerfile`, `nginx.conf`, `_headers`, or `wrangler.toml` is committed in this repository. Production builds output static files to `web/dist/`, which can be served by Docker/nginx or Cloudflare Pages using the rules below.
+> **Note:** Hardened Docker/nginx deployment artifacts are committed in [web/Dockerfile](../web/Dockerfile), [deploy/nginx.conf](../deploy/nginx.conf), [web/scripts/headers.mjs](../web/scripts/headers.mjs), [compose.staging.yaml](../compose.staging.yaml), and [.env.staging.example](../.env.staging.example). No Cloudflare Pages `_headers` or `wrangler.toml` is committed in this repository. Production builds output static files to `web/dist/`.
 
 ### Build
 
@@ -81,79 +81,54 @@ Derived from [beta-staging.md](beta-staging.md) and the packaged security baseli
 - **WASM MIME type:** Serve `.wasm` files as `application/wasm`.
 - **Content-Security-Policy:**
   ```text
-  default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://api.orbyn.dev; object-src 'none'; frame-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'
+  default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://api.orbyn.dev wss://api.orbyn.dev; object-src 'none'; frame-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'
   ```
-  Replace `https://api.orbyn.dev` with the exact `VITE_ENGINE_URL` origin in staging. Never add unrestricted `'unsafe-eval'`.
+  Replace `https://api.orbyn.dev` (and `wss://api.orbyn.dev`) with the exact `VITE_ENGINE_URL` origin in staging (generated automatically for Docker builds by [web/scripts/headers.mjs](../web/scripts/headers.mjs)). Never add unrestricted `'unsafe-eval'`.
 - **Additional security headers:**
   - `X-Frame-Options: DENY`
   - `X-Content-Type-Options: nosniff`
   - `Referrer-Policy: no-referrer`
+  - `Cross-Origin-Opener-Policy: same-origin`
+  - `Permissions-Policy: camera=(), microphone=(), geolocation=(), interest-cohort=()`
   - `Strict-Transport-Security: max-age=31536000; includeSubDomains`
 - **Cache-Control:**
   - `/index.html` and `/sw.js`: `Cache-Control: no-cache` (must revalidate so updates are discovered cleanly; `sw.js` waits for open tabs to close before replacing a running editor).
   - `/assets/*` (content-hashed files): `Cache-Control: public, max-age=31536000, immutable`.
 - **SPA fallback:** Serve `/index.html` for navigation requests (`/` and client routes), without rewriting missing `/assets/*.js`, `.wasm`, or static file paths to HTML.
 
-### Option A: Docker + nginx recipe
+### Option A: Docker + nginx (committed)
 
-If containerizing `web/dist/` (build context at repository root):
+The repository includes a multi-stage unprivileged container build and standalone staging compose file:
 
-```dockerfile
-FROM node:24-alpine AS build
-WORKDIR /app/web
-COPY web/package.json web/package-lock.json ./
-RUN npm ci
-COPY web/ ./
-ARG VITE_ENGINE_URL=https://api.orbyn.dev
-ENV VITE_ENGINE_URL=${VITE_ENGINE_URL}
-RUN npm run verify:engine && npm run build
+- [web/Dockerfile](../web/Dockerfile): builds `web/dist/` on `node:24-alpine` (`npm ci --ignore-scripts`, `npm run verify:engine`, `npm run build`), generates `/etc/nginx/snippets/security-headers.conf` via [web/scripts/headers.mjs](../web/scripts/headers.mjs), writes `dist/version.txt` from `GIT_SHA`, and serves static files with `nginxinc/nginx-unprivileged:1.28-alpine` on port `8080`.
+- [deploy/nginx.conf](../deploy/nginx.conf): serves `/healthz`, `/version.txt`, `/sw.js`, immutable `/assets/*` (with `application/wasm` MIME type from nginx's built-in `mime.types`), and SPA fallback to `/index.html`, with `server_tokens off`, gzip, and the generated security headers snippet.
+- [compose.staging.yaml](../compose.staging.yaml) and [.env.staging.example](../.env.staging.example): standalone staging stack (`orbyn-notes-staging`) with loopback port binding (`127.0.0.1:${NOTES_PORT:-18085}:8080`), hardened container flags, `/healthz` healthcheck, and an optional `cloudflared` tunnel profile (`--profile tunnel`).
 
-FROM nginx:1.27-alpine
-COPY nginx.conf /etc/nginx/conf.d/default.conf
-COPY --from=build /app/web/dist /usr/share/nginx/html
-EXPOSE 8080
+Build and run a hardened container directly from the repository root:
+
+```sh
+docker build -f web/Dockerfile \
+  --build-arg VITE_ENGINE_URL=https://api.orbyn.dev \
+  --build-arg GIT_SHA="$(git rev-parse --short HEAD)" \
+  -t orbyn-notes-web:latest .
+
+docker run -d --name orbyn-notes-web \
+  --cap-drop ALL \
+  --security-opt no-new-privileges:true \
+  --read-only \
+  --tmpfs /tmp \
+  -p 127.0.0.1:18085:8080 \
+  orbyn-notes-web:latest
 ```
 
-Example `nginx.conf` (ensures `application/wasm`, immutable asset caching, no-cache entry/SW, SPA fallback, and CSP):
+Or run standalone staging with Docker Compose:
 
-```nginx
-server {
-    listen 8080;
-    server_name notes.orbyn.dev;
-    root /usr/share/nginx/html;
-    index index.html;
-
-    # nginx 1.27 mime.types already maps .wasm -> application/wasm
-    include /etc/nginx/mime.types;
-
-    add_header X-Frame-Options "DENY" always;
-    add_header X-Content-Type-Options "nosniff" always;
-    add_header Referrer-Policy "no-referrer" always;
-    add_header Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://api.orbyn.dev; object-src 'none'; frame-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'" always;
-
-    location = /index.html {
-        add_header Cache-Control "no-cache" always;
-        add_header X-Frame-Options "DENY" always;
-        add_header X-Content-Type-Options "nosniff" always;
-        add_header Referrer-Policy "no-referrer" always;
-        add_header Content-Security-Policy "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data: blob:; connect-src 'self' https://api.orbyn.dev; object-src 'none'; frame-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'" always;
-    }
-
-    location = /sw.js {
-        add_header Cache-Control "no-cache" always;
-        add_header X-Content-Type-Options "nosniff" always;
-    }
-
-    location /assets/ {
-        try_files $uri =404;
-        add_header Cache-Control "public, max-age=31536000, immutable" always;
-        add_header X-Content-Type-Options "nosniff" always;
-    }
-
-    location / {
-        try_files $uri $uri/ /index.html;
-    }
-}
+```sh
+cp .env.staging.example .env.staging
+# Edit .env.staging as needed (VITE_ENGINE_URL, NOTES_PORT, NOTES_GIT_SHA, CLOUDFLARE_TUNNEL_TOKEN)
+docker compose -f compose.staging.yaml --env-file .env.staging up -d --build
+# With the optional Cloudflare Tunnel sidecar:
+docker compose -f compose.staging.yaml --env-file .env.staging --profile tunnel up -d --build
 ```
 
 ### Option B: Cloudflare Pages / DNS / SSL / headers
@@ -234,7 +209,10 @@ Loopback-only variables used by `test:e2e`, `real-backend.test.ts`, and integrat
 
 ## 6. Health checks and verification
 
-Orbyn Notes is a static client SPA and has no app-server `/health` endpoint; engine health checks belong to `orbyn-engine` (see [orbyn-doc](https://github.com/orbyn-dev/orbyn-doc)).
+Orbyn Notes is a static client SPA and has no app-server backend; engine health checks belong to `orbyn-engine` (see [orbyn-doc](https://github.com/orbyn-dev/orbyn-doc)). When served via the committed Docker/nginx container ([deploy/nginx.conf](../deploy/nginx.conf)), nginx exposes two static probe endpoints:
+
+- `GET /healthz`: returns HTTP `200` with `text/plain` body `ok` (used by the container `healthcheck` in [compose.staging.yaml](../compose.staging.yaml)).
+- `GET /version.txt`: returns HTTP `200` with `Cache-Control: no-cache` and the build-time `GIT_SHA`.
 
 ### Build & CI verification
 
@@ -244,6 +222,7 @@ Matches [.github/workflows/ci.yml](../.github/workflows/ci.yml) (run from `web/`
 npm ci
 npm run verify:engine
 node --test scripts/engine-source.test.mjs
+node --test scripts/headers.test.mjs
 npm run check
 npm test
 npm run build
@@ -268,13 +247,16 @@ Add `NOTES_E2E_SCALE=1` to run the 1,000-note offline library performance check 
 Verify the deployed origin (`https://notes.orbyn.dev` or staging URL):
 
 ```sh
+curl -fsS https://notes.orbyn.dev/healthz      # Docker/nginx deployments: returns "ok"
+curl -fsS https://notes.orbyn.dev/version.txt  # Docker/nginx deployments: returns build GIT_SHA
 curl -fsSI https://notes.orbyn.dev/
 curl -fsSI https://notes.orbyn.dev/sw.js
 ```
 
 Confirm:
 
-1. `/` returns HTTP `200` with `Cache-Control: no-cache`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, and the expected `Content-Security-Policy` (with `connect-src` matching `VITE_ENGINE_URL`).
-2. `/sw.js` returns HTTP `200` as JavaScript with `Cache-Control: no-cache`.
-3. The emitted `.wasm` file under `/assets/` returns HTTP `200` with `Content-Type: application/wasm` and `immutable` caching.
-4. In a clean browser profile: account sign-in/sign-up reaches `VITE_ENGINE_URL` without CORS or CSP errors, `navigator.serviceWorker.ready` resolves, an encrypted note survives an offline reload, and no plaintext note payload appears in `localStorage`, `caches`, or diagnostics.
+1. For Docker/nginx deployments, `/healthz` returns HTTP `200` (`ok`) and `/version.txt` returns HTTP `200` with `Cache-Control: no-cache` and the expected `GIT_SHA`.
+2. `/` returns HTTP `200` with `Cache-Control: no-cache`, `X-Frame-Options: DENY`, `X-Content-Type-Options: nosniff`, `Referrer-Policy: no-referrer`, `Cross-Origin-Opener-Policy: same-origin`, and the expected `Content-Security-Policy` (with `connect-src` matching `VITE_ENGINE_URL`).
+3. `/sw.js` returns HTTP `200` as JavaScript with `Cache-Control: no-cache`.
+4. The emitted `.wasm` file under `/assets/` returns HTTP `200` with `Content-Type: application/wasm` and `immutable` caching.
+5. In a clean browser profile: account sign-in/sign-up reaches `VITE_ENGINE_URL` without CORS or CSP errors, `navigator.serviceWorker.ready` resolves, an encrypted note survives an offline reload, and no plaintext note payload appears in `localStorage`, `caches`, or diagnostics.
