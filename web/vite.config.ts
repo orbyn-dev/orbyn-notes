@@ -2,6 +2,7 @@ import { defineConfig } from "vitest/config";
 import react from "@vitejs/plugin-react";
 import { createHash } from "node:crypto";
 import type { Plugin } from "vite";
+import { engineNotices } from "./scripts/engine-notices.ts";
 import { serviceWorkerSource } from "./src/ui/offline.ts";
 function offlineShell(): Plugin {
   let base = "/";
@@ -42,7 +43,7 @@ function offlineShell(): Plugin {
   };
 }
 export default defineConfig({
-  plugins: [react(), offlineShell()],
+  plugins: [react(), engineNotices(), offlineShell()],
   test: {
     include: ["tests/**/*.test.{ts,tsx}"],
     environment: "jsdom",
