@@ -59,7 +59,23 @@ type Candidate = {
   existing?: DeviceRecord;
   signupRecovery?: boolean;
 };
+type Replacement = {
+  approvalId: string;
+  generation: number;
+  snapshot: Uint8Array;
+};
+function replaces(record: DeviceRecord, previous: Replacement) {
+  return (
+    record.verifiedTrust &&
+    !record.confirmedApprovalId &&
+    record.approvalCheckpointId === previous.approvalId &&
+    record.generation === previous.generation &&
+    record.snapshot?.length === previous.snapshot.length &&
+    record.snapshot.every((byte, i) => byte === previous.snapshot[i])
+  );
+}
 type VerifiedApproval = {
+  previous?: Replacement;
   approvalId: string;
   agreementKey: string;
   signature?: string;
@@ -130,7 +146,12 @@ export function createAccountService(options?: {
   let candidate: Candidate | undefined;
   let secondFactorId: string | undefined;
   let approval:
-    | { engine: SyncEngine; session: DeviceSession; view: PendingApproval }
+    | {
+        engine: SyncEngine;
+        session: DeviceSession;
+        view: PendingApproval;
+        previous?: Replacement;
+      }
     | undefined;
   let verifiedApproval: VerifiedApproval | undefined;
   let verifiedEmail: { signupId: string; response: SessionCreated } | undefined;
@@ -571,9 +592,11 @@ export function createAccountService(options?: {
             record.snapshot;
           if (
             !durable &&
-            (record.snapshot ||
-              record.approvalCheckpointId ||
-              record.verifiedTrust ||
+            ((checkpoint.previous
+              ? !replaces(record, checkpoint.previous)
+              : record.snapshot ||
+                record.approvalCheckpointId ||
+                record.verifiedTrust) ||
               checkpoint.initialGeneration === undefined ||
               !Number.isSafeInteger(record.generation) ||
               record.generation < 0 ||
@@ -990,11 +1013,16 @@ export function createAccountService(options?: {
         if (current.deviceState === "trusted")
           return { status: "trusted" as const };
         const checkpoint = await approvalCheckpoint(current);
-        if (checkpoint) {
+        const view = await activeDevice();
+        if (
+          checkpoint &&
+          (!view.approval ||
+            view.approval.id === checkpoint.approvalId ||
+            view.device.approval_id === checkpoint.approvalId)
+        ) {
           await finishVerifiedApproval(current, checkpoint);
           return { status: "trusted" as const };
         }
-        const view = await activeDevice();
         if (!view.approval) return { status: "waiting" as const };
         if (!approval || approval.view.id !== view.approval.id) {
           approval?.session.free();
@@ -1014,16 +1042,31 @@ export function createAccountService(options?: {
           let engine: SyncEngine | undefined;
           try {
             keys = DeviceKeys.import(stored.sealedKeys, secret);
-            engine = SyncEngine.create(
-              keys,
-              current.accountId,
-              current.deviceId,
-            );
+            // A fresh comparison can replace only the unacknowledged checkpoint.
+            // Join from the latest sealed snapshot so unrelated zones survive.
+            const previous =
+              checkpoint && stored.snapshot
+                ? {
+                    approvalId: checkpoint.approvalId,
+                    generation: stored.generation,
+                    snapshot: stored.snapshot,
+                  }
+                : undefined;
+            if (previous && !replaces(stored, previous))
+              throw approvalSnapshotConflict();
+            engine = previous
+              ? SyncEngine.restore(keys, previous.snapshot, secret, Date.now())
+              : SyncEngine.create(keys, current.accountId, current.deviceId);
             const joined = engine.joinApproval(
               JSON.stringify(view.approval),
               Date.now() / 1000,
             );
-            approval = { engine, session: joined, view: view.approval };
+            approval = {
+              engine,
+              session: joined,
+              view: view.approval,
+              previous,
+            };
             engine = undefined;
           } finally {
             engine?.free();
@@ -1052,7 +1095,11 @@ export function createAccountService(options?: {
         if (!current) throw new AccountError("locked", "Sign in to continue.");
         if (current.deviceState === "trusted") return current;
         const checkpoint = await approvalCheckpoint(current);
-        if (checkpoint) return finishVerifiedApproval(current, checkpoint);
+        if (
+          checkpoint &&
+          (!approval || approval.view.id === checkpoint.approvalId)
+        )
+          return finishVerifiedApproval(current, checkpoint);
         if (!approval)
           throw new AccountError(
             "approval_missing",
@@ -1076,7 +1123,12 @@ export function createAccountService(options?: {
             "keys_missing",
             "This browser has no device keys.",
           );
-        if (stored.snapshot) throw approvalSnapshotConflict();
+        if (
+          ceremony.previous
+            ? !replaces(stored, ceremony.previous)
+            : stored.snapshot
+        )
+          throw approvalSnapshotConflict();
         const secret = await wrappingSecret(stored.wrapKey);
         let keys: DeviceKeys | undefined;
         try {
@@ -1090,7 +1142,8 @@ export function createAccountService(options?: {
               code,
               Date.now() / 1000,
             );
-            ceremony.engine.createZoneKey(APPROVAL_ZONE);
+            if (!ceremony.previous)
+              ceremony.engine.createZoneKey(APPROVAL_ZONE);
             const stamp = JSON.parse(ceremony.engine.tick(Date.now()));
             ceremony.engine.stage(
               APPROVAL_ZONE,
@@ -1112,6 +1165,7 @@ export function createAccountService(options?: {
               snapshot: ceremony.engine.snapshot(secret),
               signingKey: keys.signingKey(),
               initialGeneration: stored.generation,
+              previous: ceremony.previous,
             };
           } finally {
             ceremony.session.free();

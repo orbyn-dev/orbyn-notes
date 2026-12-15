@@ -119,8 +119,10 @@ Earlier checkpoints without the marker recheck their receipt on sign-in.
 Approval retries validate the sealed checkpoint in the latest device snapshot
 and preserve that snapshot, including later edits and erase epochs. A first
 checkpoint write requires the captured device generation and no existing
-snapshot. Merging a new approval into existing local data is unsupported by the
-current engine interface; this path fails closed without replacing saved data.
+snapshot. If an unacknowledged checkpoint expires, a new signed ceremony
+can replace it using the latest sealed snapshot. The marker, generation and
+snapshot bytes must still match when saving. A confirmed checkpoint or a
+concurrent edit blocks replacement without discarding the saved data.
 Cancelling an approval completes the local lock when the server confirms it is
 already expired (`410 approval_expired`); other cancellation failures remain errors.
 

@@ -83,7 +83,7 @@ async function ceremony(
     agreement_key: trustedKeys.agreementKey(),
     current: false,
   };
-  const started = trustedEngine.startApproval(
+  let started = trustedEngine.startApproval(
     JSON.stringify(pendingDevice),
     Date.now() / 1000,
   );
@@ -107,6 +107,7 @@ async function ceremony(
   let enrolled = false,
     wrongReceipt = false;
   let loginState = "pending";
+  let dropBeforeCommit = false;
   let serverTrusted = false,
     posts = 0;
   let expectedSas: string | undefined;
@@ -144,6 +145,7 @@ async function ceremony(
       }
       if (url.endsWith("/code")) {
         expect(JSON.parse(options.body!).code).toBe(expectedSas);
+        if (dropBeforeCommit) throw new TypeError("offline");
         serverTrusted = true;
         posts++;
         return Response.json({ ...pendingDevice, state: "trusted" });
@@ -180,6 +182,47 @@ async function ceremony(
     service,
     sas: compared.sas!,
     posts: () => posts,
+    interrupt() {
+      dropBeforeCommit = true;
+    },
+    async replace(fresh: typeof service) {
+      dropBeforeCommit = false;
+      started.free();
+      started = trustedEngine.startApproval(
+        JSON.stringify(pendingDevice),
+        Date.now() / 1000,
+      );
+      const next = JSON.parse(started.createJson);
+      Object.assign(view, {
+        id: next.approval_id,
+        commitment: next.commitment,
+        created_at: next.created_at,
+        device_nonce: null,
+        approver_nonce: null,
+        signature: null,
+        endorsement: null,
+      });
+      expect((await fresh.pendingDevice()).status).toBe("waiting");
+      view.approver_nonce = JSON.parse(
+        started.reveal(JSON.stringify(view)),
+      ).nonce;
+      const compared = await fresh.pendingDevice();
+      expect(compared.sas).toBe(started.sas());
+      expectedSas = compared.sas;
+      Object.assign(
+        view,
+        JSON.parse(
+          trustedEngine.confirmApproval(
+            started,
+            JSON.stringify({
+              devices: [approver, pendingDevice],
+              removals: [],
+            }),
+          ),
+        ),
+      );
+      return compared.sas;
+    },
     enroll: () => {
       enrolled = true;
     },
@@ -956,3 +999,56 @@ it("rejects a different signed receipt before and after a restart", async () => 
     fixture.close();
   }
 });
+
+it.each([false, true])(
+  "replaces an expired uncommitted approval after restart, concurrent edit %s",
+  async (concurrent) => {
+    const fixture = await ceremony();
+    try {
+      fixture.interrupt();
+      await expect(
+        fixture.service.confirmDevice(fixture.sas),
+      ).rejects.toThrow();
+      expect(fixture.posts()).toBe(0);
+      const fresh = await fixture.reload("trusted");
+      await changeApprovalSnapshot((engine) => {
+        engine.createZoneKey("saved-edits");
+        const stamp = JSON.parse(engine.tick(Date.now()));
+        engine.stage(
+          "saved-edits",
+          "note",
+          "note-1",
+          JSON.stringify({ title: { value: "Preserve this edit", stamp } }),
+        );
+      });
+      const previous = (await readRecord<DeviceRecord>("devices", email))!;
+      const code = await fixture.replace(fresh);
+      if (concurrent) {
+        await changeApprovalSnapshot((engine) => {
+          engine.tick(Date.now());
+        });
+        const newer = await readRecord("devices", email);
+        await expect(fresh.confirmDevice(code)).rejects.toMatchObject({
+          code: "approval_snapshot_conflict",
+        });
+        expect(await readRecord("devices", email)).toEqual(newer);
+        expect(await readRecord("access", "active")).toBeUndefined();
+      } else {
+        expect((await fresh.confirmDevice(code)).deviceState).toBe("trusted");
+        expect(fixture.posts()).toBe(1);
+        expect(
+          (await readRecord<DeviceRecord>("devices", email))!
+            .approvalCheckpointId,
+        ).not.toBe(previous.approvalCheckpointId);
+        await changeApprovalSnapshot((engine) => {
+          expect(
+            JSON.parse(engine.record("saved-edits", "note-1")!).fields.title
+              .value,
+          ).toBe("Preserve this edit");
+        });
+      }
+    } finally {
+      fixture.close();
+    }
+  },
+);
