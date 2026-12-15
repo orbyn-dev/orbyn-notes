@@ -61,6 +61,9 @@ type Candidate = {
 };
 type VerifiedApproval = {
   approvalId: string;
+  agreementKey: string;
+  signature?: string;
+  approverId?: string;
   code: string;
   snapshot: Uint8Array;
   signingKey: string;
@@ -383,20 +386,20 @@ export function createAccountService(options?: {
         "invalid_response",
         "The account service returned an invalid session.",
       );
+    // Engine enrollment alone cannot unlock a library on a new browser.
+    // An interrupted ceremony can also have a sealed checkpoint before its POST.
+    const existing =
+      source.existing ??
+      (await readRecord<DeviceRecord>("devices", source.email));
+    const localTrust = existing
+      ? existing.verifiedTrust &&
+        (!existing.approvalCheckpointId ||
+          existing.confirmedApprovalId === existing.approvalCheckpointId)
+      : firstDevice || source.signupRecovery;
     if (
-      response.device_state === "trusted" &&
-      !firstDevice &&
-      !source.existing?.verifiedTrust &&
-      !source.signupRecovery
-    )
-      throw new AccountError(
-        "device_approval_unverified",
-        "This browser has not verified its device approval. Complete approval before opening its library.",
-      );
-    if (
-      source.existing &&
-      (source.existing.accountId !== response.account_id ||
-        source.existing.deviceId !== response.device_id)
+      existing &&
+      (existing.accountId !== response.account_id ||
+        existing.deviceId !== response.device_id)
     )
       throw new AccountError(
         "device_mismatch",
@@ -437,7 +440,7 @@ export function createAccountService(options?: {
       accountId: response.account_id,
       deviceId: response.device_id,
       email: source.email,
-      deviceState: response.device_state,
+      deviceState: localTrust ? response.device_state : "pending",
     };
     const signingKey = source.keys.signingKey();
     await mutateRecord<LocalAccessGrant>("access", "active", () => {
@@ -467,7 +470,11 @@ export function createAccountService(options?: {
       "GET",
       true,
     );
-    if (view.device.id !== current.deviceId)
+    if (
+      !view.device?.current ||
+      view.device.id !== current.deviceId ||
+      !["pending", "trusted"].includes(view.device.state)
+    )
       throw new AccountError(
         "device_mismatch",
         "The service returned a different device.",
@@ -511,6 +518,9 @@ export function createAccountService(options?: {
         );
       verifiedApproval = {
         approvalId,
+        agreementKey: keys.agreementKey(),
+        signature: fields.signature?.value,
+        approverId: fields.approverId?.value,
         code,
         snapshot: stored.snapshot,
         signingKey: keys.signingKey(),
@@ -582,7 +592,9 @@ export function createAccountService(options?: {
           if (
             proof?.record_type !== "approval_checkpoint" ||
             proof.fields?.approvalId?.value !== checkpoint.approvalId ||
-            proof.fields?.code?.value !== checkpoint.code
+            proof.fields?.code?.value !== checkpoint.code ||
+            proof.fields?.signature?.value !== checkpoint.signature ||
+            proof.fields?.approverId?.value !== checkpoint.approverId
           )
             throw new AccountError(
               "approval_checkpoint_invalid",
@@ -604,8 +616,18 @@ export function createAccountService(options?: {
     } finally {
       secret.fill(0);
     }
+    const confirmed = ({ device }: CurrentDevice) =>
+      device.state === "trusted" &&
+      device.approval_id === checkpoint.approvalId &&
+      device.signing_key === checkpoint.signingKey &&
+      device.agreement_key === checkpoint.agreementKey &&
+      !!device.approved_by &&
+      !!device.approval_signature &&
+      (!checkpoint.signature ||
+        device.approval_signature === checkpoint.signature) &&
+      (!checkpoint.approverId || device.approved_by === checkpoint.approverId);
     let view = await activeDevice();
-    if (view.device.state !== "trusted") {
+    if (!confirmed(view)) {
       if (view.approval?.id !== checkpoint.approvalId)
         throw new AccountError(
           "approval_expired",
@@ -619,11 +641,24 @@ export function createAccountService(options?: {
       );
       view = await activeDevice();
     }
-    if (view.device.state !== "trusted")
+    if (!confirmed(view))
       throw new AccountError(
         "approval_waiting",
         "The device has not been approved.",
       );
+    await mutateRecord<DeviceRecord>("devices", current.email, (record) => {
+      assertOperation();
+      if (
+        !record?.verifiedTrust ||
+        record.deviceId !== current.deviceId ||
+        record.accountId !== current.accountId ||
+        record.approvalCheckpointId !== checkpoint.approvalId
+      )
+        throw approvalSnapshotConflict();
+      if (record.confirmedApprovalId === checkpoint.approvalId)
+        return UNCHANGED_RECORD;
+      return { ...record, confirmedApprovalId: checkpoint.approvalId };
+    });
     // A network failure after POST is recovered by reading current state next time;
     // a grant-write failure is recovered from the already sealed checkpoint after reload.
     await mutateRecord<LocalAccessGrant>("access", "active", () => {
@@ -960,11 +995,6 @@ export function createAccountService(options?: {
           return { status: "trusted" as const };
         }
         const view = await activeDevice();
-        if (view.device.state === "trusted")
-          throw new AccountError(
-            "approval_restart",
-            "Sign in again to resume this approved device.",
-          );
         if (!view.approval) return { status: "waiting" as const };
         if (!approval || approval.view.id !== view.approval.id) {
           approval?.session.free();
@@ -1069,10 +1099,15 @@ export function createAccountService(options?: {
               JSON.stringify({
                 approvalId: { value: view.approval.id, stamp },
                 code: { value: verifiedCode, stamp },
+                signature: { value: view.approval.signature, stamp },
+                approverId: { value: view.approval.approver_id, stamp },
               }),
             );
             verifiedApproval = {
               approvalId: view.approval.id,
+              agreementKey: keys.agreementKey(),
+              signature: view.approval.signature,
+              approverId: view.approval.approver_id,
               code: verifiedCode,
               snapshot: ceremony.engine.snapshot(secret),
               signingKey: keys.signingKey(),

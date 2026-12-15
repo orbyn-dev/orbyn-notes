@@ -109,6 +109,13 @@ still requires successful OPAQUE authentication and a trusted server response,
 and never replaces an existing local device record. Established-device approval
 requires the engine's verified ceremony. A sealed approval checkpoint is committed
 before acknowledging its one-use code, so a failed subsequent write can retry.
+Engine enrollment by itself leaves a new browser pending in Notes. It can join a
+signed comparison even when Engine already reports the device as enrolled.
+Only a matching current-device receipt unlocks paired access. Check the
+approval ID and both device keys, and compare the signature and approver
+recorded by new checkpoints. A completed receipt is marked separately from
+the sealed checkpoint so an interrupted sign-in cannot grant offline access.
+Earlier checkpoints without the marker recheck their receipt on sign-in.
 Approval retries validate the sealed checkpoint in the latest device snapshot
 and preserve that snapshot, including later edits and erase epochs. A first
 checkpoint write requires the captured device generation and no existing

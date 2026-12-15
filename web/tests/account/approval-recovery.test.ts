@@ -104,6 +104,9 @@ async function ceremony(
     signature: null,
     endorsement: null,
   };
+  let enrolled = false,
+    wrongReceipt = false;
+  let loginState = "pending";
   let serverTrusted = false,
     posts = 0;
   let expectedSas: string | undefined;
@@ -115,14 +118,21 @@ async function ceremony(
           token: "synthetic-pairing-token",
           account_id: accountId,
           device_id: deviceId,
-          device_state: "pending",
+          device_state: loginState,
           expires_at: "2099-01-01T00:00:00Z",
         });
       if (url.endsWith("/devices/current"))
         return Response.json({
           device: {
             ...pendingDevice,
-            state: serverTrusted ? "trusted" : "pending",
+            state: serverTrusted || enrolled ? "trusted" : "pending",
+            approval_id: serverTrusted ? view.id : undefined,
+            approved_by: serverTrusted ? approverId : null,
+            approval_signature: serverTrusted
+              ? wrongReceipt
+                ? "wrong"
+                : view.signature
+              : null,
           },
           approval: serverTrusted ? null : view,
           totp_enabled: false,
@@ -170,7 +180,14 @@ async function ceremony(
     service,
     sas: compared.sas!,
     posts: () => posts,
-    async reload() {
+    enroll: () => {
+      enrolled = true;
+    },
+    mismatch: () => {
+      wrongReceipt = true;
+    },
+    async reload(state = "pending") {
+      loginState = state;
       lock(false);
       const record = await readRecord<DeviceRecord>("devices", email);
       await mutateRecord<SignupRecord>("signups", "reloaded-session", () => ({
@@ -902,6 +919,39 @@ it("does not reinstall a restored proof after its durable marker and snapshot di
       (await readRecord<DeviceRecord>("devices", email))?.snapshot,
     ).toBeUndefined();
     expect(await readRecord("access", "active")).toBeUndefined();
+  } finally {
+    fixture.close();
+  }
+});
+
+it("submits the signed ceremony even when Engine has already enrolled the device", async () => {
+  const fixture = await ceremony();
+  try {
+    fixture.enroll();
+    expect((await fixture.service.pendingDevice()).status).toBe("compare");
+    expect(await readRecord("access", "active")).toBeUndefined();
+    expect((await fixture.service.confirmDevice(fixture.sas)).deviceState).toBe(
+      "trusted",
+    );
+    expect(fixture.posts()).toBe(1);
+  } finally {
+    fixture.close();
+  }
+});
+
+it("rejects a different signed receipt before and after a restart", async () => {
+  const fixture = await ceremony();
+  try {
+    fixture.mismatch();
+    await expect(
+      fixture.service.confirmDevice(fixture.sas),
+    ).rejects.toMatchObject({ code: "approval_waiting" });
+    const fresh = await fixture.reload("trusted");
+    await expect(fresh.pendingDevice()).rejects.toMatchObject({
+      code: "approval_expired",
+    });
+    expect(await readRecord("access", "active")).toBeUndefined();
+    expect(fixture.posts()).toBe(1);
   } finally {
     fixture.close();
   }
