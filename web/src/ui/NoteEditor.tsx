@@ -1,3 +1,4 @@
+import { isApple } from "./shortcuts";
 import {
   useCallback,
   useEffect,
@@ -288,7 +289,7 @@ export function NoteEditor({
     formatDraftRef.current = pending;
     setFormatDraftPending(pending);
   }, []);
-  const modifier = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl+";
+  const modifier = isApple() ? "⌘" : "Ctrl+";
   useLayoutEffect(
     () =>
       registerCloseGuard(() => {
