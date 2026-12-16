@@ -2,13 +2,14 @@ import { useLayoutEffect, useRef, useState } from "react";
 import {
   ArrowLeft,
   BookOpen,
+  GraduationCap,
+  Bookmark,
   Check,
   FileText,
   LogOut,
   Plus,
   Search,
   Settings,
-  Sun,
 } from "../ui/icons";
 import { useDesktop } from "../desktop/DesktopShell";
 import { NotesMark } from "../ui/NotesMark";
@@ -30,9 +31,9 @@ import "../styles/sample-workspace.css";
 type Module = "notes" | "journal" | "study" | "clips";
 const modules = [
   { id: "notes", label: "All notes", icon: FileText },
-  { id: "journal", label: "Journal", icon: Sun },
-  { id: "study", label: "Study", icon: BookOpen },
-  { id: "clips", label: "Clips", icon: FileText },
+  { id: "journal", label: "Journal", icon: BookOpen },
+  { id: "study", label: "Study", icon: GraduationCap },
+  { id: "clips", label: "Clips", icon: Bookmark },
 ] as const;
 
 /** This host owns only disposable React state; it never establishes an account or opens a store. */

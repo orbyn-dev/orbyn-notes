@@ -377,26 +377,19 @@ Notes `sidebar-dragging` and Components `window-title-row`.
 
 ## Native title-row surfaces
 
-The native 42px caption row contains sidebar visibility, guarded Back/Forward,
-workspace breadcrumb, centered Notes identity, Menu and native caption controls.
+The native 44px caption row contains sidebar visibility, guarded Back/Forward,
+area navigation, centred Notes identity, search, profile and native caption controls.
 Editor actions remain in a separate row. The sidebar can be pinned open or used
-as a hover/focus rail; Settings uses the same navigation surface with a single-row
-search field. Session-local history retains navigation IDs/filter state, never documents or
-cross-account history, and does not remount editor actors. Existing Study, note-save and privacy guards own admission.
-Reference: approved Planner-style desktop adaptation and Notes artifact b66f1d8;
-existing layout-desktop/layout-narrow behavior is retained.
-
+as a 56px hover/focus rail. Session-local history retains navigation IDs and filters,
+never documents or cross-account history; existing navigation guards own admission.
 
 ## Sidebar account header
 
-The sidebar shows the actual account email beside a 24px initial avatar, followed
-by the existing New note action. The initial uses the first Unicode grapheme of
-the email; it is decorative and the full email remains accessible when visually
-ellipsized. There is no profile photo, account menu or invented display name.
-The single 29px row and 28px create button follow Notes `layout-desktop` from
-design revision f610ced1da443b04699137333c1309925092fffa (Notes blob unchanged
-from 95bd47e). Avatar C1 is #3b82f6 in Light and #60a5fa in Dark/Dim. Beta and
-Local only remain explicit in the sidebar footer.
+The browser sidebar shows the account email and New note action. On desktop,
+the profile menu shows the local workspace or account email, theme choices and
+workspace actions. Its initial uses the first Unicode grapheme; the full email
+remains accessible when visually ellipsized. The desktop sidebar retains the
+resizable notes library and pinned tags.
 
 Every New note entry point shares one synchronous in-flight gate and tracked
 write. Failure preserves the current route. A successful current-owner result

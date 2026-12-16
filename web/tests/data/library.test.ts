@@ -247,6 +247,29 @@ describe("encrypted library metadata owner", () => {
       ).toBe(true);
     }
   });
+  it("persists pinned tags, rejects stale changes and preserves pins on merge", async () => {
+    const store = await open();
+    await store.create({ ...input, tags: ["A", "B"] });
+    const initial = await ready(store);
+    const a = initial.tags.find(tag => tag.name === "A")!;
+    const b = initial.tags.find(tag => tag.name === "B")!;
+    const pinned = await store.library.setTagPinned(a.id, true, initial.token, crypto.randomUUID());
+    await expect(store.library.setTagPinned(b.id, true, initial.token, crypto.randomUUID())).rejects.toBeInstanceOf(LibraryConflictError);
+    const reopened = await open();
+    expect((await ready(reopened)).tags.find(tag => tag.id === a.id)?.pinned).toBe(true);
+    const merged = await store.library.mergeTag(a.id, b.id, pinned.snapshot.token, crypto.randomUUID());
+    expect(merged.snapshot.tags.find(tag => tag.id === b.id)?.pinned).toBe(true);
+  });
+  it("merges unpinned tags without creating an invalid pin field", async () => {
+    const store = await open();
+    await store.create({ ...input, tags: ["A", "B"] });
+    const state = await ready(store);
+    const a = state.tags.find(tag => tag.name === "A")!;
+    const b = state.tags.find(tag => tag.name === "B")!;
+    const result = await store.library.mergeTag(a.id, b.id, state.token, crypto.randomUUID());
+    expect(result.snapshot.tags.find(tag => tag.id === b.id)?.pinned).not.toBe(true);
+    expect((await ready(store)).tags.find(tag => tag.id === b.id)?.state).toBe("active");
+  });
   it("flattens A→B→C aliases, preserves colors/history and deletes aliases without deleting notes", async () => {
     const store = await open();
     let note = await store.create({ ...input, tags: ["A", "B", "C"] });
