@@ -307,6 +307,7 @@ export function mergeTags(
   source.mergedInto = targetId;
   source.revision++;
   source.updatedAt = now;
+  if (source.pinned) target.pinned = true;
   target.revision++;
   target.updatedAt = now;
   reviseMemberships(state, notes, sourceId, targetId, now);

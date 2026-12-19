@@ -1,3 +1,6 @@
+import { useStudyDue } from "./useStudyDue";
+import type { DesktopArea } from "../desktop/DesktopShell";
+import { hasPrimaryModifier, hasWorkspaceModifier, isApple, shortcutLabel } from "./shortcuts";
 import {
   lazy,
   type CSSProperties,
@@ -16,11 +19,14 @@ import {
   Plus,
   Menu,
   Pin,
-  Paperclip,
   Tags,
+  Hash,
   Link2,
-  Sun,
-  Cards,
+  BookOpen,
+  GraduationCap,
+  Bookmark,
+  List,
+  LayoutGrid,
 } from "./icons";
 import type { AccountSession, Note, NotesStore } from "../domain/contracts";
 import { storageCopy } from "./storageCopy";
@@ -182,6 +188,10 @@ export function Workspace({
     },
     [sidebarSelection, store, sourceOwner, session.accountId, session.deviceId],
   );
+  const [tagContext, setTagContext] = useState<{ id: string; name: string; x: number; y: number; trigger: HTMLButtonElement } | null>(null);
+  const pendingAreaFocus = useRef<DesktopArea | null>(null);
+  const profileSignOut = useRef(false);
+  const focusImportedHeading = useRef(false);
   const [creatingNote, setCreatingNote] = useState(false);
   const [browserQuick, setBrowserQuick] = useState(false);
   const [newDraft, setNewDraft] = useState<{ key: string; tags: string[]; savedId?: string } | null>(null);
@@ -367,6 +377,7 @@ export function Workspace({
     setStudyEntry(null);
   });
   const sourceCollections = sourceOwner ? sourceOwners.collections : null;
+  const studyDue = useStudyDue(sourceCollections);
   const deleteSourceEntries =
     sourceOwner && sourceCollections
       ? (entryIds: string[], expectedCollectionsEpoch: string) =>
@@ -622,9 +633,10 @@ export function Workspace({
     )
       return;
     if (document.activeElement?.closest(".journal-view")) return;
-    if (wide && !(desktop && sidebarHidden))
+    if (desktop) requestAnimationFrame(() => desktop.focusArea("journal"));
+    else if (wide)
       journalNavigationRef.current?.focus();
-    else (desktop?.navigationRef.current ?? menuRef.current)?.focus();
+    else menuRef.current?.focus();
   }, [
     settings,
     module,
@@ -641,9 +653,9 @@ export function Workspace({
   const sidebarRootRef = useMemo(
     () => (node: HTMLElement | null) => {
       drawerRef.current = node;
-      selectionRootRef(node);
+      if (!desktop) selectionRootRef(node);
     },
-    [selectionRootRef],
+    [selectionRootRef, !!desktop],
   );
   const drawerWasOpen = useRef(false);
   useEffect(() => {
@@ -905,15 +917,16 @@ export function Workspace({
     : [
         ...new Set(notes.filter((n) => !n.trashedAt).flatMap((n) => n.tags)),
       ].sort();
-  fallbackSidebarTags.current.length = tags.length;
-  const sidebarTagKeys: SidebarSelectionKey[] = tags.map((name, index) => {
+  const sidebarTags = desktop ? (snapshot?.tags.filter(value => value.state === "active" && value.pinned).map(value => value.name).sort((a, b) => a.localeCompare(b)) ?? []) : tags;
+  fallbackSidebarTags.current.length = sidebarTags.length;
+  const sidebarTagKeys: SidebarSelectionKey[] = sidebarTags.map((name, index) => {
     const id = snapshot?.tags.find(
       (value) => value.state === "active" && value.name === name,
     )?.id;
     return id ? `tag:${id}` : (fallbackSidebarTags.current[index] ??= Symbol());
   });
   const sidebarKeys: SidebarSelectionKey[] = [
-    "notes", "journal", "study", "clips",
+    "notes", ...(desktop ? [] : ["journal", "study", "clips"]),
     ...(library ? ["pinned", ...(links.service ? ["linked"] : []), "tags"] : []),
     ...sidebarTagKeys, "trash",
   ];
@@ -929,12 +942,25 @@ export function Workspace({
       version: sidebarLayout.current.version + 1,
     };
   }
+  const sidebarKeyForTag = (name: string) => { const id = snapshot?.tags.find(value => value.state === "active" && value.name === name)?.id; return id ? `tag:${id}` : sidebarTagKeys[sidebarTags.indexOf(name)] ?? null; };
   const sidebarActiveKey: SidebarSelectionKey | null = module !== "notes"
-    ? module
+    ? desktop && module !== "tags" ? null : module
     : trash ? "trash"
-      : tag ? sidebarTagKeys[tags.indexOf(tag)] ?? null
+      : tag ? sidebarKeyForTag(tag)
         : pinnedOnly ? "pinned" : linkedOnly ? "linked" : "notes";
   const editing = !!newDraft || selected !== null && current;
+  useEffect(() => {
+    if (settings || !pendingAreaFocus.current || !desktop) return;
+    const area = pendingAreaFocus.current; pendingAreaFocus.current = null;
+    const frame = requestAnimationFrame(() => desktop.focusArea(area));
+    return () => cancelAnimationFrame(frame);
+  }, [settings]);
+  useEffect(() => {
+    if (settings || imports || importing || !focusImportedHeading.current) return;
+    focusImportedHeading.current = false;
+    const frame = requestAnimationFrame(() => notesPaneRef.current?.querySelector<HTMLElement>("h1")?.focus());
+    return () => cancelAnimationFrame(frame);
+  }, [settings, imports, importing, module]);
   useEffect(() => {
     // An import started from a control that unmounts (the empty-state button)
     // lands focus on the list heading once the imported notes render.
@@ -1014,11 +1040,15 @@ export function Workspace({
       if (settings && settingsStudyGuard.current) settingsStudyGuard.current.requestLeave(leave);
       else leave();
     });
-  const chromeActions = useRef({ openSettings: () => {}, newNote: () => {} });
+  const chromeActions = useRef({ openSettings: () => {}, newNote: () => {}, openArea: (_area: DesktopArea) => {}, openSearch: () => {}, signOut: () => {}, setTheme: (_theme: typeof prefs.theme) => {} });
   chromeActions.current = {
+    setTheme: prefs.setTheme,
+    signOut: () => { const action = () => { if (!canNavigate()) return; profileSignOut.current = true; setSettings(false); setSignOutError(""); setSignOutOpen(true); }; if (settings && settingsStudyGuard.current) settingsStudyGuard.current.requestLeave(action); else action(); },
+    openArea: (area) => { const action = () => { if (!canNavigate()) return; if (settings) pendingAreaFocus.current = area; setSettings(false); if (area === "notes") navigate(); else { requestHeading(area, null); setModule(area); setSelected(null); setDrawer(false); } }; if (settings && settingsStudyGuard.current) settingsStudyGuard.current.requestLeave(action); else action(); },
+    openSearch: () => { const action = () => { if (!canNavigate()) return; setSettings(false); enterSearch(); }; if (settings && settingsStudyGuard.current) settingsStudyGuard.current.requestLeave(action); else action(); },
     openSettings: () => {
-      if (!canNavigate()) return;
-      settingsReturnFocus.current = desktop?.navigationRef.current ?? null;
+      if (settings || !canNavigate()) return;
+      settingsReturnFocus.current = desktop?.profileRef.current ?? null;
       setSettings(true);
       setDrawer(false);
     },
@@ -1033,11 +1063,11 @@ export function Workspace({
       : module === "tags" ? "Tags" : trash ? "Trash" : tag || (pinnedOnly ? "Pinned" : linkedOnly ? "Linked" : "All notes");
   useLayoutEffect(() => {
     if (!desktop || !loaded) return;
-    desktop.setChrome({ title: chromeTitle, settingsOpen: settings, canBack: history.canBack, canForward: history.canForward,
+    desktop.setChrome({ area: settings ? null : module === "tags" ? "notes" : module, studyDue, openArea: area => chromeActions.current.openArea(area), openSearch: sourceOwner ? () => chromeActions.current.openSearch() : undefined, profile: { kind: localSession ? "local" : "account", label: accountLabel, initial: accountInitial, status: ecosystem ? "Beta \u00b7 Account sync test" : "Beta \u00b7 On this device only", theme: prefs.theme, setTheme: theme => chromeActions.current.setTheme(theme), signOut: () => chromeActions.current.signOut() }, title: chromeTitle, settingsOpen: settings, canBack: history.canBack, canForward: history.canForward,
       back: history.back, forward: history.forward,
       openSettings: () => chromeActions.current.openSettings(), newNote: () => chromeActions.current.newNote() });
     return () => desktop.setChrome(null);
-  }, [desktop?.setChrome, loaded, chromeTitle, settings, history.canBack, history.canForward, history.back, history.forward]);
+  }, [desktop?.setChrome, loaded, chromeTitle, settings, history.canBack, history.canForward, history.back, history.forward, module, studyDue, sourceOwner, localSession, accountLabel, accountInitial, ecosystem, prefs.theme]);
   function clearNavigationGuardNotice() {
     const owned = navigationGuardNotice.current;
     if (owned) {
@@ -1288,13 +1318,13 @@ export function Workspace({
       restoreSearchScroll.current = null;
   }, [searchActive, searchOwner.state]);
   const searchToggleRef = useRef(() => {});
-  searchToggleRef.current = () => searchActive ? clearSearch() : enterSearch();
+  searchToggleRef.current = () => settings && desktop ? chromeActions.current.openSearch() : searchActive ? clearSearch() : enterSearch();
   useEffect(() => {
     if (!sourceOwner) return;
     const key = (event: KeyboardEvent) => {
       if (
         event.key.toLowerCase() !== "k" ||
-        !(event.ctrlKey || event.metaKey) ||
+        !hasWorkspaceModifier(event, isDesktop()) ||
         event.altKey ||
         event.isComposing ||
         document.querySelector('dialog[open]:not(.workspace-search), [role="dialog"]:not(.workspace-search)')
@@ -1656,7 +1686,7 @@ export function Workspace({
   }
   function navigate(isTrash = false, nextTag = "", focusTagResults = false) {
     if (!canNavigate()) return;
-    requestHeading("notes", isTrash ? "trash" : nextTag ? sidebarTagKeys[tags.indexOf(nextTag)] ?? null : "notes");
+    requestHeading("notes", isTrash ? "trash" : nextTag ? sidebarKeyForTag(nextTag) : "notes");
     clearSourceRoute();
     setModule("notes");
     setSelected(null);
@@ -1677,8 +1707,18 @@ export function Workspace({
     setNewDraft({ key: crypto.randomUUID(), tags });
   }
   useEffect(() => {
+    if (!desktop) return;
     const shortcut = (event: KeyboardEvent) => {
-      if (!(event.ctrlKey || event.metaKey) || event.altKey || event.shiftKey || event.key.toLowerCase() !== "n" || event.repeat || event.isComposing) return;
+      if (!hasPrimaryModifier(event) || event.altKey || event.shiftKey || event.key !== "," || event.repeat || event.isComposing || settings || document.querySelector('dialog[open], [role="dialog"]')) return;
+      event.preventDefault();
+      chromeActions.current.openSettings();
+    };
+    window.addEventListener("keydown", shortcut);
+    return () => window.removeEventListener("keydown", shortcut);
+  }, [desktop, settings]);
+  useEffect(() => {
+    const shortcut = (event: KeyboardEvent) => {
+      if (!hasWorkspaceModifier(event, isDesktop()) || event.altKey || event.shiftKey || event.key.toLowerCase() !== "n" || event.repeat || event.isComposing) return;
       event.preventDefault();
       if (document.querySelector('dialog[open], [role="dialog"]') || settings) return;
       void create();
@@ -1688,7 +1728,7 @@ export function Workspace({
   });
   useEffect(() => {
     const shortcut = (event: KeyboardEvent) => {
-      if (!(event.ctrlKey || event.metaKey) || !event.shiftKey || event.altKey || event.key.toLowerCase() !== "n" || event.repeat || event.isComposing) return;
+      if (!hasWorkspaceModifier(event, isDesktop()) || !event.shiftKey || event.altKey || event.key.toLowerCase() !== "n" || event.repeat || event.isComposing) return;
       event.preventDefault();
       if (isDesktop()) void openQuickNote().catch(error => setNotice(String(error)));
       else setBrowserQuick(true);
@@ -1851,6 +1891,7 @@ export function Workspace({
       importHeld.current = false;
       importPlan.current = null;
       setImports(null);
+      if (desktop && importOrigin.current === "library" && !result.stopped) focusImportedHeading.current = true;
       setNotice(result.stopped ? `Import stopped. Imported ${done} of ${batch.length} ${batch.length === 1 ? "note" : "notes"}.` : `Imported ${done} ${done === 1 ? "note" : "notes"}`);
       if (importOrigin.current === "setup") setSetupImportState(result.stopped ? "idle" : "completed");
     } catch (failure) {
@@ -2037,14 +2078,14 @@ export function Workspace({
           if (event.key === "Escape" && sidebarHidden && sidebarExpanded) { setRailSuppressed(true); event.stopPropagation(); }
         }}
       >
-        <SidebarSelection
+        {!desktop && <SidebarSelection
           controller={sidebarSelection}
           activeKey={sidebarActiveKey}
           layoutVersion={sidebarLayout.current.version}
           privacyRevision={sidebarPrivacy}
           visible={loaded && (wide || drawer)}
-        />
-        <div className="sidebar-account" role="group" aria-label="Account">
+        />}
+        {!desktop && <div className="sidebar-account" role="group" aria-label="Account">
           <span className="sidebar-account-avatar" aria-hidden="true">
             {accountInitial}
           </span>
@@ -2062,7 +2103,8 @@ export function Workspace({
             <Plus size={14} aria-hidden="true" />
           </button>
         </div>
-        {sourceOwner ? (
+        }
+        {sourceOwner ? (!desktop &&
           <button
             className="search"
             onClick={() => enterSearch()}
@@ -2070,7 +2112,7 @@ export function Workspace({
           >
             <Search size={13} aria-hidden="true" />
             <span>Search notes</span>
-            <kbd>Ctrl+K</kbd>
+            <kbd data-apple={isApple()}>{shortcutLabel("K")}</kbd>
           </button>
         ) : (
           <label className="search">
@@ -2090,7 +2132,9 @@ export function Workspace({
             />
           </label>
         )}
-        <nav>
+        {desktop && <button className="desktop-new-note" disabled={readOnly || creatingNote} onClick={() => void create()}><Plus size={16} /><span className="nav-label">New note</span><kbd data-apple={isApple()}>{shortcutLabel("N")}</kbd></button>}
+        <nav ref={desktop ? selectionRootRef : undefined}>
+          {desktop && <SidebarSelection controller={sidebarSelection} activeKey={sidebarActiveKey} layoutVersion={sidebarLayout.current.version} privacyRevision={sidebarPrivacy} visible={loaded && (wide || drawer)} />}
           <button
             ref={sidebarSelection.rowRef("notes")}
             className={
@@ -2105,6 +2149,7 @@ export function Workspace({
             <span className="nav-label">All notes</span>{" "}
             <span>{notes.filter((n) => !n.trashedAt).length}</span>
           </button>
+          {!desktop && <>
           <button
             ref={(node) => {
               journalNavigationRef.current = node;
@@ -2120,7 +2165,7 @@ export function Workspace({
               setDrawer(false);
             }}
           >
-            <Sun size={15} />
+            <BookOpen size={15} />
             <span className="nav-label">Journal</span>
           </button>
           <button
@@ -2135,7 +2180,7 @@ export function Workspace({
               setDrawer(false);
             }}
           >
-            <Cards size={15} />
+            <GraduationCap size={15} />
             <span className="nav-label">Study</span>
           </button>
           <button
@@ -2150,9 +2195,10 @@ export function Workspace({
               setDrawer(false);
             }}
           >
-            <Paperclip size={15} />
+            <Bookmark size={15} />
             <span className="nav-label">Clips</span>
           </button>
+          </>}
           {library && (
             <>
               <button
@@ -2210,7 +2256,10 @@ export function Workspace({
                   <span className="nav-label">Linked</span>
                 </button>
               )}
-              <button
+            </>
+          )}
+          {!desktop && library && <button
+                data-all-tags={desktop ? "" : undefined}
                 ref={sidebarSelection.rowRef("tags")}
                 className={module === "tags" ? "nav active" : "nav"}
                 aria-current={module === "tags" ? "page" : undefined}
@@ -2223,25 +2272,27 @@ export function Workspace({
                   setDrawer(false);
                 }}
               >
-                <Tags size={15} />
-                <span className="nav-label">Manage tags</span>
-              </button>
-            </>
-          )}
-          {tags.length > 0 && <p className="group">Tags</p>}
-          {tags.map((t, index) => {
+                {desktop ? <Hash size={16} strokeWidth={1.5} /> : <Tags size={15} />}
+                <span className="nav-label">{desktop ? "All tags" : "Manage tags"}</span>
+                {desktop && <span>{tags.length}</span>}
+              </button>}
+          {sidebarTags.length > 0 && <p className="group">{desktop ? "Pinned tags" : "Tags"}</p>}
+          {sidebarTags.map((t, index) => {
             const count = notes.filter(
               (note) => !note.trashedAt && note.tags.includes(t),
             ).length;
             return (
               <button
                 key={t}
+                data-sidebar-tag-id={snapshot?.tags.find(value => value.state === "active" && value.name === t)?.id}
                 ref={sidebarSelection.rowRef(sidebarTagKeys[index]!)}
                 aria-label={`${t}, ${count} ${count === 1 ? "note" : "notes"}`}
                 className={
                   module === "notes" && tag === t ? "nav active" : "nav"
                 }
                 aria-current={module === "notes" && tag === t ? "page" : undefined}
+                onContextMenu={desktop ? (event) => { event.preventDefault(); const value = snapshot?.tags.find(item => item.state === "active" && item.name === t); if (value) setTagContext({ id: value.id, name: value.name, x: Math.max(8, Math.min(event.clientX, window.innerWidth - 200)), y: Math.max(8, Math.min(event.clientY, window.innerHeight - 48)), trigger: event.currentTarget }); } : undefined}
+                onKeyDown={desktop ? (event) => { if (event.key === "F10" && event.shiftKey) { event.preventDefault(); const value = snapshot?.tags.find(item => item.state === "active" && item.name === t); const rect = event.currentTarget.getBoundingClientRect(); if (value) setTagContext({ id: value.id, name: value.name, x: Math.max(8, Math.min(rect.left, window.innerWidth - 200)), y: Math.max(8, Math.min(rect.bottom, window.innerHeight - 48)), trigger: event.currentTarget }); } } : undefined}
                 onClick={() => navigate(false, t)}
               >
                 <span
@@ -2267,7 +2318,25 @@ export function Workspace({
               </button>
             );
           })}
-          <button
+          {desktop && library && <button
+                data-all-tags={desktop ? "" : undefined}
+                ref={sidebarSelection.rowRef("tags")}
+                className={module === "tags" ? "nav active" : "nav"}
+                aria-current={module === "tags" ? "page" : undefined}
+                disabled={readOnly}
+                onClick={() => {
+                  if (!canNavigate()) return;
+                  requestHeading("tags", "tags");
+                  setModule("tags");
+                  setSelected(null);
+                  setDrawer(false);
+                }}
+              >
+                {desktop ? <Hash size={16} strokeWidth={1.5} /> : <Tags size={15} />}
+                <span className="nav-label">{desktop ? "All tags" : "Manage tags"}</span>
+                {desktop && <span>{tags.length}</span>}
+              </button>}
+          {!desktop && <button
             ref={sidebarSelection.rowRef("trash")}
             className={module === "notes" && trash ? "nav active" : "nav"}
             aria-current={module === "notes" && trash ? "page" : undefined}
@@ -2276,12 +2345,23 @@ export function Workspace({
             <Trash2 size={15} />
             <span className="nav-label">Trash</span>
             <span>{notes.filter((n) => n.trashedAt).length}</span>
-          </button>
+          </button>}
         </nav>
+        {tagContext && library && snapshot && <div className="action-menu sidebar-tag-context" role="menu" aria-label={`Pinned tag ${tagContext.name}`} style={{ left: tagContext.x, top: tagContext.y }} onKeyDown={event => { if (event.key === "Escape") { event.stopPropagation(); const trigger = tagContext.trigger; setTagContext(null); trigger.focus(); } }} onBlur={event => { if (!event.currentTarget.contains(event.relatedTarget)) setTagContext(null); }}><button role="menuitem" autoFocus disabled={readOnly || libraryAction.busy || !!libraryAction.error} onClick={() => { const id = tagContext.id; const index = sidebarTags.indexOf(tagContext.name); tagContext.trigger.focus(); setTagContext(null); libraryAction.start(operationId => library.setTagPinned(id, false, snapshot.token, operationId), result => { acceptLibrary(result); requestAnimationFrame(() => { const remaining = result.snapshot.tags.filter(item => item.state === "active" && item.pinned).sort((a, b) => a.name.localeCompare(b.name)); const next = remaining[Math.min(index, remaining.length - 1)]; const target = next ? document.querySelector<HTMLButtonElement>(`[data-sidebar-tag-id="${next.id}"]`) : document.querySelector<HTMLButtonElement>('[data-all-tags]'); target?.focus(); }); }); }}>Unpin from sidebar</button></div>}
         <footer>
-          <p role="status" title={ecosystem ? "Account sync is enabled for this test. Export a copy before clearing local app data." : offline ? storageCopy(!!desktop).offline : storageCopy(!!desktop).encryptedHelp}>
+          {desktop && <button
+            ref={sidebarSelection.rowRef("trash")}
+            className={module === "notes" && trash ? "nav active" : "nav"}
+            aria-current={module === "notes" && trash ? "page" : undefined}
+            onClick={() => navigate(true)}
+          >
+            <Trash2 size={15} />
+            <span className="nav-label">Trash</span>
+            <span>{notes.filter((n) => n.trashedAt).length}</span>
+          </button>}
+          {!desktop && <p role="status" title={ecosystem ? "Account sync is enabled for this test. Export a copy before clearing local app data." : offline ? storageCopy(!!desktop).offline : storageCopy(!!desktop).encryptedHelp}>
             {offline && !ecosystem ? <><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M4 4l16 16M8 7.5A5.5 5.5 0 0 1 17.4 10 4 4 0 0 1 19.6 17M15 18H7.5a4 4 0 0 1-1.2-7.8" /></svg> Offline · Local only</> : ecosystem ? "◉ Beta · Account sync test" : "◉ Beta · Local only"}
-          </p>
+          </p>}
           <button
             className="nav"
             onClick={(event) => {
@@ -2403,7 +2483,7 @@ export function Workspace({
               <button onClick={() => setError("")}>Dismiss</button>
             </div>
           )}
-          {notice && (
+          {notice && !(desktop && settings && notice === navigationGuardNotice.current) && (
             <div role="status" className="notice">
               {notice}
               {undo && (
@@ -2653,14 +2733,14 @@ export function Workspace({
                         aria-pressed={!grid}
                         onClick={() => setGrid(false)}
                       >
-                        List
+                        {desktop ? <List size={16} /> : "List"}
                       </button>
                       <button
                         aria-label="Grid view"
                         aria-pressed={grid}
                         onClick={() => setGrid(true)}
                       >
-                        Grid
+                        {desktop ? <LayoutGrid size={16} /> : "Grid"}
                       </button>
                     </div>
                   )}
@@ -2706,7 +2786,7 @@ export function Workspace({
                       Empty Trash
                     </button>
                   )}
-                  {!trash && (
+                  {!trash && !desktop && (
                     <>
                       <button
                         disabled={importing || readOnly}
@@ -3140,6 +3220,7 @@ export function Workspace({
             else setSettings(false);
           }}
         >
+          {desktop && notice && notice === navigationGuardNotice.current && <div role="status" className="notice">{notice}</div>}
           <SettingsView
             studyOwner={
               sourceOwners.collections
@@ -3165,6 +3246,8 @@ export function Workspace({
               setSignOutError("");
               setSignOutOpen(true);
             }}
+            onImport={() => { if (!canNavigate()) return; navigate(); setSettings(false); chooseMarkdown(); }}
+            importDisabled={importing || readOnly}
             onExport={() => requestExport(notes, true)}
             onErase={() => setErase(true)}
             onOpenJournal={() => {
@@ -3190,7 +3273,7 @@ export function Workspace({
         <Dialog
           title={localSession ? "Close local workspace?" : "Sign out of Notes?"}
           onClose={() => {
-            if (!signOutBusy) setSignOutOpen(false);
+            if (!signOutBusy) { setSignOutOpen(false); if (profileSignOut.current) { profileSignOut.current = false; requestAnimationFrame(() => desktop?.profileRef.current?.focus()); } }
           }}
         >
           <p>
@@ -3201,7 +3284,7 @@ export function Workspace({
               {signOutError}
             </p>
           )}
-          <button disabled={signOutBusy} onClick={() => setSignOutOpen(false)}>
+          <button disabled={signOutBusy} onClick={() => { setSignOutOpen(false); if (profileSignOut.current) { profileSignOut.current = false; requestAnimationFrame(() => desktop?.profileRef.current?.focus()); } }}>
             Cancel
           </button>
           <button

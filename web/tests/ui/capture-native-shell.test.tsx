@@ -95,7 +95,7 @@ it("offers an accessible Quit Notes action using the guarded native quit broker"
   function WorkspaceChrome() {
     const desktop = useDesktop();
     useLayoutEffect(() => {
-      desktop?.setChrome({ title: "All notes", canBack: false, canForward: false,
+      desktop?.setChrome({ area: "notes", studyDue: null, openArea: vi.fn(), profile: { kind: "local", label: "Local workspace", initial: "L", status: "Beta \u00b7 On this device only", theme: "system", setTheme: vi.fn(), signOut: vi.fn() }, title: "All notes", canBack: false, canForward: false,
         back() {}, forward() {}, openSettings() {}, newNote() {} });
       return () => desktop?.setChrome(null);
     }, [desktop?.setChrome]);
@@ -103,7 +103,7 @@ it("offers an accessible Quit Notes action using the guarded native quit broker"
   }
   render(<DesktopShell><WorkspaceChrome /></DesktopShell>);
   await screen.findByText("Library");
-  fireEvent.click(screen.getByRole("button", { name: "App menu" }));
+  fireEvent.click(screen.getByRole("button", { name: "Profile menu" }));
   fireEvent.click(screen.getByRole("menuitem", { name: "Quit Notes" }));
   expect(invoke).toHaveBeenCalledWith("capture_quit");
   expect(screen.queryByRole("menu")).not.toBeInTheDocument();

@@ -165,6 +165,7 @@ export interface NotesLibrary {
     expected: LibraryToken,
     operationId: string,
   ): Promise<LibraryMutationResult>;
+  setTagPinned(id: string, pinned: boolean, expected: LibraryToken, operationId: string): Promise<LibraryMutationResult>;
   mergeTag(
     sourceId: string,
     targetId: string,

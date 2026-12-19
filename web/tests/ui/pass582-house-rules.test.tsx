@@ -170,7 +170,7 @@ describe("Pass 582 top-bar control budget", () => {
     };
   }
 
-  it("keeps decorative marks out of the DesktopShell titlebar", async () => {
+  it("shows the Notes identity in the DesktopShell titlebar", async () => {
     vi.mocked(isDesktop).mockReturnValue(true);
     vi.mocked(connectWindow).mockResolvedValue(windowMock());
     render(
@@ -181,7 +181,7 @@ describe("Pass 582 top-bar control budget", () => {
     await screen.findByText("Ready");
     const titlebar = screen.getByRole("banner", { name: "Window toolbar" });
     expect(titlebar.querySelector(".desktop-app-name")).toBeNull();
-    expect(titlebar).not.toHaveTextContent("Orbyn Notes");
+    expect(titlebar).toHaveTextContent("Orbyn Notes");
   });
 
   it("keeps decorative marks out of the QuickNoteWindow titlebar", () => {
@@ -233,6 +233,7 @@ describe("Pass 582 less-text empty states", () => {
       createTag: vi.fn(async () => emptyResult),
       renameTag: vi.fn(async () => emptyResult),
       recolorTag: vi.fn(async () => emptyResult),
+      setTagPinned: vi.fn(),
       mergeTag: vi.fn(async () => emptyResult),
       deleteTag: vi.fn(async () => emptyResult),
       history: vi.fn(async () => []),

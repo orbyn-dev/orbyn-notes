@@ -1,3 +1,4 @@
+import { isApple } from "./shortcuts";
 import {
   cloneElement,
   useEffect,
@@ -750,7 +751,7 @@ export function EditorFormatting({
     }
   }
   const shortcut = (text: string) =>
-    /Mac|iPhone|iPad/.test(navigator.platform)
+    isApple()
       ? text.replaceAll("Ctrl+", "⌘").replaceAll("Shift+", "⇧")
       : text;
   function icon(
