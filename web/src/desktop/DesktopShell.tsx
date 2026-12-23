@@ -7,6 +7,7 @@ import { checkClose, lockClosing } from "./closeGuard";
 import { freezeWindow } from "./freeze";
 import { connectWindow, isDesktop, type DesktopWindow } from "./window";
 import "./desktop.css";
+import "./windowsSize.css";
 import { installQuitGuard } from "./capture";
 import { invoke } from "@tauri-apps/api/core";
 
@@ -153,16 +154,16 @@ function NativeShell({ children }: { children: ReactNode }) {
         <div className="desktop-navigation">
           <button ref={navigationRef} className="desktop-chrome desktop-sidebar-toggle" disabled={!ready || !navigation}
             aria-label={(navigation?.pinned ?? navigation?.expanded) ? "Hide sidebar" : "Show sidebar"} aria-expanded={navigation?.expanded ?? false}
-            aria-controls="notes-sidebar" onClick={navigation?.toggle}><PanelLeft size={16} strokeWidth={1.5} /></button>
-          <button className="desktop-chrome" aria-label="Back" disabled={!ready || !chrome?.canBack} onClick={chrome?.back}><ChevronLeft size={16} strokeWidth={1.5} /></button>
-          <button className="desktop-chrome" aria-label="Forward" disabled={!ready || !chrome?.canForward} onClick={chrome?.forward}><ChevronRight size={16} strokeWidth={1.5} /></button>
+            aria-controls="notes-sidebar" onClick={navigation?.toggle}><PanelLeft size={18} /></button>
+          <button className="desktop-chrome" aria-label="Back" disabled={!ready || !chrome?.canBack} onClick={chrome?.back}><ChevronLeft size={18} /></button>
+          <button className="desktop-chrome" aria-label="Forward" disabled={!ready || !chrome?.canForward} onClick={chrome?.forward}><ChevronRight size={18} /></button>
           {chrome && <nav ref={areaRef} className="desktop-areas" aria-label="Notes areas">
-            {([ ["notes", "Notes", Note], ["journal", "Journal", BookOpen], ["study", "Study", GraduationCap], ["clips", "Clips", Bookmark] ] as const).map(([area, label, Icon]) => <button key={area} data-area={area} className="desktop-area" aria-label={area === "study" && chrome.studyDue ? `Study, ${chrome.studyDue} ${chrome.studyDue === 1 ? "card" : "cards"} due` : label} aria-current={chrome.area === area ? "page" : undefined} onClick={() => chrome.openArea(area)}><Icon size={16} strokeWidth={1.5} /><span>{label}</span>{area === "study" && !!chrome.studyDue && <small>{chrome.studyDue > 99 ? "99+" : chrome.studyDue}</small>}</button>)}
+            {([ ["notes", "Notes", Note], ["journal", "Journal", BookOpen], ["study", "Study", GraduationCap], ["clips", "Clips", Bookmark] ] as const).map(([area, label, Icon]) => <button key={area} data-area={area} className="desktop-area" aria-label={area === "study" && chrome.studyDue ? `Study, ${chrome.studyDue} ${chrome.studyDue === 1 ? "card" : "cards"} due` : label} aria-current={chrome.area === area ? "page" : undefined} onClick={() => chrome.openArea(area)}><Icon size={18} /><span>{label}</span>{area === "study" && !!chrome.studyDue && <small>{chrome.studyDue > 99 ? "99+" : chrome.studyDue}</small>}</button>)}
           </nav>}
         </div>
         <div className="desktop-logo" aria-hidden="true"><NotesMark size={20} /><span>Orbyn Notes</span></div>
         {chrome && <div className="desktop-profile-controls">
-          {chrome.openSearch && <button className="desktop-chrome" aria-label="Search" onClick={chrome.openSearch}><Search size={16} strokeWidth={1.5} /></button>}
+          {chrome.openSearch && <button className="desktop-chrome" aria-label="Search" onClick={chrome.openSearch}><Search size={18} /></button>}
           <ProfileMenu profile={chrome.profile} buttonRef={profileRef} openSettings={chrome.openSettings} onNotice={setNotice} />
         </div>}
         <div className="desktop-caption-controls">

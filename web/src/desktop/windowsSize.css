@@ -1,0 +1,74 @@
+/* Windows sizing from Engineering 52bad6cb7, adapted to Notes 34ab8454
+   (layout-desktop, library-list and settings). Keep editor text preferences independent. */
+[data-desktop="true"] {
+  --windows-label: 14.5px;
+  --windows-meta: 13px;
+}
+
+.desktop-titlebar :is(.desktop-chrome, .desktop-area, .desktop-profile-button) {
+  height: 32px;
+  min-width: 32px;
+  font-size: var(--windows-label);
+}
+.desktop-titlebar .desktop-area small,
+.desktop-titlebar .profile-identity small,
+.desktop-editor-actions > span { font-size: var(--windows-meta); }
+.desktop-titlebar .desktop-profile-menu > button,
+.desktop-titlebar .profile-identity strong,
+.desktop-titlebar .profile-theme-label { font-size: 14px; }
+.desktop-titlebar .desktop-profile-menu kbd { font-size: 12px; }
+.desktop-titlebar .desktop-profile-menu > button svg { width: 18px; height: 18px; }
+
+[data-desktop="true"] .sidebar .search,
+[data-desktop="true"] .settings-desktop-surface .settings-search {
+  height: 38px;
+  min-height: 38px;
+  gap: 8px;
+  padding: 0 10px;
+  font-size: var(--windows-label);
+}
+[data-desktop="true"] .sidebar .nav:has(.tag-swatch) { font-size: 14px; }
+[data-desktop="true"] .sidebar :is(.nav > span:not(.nav-label, .tag-swatch), .search kbd) { font-size: 12px; }
+[data-desktop="true"] .sidebar .group { font-size: var(--windows-meta); }
+[data-desktop="true"] .settings-desktop-surface .settings-nav { overflow-y: auto; }
+[data-desktop="true"] .settings-desktop-surface .settings-nav button {
+  height: 36px;
+  min-height: 36px;
+  font-size: var(--windows-label);
+  line-height: 1.35;
+}
+[data-desktop="true"] .settings-desktop-surface .settings-nav button[aria-current="page"] { font-weight: 550; }
+[data-desktop="true"] .settings-desktop-surface :is(.settings-search input, .settings-row) { font-size: var(--windows-label); }
+[data-desktop="true"] .settings-desktop-surface .settings-row small { font-size: var(--windows-meta); }
+[data-desktop="true"] .settings-desktop-surface .settings-nav svg[data-icon] { width: 18px; height: 18px; stroke-width: 2; }
+
+[data-desktop="true"] .notes-library-pane .note-collection .note-row .note-open h2 {
+  font-size: 15px;
+  line-height: 1.3;
+  font-weight: 500;
+}
+[data-desktop="true"] .notes-library-pane .note-collection .note-row .note-open p { font-size: 14px; }
+[data-desktop="true"] .notes-library-pane .note-collection .note-row .metadata { font-size: var(--windows-meta); }
+[data-desktop="true"] .notes-library-pane .note-collection:not(.grid) .note-row .note-open {
+  min-height: 56px;
+  row-gap: 3px;
+}
+[data-desktop="true"] .notes-library-heading :is(.notes-library-count, button, select),
+[data-desktop="true"] .desktop-editor-actions > button,
+[data-desktop="true"] .editor-format-toolbar .editor-format-style { font-size: 14px; }
+[data-desktop="true"] .notes-library-toolbar :is(button, select) { min-height: 34px; }
+[data-desktop="true"] .notes-library-pane .empty h2 { font-size: 22px; }
+[data-desktop="true"] .notes-library-pane .empty p { font-size: 15px; }
+
+[data-desktop="true"] .hashtag-note-title { font-size: 15px; font-weight: 500; line-height: 1.3; }
+[data-desktop="true"] .hashtag-note-excerpt { font-size: 14px; }
+[data-desktop="true"] .hashtag-note-row time { font-size: var(--windows-meta); }
+[data-desktop="true"] .sidebar .search > svg { stroke-width: 2; }
+/* Reserve the center for the product mark when Study displays a due count. */
+@media (max-width: 1190px) {
+  .desktop-titlebar:has(.desktop-area small) .desktop-area:not([aria-current="page"]) > span { display: none; }
+  .desktop-titlebar:has(.desktop-area small) .desktop-area { padding: 0 9px; }
+}
+@media (max-width: 880px) {
+  .desktop-titlebar:has(.desktop-area small) .desktop-logo { display: none; }
+}
