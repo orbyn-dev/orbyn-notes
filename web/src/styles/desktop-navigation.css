@@ -1,5 +1,6 @@
 /* Planner's Windows rail: fixed 56px gutter, immediate hover peek, 150ms labels. */
-[data-desktop="true"] .desktop-content > .app { display: grid; grid-template-columns: var(--sidebar-width, 224px) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
+/* Descendant, not child: App wraps the workspace in .notes-entry-layout. This keeps the sidebar beside the sheet at every window width, over the phone column below 900px. */
+[data-desktop="true"] .desktop-content .app { display: grid; grid-template-columns: var(--sidebar-width, 224px) minmax(0, 1fr); grid-template-rows: minmax(0, 1fr); }
 [data-desktop="true"] .desktop-content .sidebar {
   display: flex;
   position: relative;
