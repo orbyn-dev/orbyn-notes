@@ -139,7 +139,7 @@ it("finds notes, steps through them and clears", async () => {
   setup(async () => ready(graph));
   await screen.findByRole("application");
   const field = screen.getByRole("searchbox", { name: "Find a note" });
-  const chosen = () => canvas.props!.model.notes[canvas.props!.goTo!.index]!.title;
+  const chosen = () => canvas.props!.model.notes.find((n) => n.noteId === canvas.props!.goTo!.noteId)!.title;
   fireEvent.change(field, { target: { value: "biology" } });
   expect(screen.getByText("2 notes")).toBeVisible();
   expect(canvas.props!.found).toHaveLength(2);
@@ -226,4 +226,18 @@ it("keeps only nearby rows of a very long list, and never drops the focused one"
   fireEvent.keyDown(field, { key: "Enter" });
   expect(await screen.findByRole("button", { name: "Note 0" })).toBeInTheDocument();
   expect(list.scrollTop).toBeLessThan(44);
+});
+it("keeps marking the found note after others are renumbered", async () => {
+  let value = graph;
+  const { change, container } = setup(async () => ready(value));
+  await screen.findByRole("application");
+  fireEvent.click(screen.getByRole("button", { name: "List" }));
+  const field = screen.getByRole("searchbox", { name: "Find a note" });
+  fireEvent.change(field, { target: { value: "biology" } });
+  fireEvent.keyDown(field, { key: "Enter" });
+  const marked = () => container.querySelector("tr[data-current] button")?.textContent;
+  expect(marked()).toBe("Biology: chapter 5");
+  value = { notes: [note("0", "Biology zero"), ...graph.notes], links: graph.links };
+  await change();
+  expect(marked()).toBe("Biology: chapter 5");
 });

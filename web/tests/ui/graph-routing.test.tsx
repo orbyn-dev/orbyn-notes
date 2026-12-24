@@ -339,3 +339,12 @@ it("in the desktop app, Back and Forward move between Graph and a note", async (
     vi.mocked(isDesktop).mockReturnValue(false);
   }
 });
+it("opens a note among all notes, even when Graph was chosen from Trash", async () => {
+  fixture();
+  await waitFor(() => expect(row()).not.toBeNull());
+  fireEvent.click(screen.getByRole("button", { name: /^Trash/ }));
+  await openGraph();
+  await openB();
+  expect(screen.getByRole("button", { name: /^Trash/ })).not.toHaveAttribute("aria-current");
+  expect(screen.getByRole("button", { name: /^All notes/ })).toHaveAttribute("aria-current", "page");
+});

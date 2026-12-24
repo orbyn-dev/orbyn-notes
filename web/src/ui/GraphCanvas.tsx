@@ -87,6 +87,7 @@ export function GraphCanvas({
   memory,
   phone,
   goTo,
+  search,
   label,
   onOpen,
   onSettling,
@@ -98,7 +99,8 @@ export function GraphCanvas({
   colourByTag: boolean;
   memory: GraphMemory;
   phone: boolean;
-  goTo: { index: number; serial: number } | null;
+  goTo: { noteId: string; serial: number } | null;
+  search: string;
   label: string;
   onOpen: (noteId: string) => void;
   onSettling: (moving: boolean) => void;
@@ -489,10 +491,22 @@ export function GraphCanvas({
       return;
     reveal(found[0]!, true);
   }, [found]);
+  // A new search replaces whatever was chosen before it.
+  const searched = useRef(search);
   useEffect(() => {
-    if (!goTo || !view.ready) return;
-    setFocusId(model.notes[goTo.index]?.noteId ?? null);
-    reveal(goTo.index, true);
+    if (searched.current === search) return;
+    searched.current = search;
+    setFocusId(null);
+  }, [search]);
+  // Opening the graph again must not repeat an earlier jump.
+  const arrived = useRef(goTo?.serial);
+  useEffect(() => {
+    if (!goTo || arrived.current === goTo.serial || !view.ready) return;
+    arrived.current = goTo.serial;
+    const index = numbers.get(goTo.noteId);
+    if (index === undefined) return;
+    setFocusId(goTo.noteId);
+    reveal(index, true);
   }, [goTo?.serial]);
 
   const pointers = useRef(new Map<number, Point>()),

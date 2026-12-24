@@ -53,6 +53,6 @@ export function continueFrom(
       movable[i] = 1;
   });
   return movable.includes(1)
-    ? { layout: { count, links, start, movable } }
+    ? { layout: { count, links, start, movable, ...(!last.settled && { restart: true }) } }
     : { positions: start };
 }

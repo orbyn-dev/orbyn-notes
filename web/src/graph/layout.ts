@@ -15,6 +15,8 @@ export type LayoutInput = {
   start?: Float32Array;
   /** With `start`: 1 may move, 0 stays exactly where it is. */
   movable?: Uint8Array;
+  /** With `start`: arrange fully, since the earlier run was cut short. */
+  restart?: boolean;
 };
 export type Layout = {
   step(ticks: number): boolean;
@@ -53,7 +55,7 @@ function placed({ count, links, start, movable }: LayoutInput) {
 }
 
 export function createLayout(input: LayoutInput): Layout {
-  const { count, links, start, movable } = input,
+  const { count, links, start, movable, restart } = input,
     nodes = placed(input),
     edges = Array.from({ length: links.length / 2 }, (_, i) => ({
       source: links[i * 2]!,
@@ -65,7 +67,7 @@ export function createLayout(input: LayoutInput): Layout {
     .force("x", forceX().strength(0.05))
     .force("y", forceY().strength(0.05))
     .stop();
-  if (start) simulation.alpha(0.3);
+  if (start && !restart) simulation.alpha(0.3);
   const still = count === 0 || (!!start && !movable?.includes(1)),
     settled = () => still || simulation.alpha() < simulation.alphaMin();
   return {

@@ -45,3 +45,26 @@ it("is settled at once when nothing may move", () => {
   expect(layout.step(1)).toBe(true);
   expect(layout.positions()).toEqual(start);
 });
+
+it("arranges an interrupted graph as fully as a new one", () => {
+  // A chain: tangled if it stops early, stretched out when arranged.
+  const count = 120, links = new Uint32Array(Array.from({ length: count - 1 }, (_, i) => [i, i + 1]).flat());
+  const mean = (at: Float32Array) => {
+    let sum = 0;
+    for (let i = 0; i < links.length; i += 2)
+      sum += Math.hypot(at[links[i]! * 2]! - at[links[i + 1]! * 2]!, at[links[i]! * 2 + 1]! - at[links[i + 1]! * 2 + 1]!);
+    return sum / (count - 1);
+  };
+  const run = (input: Parameters<typeof createLayout>[0]) => {
+    const layout = createLayout(input);
+    while (!layout.step(50));
+    return layout.positions();
+  };
+  const early = createLayout({ count, links });
+  early.step(1);
+  const start = early.positions(), movable = new Uint8Array(count).fill(1);
+  const again = createLayout({ count, links, start, movable, restart: true });
+  // A gentle nudge settles in fewer steps than a full arrangement.
+  expect(again.step(250)).toBe(false);
+  expect(mean(run({ count, links, start, movable, restart: true }))).toBeLessThan(mean(run({ count, links })) * 1.1);
+});

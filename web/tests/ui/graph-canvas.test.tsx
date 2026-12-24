@@ -23,15 +23,16 @@ const places = new Float32Array([0, 0, 100, 0, -100, 0]);
 const camera = { x: 400, y: 300, scale: 1 };
 const frame = (positions = places, done = true) => act(() => layout.runs.at(-1)!.frame({ positions: positions.slice(), done }));
 
-function setup(options: { model?: ReturnType<typeof make>; memory?: ReturnType<typeof newMemory> } = {}) {
+type Extra = Partial<Pick<Parameters<typeof GraphCanvas>[0], "goTo" | "search">>;
+function setup(options: { model?: ReturnType<typeof make>; memory?: ReturnType<typeof newMemory>; extra?: Extra } = {}) {
   const model = options.model ?? make(), memory = options.memory ?? newMemory();
   const calls = { onOpen: vi.fn(), onSettling: vi.fn(), onFailed: vi.fn() };
-  const element = (value: typeof model) => (
+  const element = (value: typeof model, extra: Extra = {}) => (
     <GraphCanvas model={value} visible={shown(value, false)} found={null} colourByTag={false} memory={memory}
-      phone={false} goTo={null} label="3 notes · 2 links" {...calls} />
+      phone={false} goTo={null} search="" label="3 notes · 2 links" {...calls} {...extra} />
   );
-  const view = render(element(model));
-  return { ...view, ...calls, memory, show: (value: typeof model) => view.rerender(element(value)), area: () => screen.getByRole("application") };
+  const view = render(element(model, options.extra));
+  return { ...view, ...calls, memory, show: (value: typeof model, extra?: Extra) => view.rerender(element(value, extra)), area: () => screen.getByRole("application") };
 }
 const press = (target: Element, x: number, y: number, to = { x, y }) => {
   const shared = { pointerId: 1, pointerType: "mouse", button: 0, isPrimary: true };
@@ -139,4 +140,24 @@ it("stops the layout when it goes away, and reports a failure", () => {
   expect(onFailed).toHaveBeenCalledOnce();
   unmount();
   expect(layout.runs[0]!.stop).toHaveBeenCalled();
+});
+it("lets a new search replace the note chosen from the last one", () => {
+  const { show } = setup();
+  const model = make();
+  frame();
+  show(model, { search: "trip", goTo: { noteId: "a", serial: 1 } });
+  frame();
+  expect(screen.getByRole("status")).toHaveTextContent("Lisbon trip, May.");
+  show(model, { search: "weekly", goTo: null });
+  expect(screen.getByRole("status")).toBeEmptyDOMElement();
+});
+it("does not jump to an earlier search result when it opens again", () => {
+  const first = setup();
+  frame();
+  first.unmount();
+  const chosen = { x: 5, y: 6, scale: 2 };
+  first.memory.camera = chosen;
+  setup({ memory: first.memory, extra: { search: "trip", goTo: { noteId: "a", serial: 1 } } });
+  expect(first.memory.camera).toEqual(chosen);
+  expect(screen.getByRole("status")).toBeEmptyDOMElement();
 });

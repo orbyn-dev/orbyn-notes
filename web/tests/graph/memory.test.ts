@@ -36,4 +36,5 @@ it("needs no layout when an unlinked note goes away", () => {
 it("carries on moving a graph that had not settled", () => {
   const { layout } = continueFrom({ ...last, settled: false }, last.model);
   expect(Array.from(layout!.movable!)).toEqual([1, 1, 1]);
+  expect(layout!.restart).toBe(true);
 });

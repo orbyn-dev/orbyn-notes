@@ -454,8 +454,8 @@ and only from a completed link check. A pending, paused or invalid check shows i
 
 - `web/src/graph/` holds the model, geometry, drawing and layout, without React. `web/src/ui/GraphView.tsx` holds the
   page and its states, `GraphCanvas.tsx` the drawing and input, and `GraphList.tsx` the same notes as a table.
-- Layout uses `d3-force` in a module worker. The worker receives numbers only: a note count, pairs of positions, and
-  earlier coordinates. No title, tag or note ID is sent to it.
+- Layout uses `d3-force` in a module worker. The worker receives numbers only: a note count, pairs of positions,
+  earlier coordinates, and which dots may move. No title, tag or note ID is sent to it.
 - The page, the canvas and the worker are separate files that load when Graph is first opened.
 - The view, filters and dot positions live in memory for as long as the link service that supplied them. Locking,
   erasing or changing account drops them. Only the choice of Graph or List is saved on the device.

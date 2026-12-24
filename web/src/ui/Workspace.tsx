@@ -2312,6 +2312,10 @@ export function Workspace({
                     clearSourceRoute();
                     setModule("graph");
                     setSelected(null);
+                    setTrash(false);
+                    setTag("");
+                    setPinnedOnly(false);
+                    setLinkedOnly(false);
                     setDrawer(false);
                   }}
                 >

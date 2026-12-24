@@ -151,7 +151,7 @@ export function GraphView({
     [colour, setColour] = useState(memory.colourByTag),
     [query, setQuery] = useState(""),
     [finding, setFinding] = useState(false),
-    [goTo, setGoTo] = useState<{ index: number; serial: number } | null>(null),
+    [goTo, setGoTo] = useState<{ noteId: string; serial: number } | null>(null),
     [settling, setSettling] = useState(false);
   const step = useRef(-1);
   useEffect(() => {
@@ -232,8 +232,8 @@ export function GraphView({
           if (event.key === "Enter" && found.length) {
             event.preventDefault();
             step.current = (step.current + 1) % found.length;
-            const index = found[step.current]!;
-            setGoTo((value) => ({ index, serial: (value?.serial ?? 0) + 1 }));
+            const { noteId } = model!.notes[found[step.current]!]!;
+            setGoTo((value) => ({ noteId, serial: (value?.serial ?? 0) + 1 }));
           } else if (event.key === "Escape" && (query || finding)) {
             event.preventDefault();
             event.stopPropagation();
@@ -408,7 +408,7 @@ export function GraphView({
           <GraphList
             model={model}
             rows={found.length ? found : visible}
-            current={goTo?.index ?? null}
+            current={goTo?.noteId ?? null}
             phone={phone}
             onOpen={open}
           />
@@ -422,6 +422,7 @@ export function GraphView({
               memory={memory}
               phone={phone}
               goTo={goTo}
+              search={query.trim()}
               label={countText(model, visible)}
               onOpen={open}
               onSettling={setSettling}

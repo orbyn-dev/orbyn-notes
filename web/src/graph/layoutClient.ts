@@ -5,7 +5,7 @@ export type LayoutFrame = { positions: Float32Array; done: boolean };
 /** Lays out numbered dots in a worker. Returns a function that ends it; no
  * frame or error arrives after that. */
 export function startLayout(
-  { count, links, start, movable }: LayoutInput,
+  { count, links, start, movable, restart }: LayoutInput,
   onFrame: (frame: LayoutFrame) => void,
   onError: () => void,
 ): () => void {
@@ -33,7 +33,7 @@ export function startLayout(
     worker.onerror = fail;
     worker.onmessageerror = fail;
     // Named one by one: titles, tags and note IDs must never reach the worker.
-    worker.postMessage({ count, links, start, movable });
+    worker.postMessage({ count, links, start, movable, restart });
   } catch {
     queueMicrotask(fail);
   }

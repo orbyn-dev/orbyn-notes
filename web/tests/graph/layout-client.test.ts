@@ -22,7 +22,7 @@ it("sends numbers only, and nothing after it is stopped", () => {
   const onFrame = vi.fn(), onError = vi.fn();
   const stop = startLayout({ ...input, title: "Private" } as typeof input, onFrame, onError);
   const worker = FakeWorker.last;
-  expect(Object.keys(worker.postMessage.mock.calls[0]![0]).sort()).toEqual(["count", "links", "movable", "start"]);
+  expect(Object.keys(worker.postMessage.mock.calls[0]![0]).sort()).toEqual(["count", "links", "movable", "restart", "start"]);
   worker.onmessage!({ data: frame });
   expect(onFrame).toHaveBeenCalledExactlyOnceWith(frame);
   const late = worker.onmessage!;
@@ -31,6 +31,10 @@ it("sends numbers only, and nothing after it is stopped", () => {
   late({ data: frame });
   expect(onFrame).toHaveBeenCalledOnce();
   expect(onError).not.toHaveBeenCalled();
+});
+it("tells the worker to arrange an interrupted graph fully", () => {
+  startLayout({ ...input, restart: true }, vi.fn(), vi.fn());
+  expect(FakeWorker.last.postMessage.mock.calls[0]![0]).toMatchObject({ restart: true });
 });
 it("ends the worker when the layout is done", () => {
   const onFrame = vi.fn();

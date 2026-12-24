@@ -140,6 +140,11 @@ async function journey(options, name) {
   await expect(page.getByRole("row")).toHaveCount(48);
   await expect(page.getByRole("button", { name: "Reading list" })).toHaveCount(0);
   await shots(page, `${name}-list`);
+  // The rows use grid layout, so check a screen reader still gets a table.
+  const { nodes } = await (await page.context().newCDPSession(page)).send("Accessibility.getFullAXTree"),
+    roles = (role) => nodes.filter((node) => !node.ignored && node.role?.value === role).length;
+  if (roles("table") !== 1 || roles("row") !== 48 || roles("cell") !== 47 * 4 || roles("columnheader") !== 4)
+    problems.push(`The list lost its table: ${["table", "row", "cell", "columnheader"].map((r) => `${r} ${roles(r)}`)}`);
   await page.getByRole("button", { name: "Graph", exact: true }).last().click();
   await still(page);
   await page.evaluate(() => window.__graph.erase());

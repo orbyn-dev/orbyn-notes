@@ -10,16 +10,17 @@ const DRAW_ALL = 500,
 export function GraphList({
   model,
   rows,
-  current,
+  current: currentId,
   phone,
   onOpen,
 }: {
   model: GraphModel;
   rows: readonly number[];
-  current: number | null;
+  current: string | null;
   phone: boolean;
   onOpen: (noteId: string) => void;
 }) {
+  const current = rows.find((i) => model.notes[i]!.noteId === currentId) ?? null;
   const list = useRef<HTMLDivElement>(null),
     body = useRef<HTMLTableSectionElement>(null),
     marked = useRef<HTMLTableRowElement>(null),
@@ -53,7 +54,7 @@ export function GraphList({
     if (top < node.scrollTop) node.scrollTop = top;
     else if (top > node.scrollTop + room) node.scrollTop = top - room;
     place();
-  }, [current]);
+  }, [currentId]);
   // The focused row stays, so scrolling away never loses the person's place.
   const kept = held === null ? -1 : rows.indexOf(held),
     drawn = long
