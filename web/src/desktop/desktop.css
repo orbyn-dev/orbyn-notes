@@ -44,6 +44,7 @@
 .desktop-titlebar .profile-theme-options button { width: auto; height: 24px; padding: 0 7px; color: var(--t3); font-size: 12px; border-radius: 6px; }
 .desktop-titlebar .profile-theme-options button[aria-checked="true"] { background: var(--sel); color: var(--t1); }
 .desktop-profile-menu kbd { font-family: "JetBrains Mono", monospace; font-size: 11px; font-variant-ligatures: none; color: var(--t3); }
+.desktop-announcement { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 .profile-divider { height: 1px; margin: 5px 0; background: var(--line); }
 @media (max-width: 1109px) { .desktop-area:not([aria-current="page"]) > span, .profile-kind { display: none; } .desktop-titlebar .desktop-area { padding: 0 9px; } }
 @media (max-width: 760px) { .desktop-logo { display: none; } }

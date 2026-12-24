@@ -2,6 +2,7 @@ import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState
 import { PanelLeft, Minus, Square, RestoreWindow, X, ChevronLeft, ChevronRight, Search, Note, BookOpen, GraduationCap, Bookmark } from "../ui/icons";
 import { NotesMark } from "../ui/NotesMark";
 import type { Theme } from "../ui/primitives";
+import type { WorkspaceControls } from "../workspaces/controls";
 import { ProfileMenu } from "./ProfileMenu";
 import { checkClose, lockClosing } from "./closeGuard";
 import { freezeWindow } from "./freeze";
@@ -13,7 +14,9 @@ import { invoke } from "@tauri-apps/api/core";
 export type DesktopLayout = { sidebarWidth: number; sidebarVisible: boolean };
 
 export type DesktopArea = "notes" | "journal" | "study" | "clips";
-export type DesktopProfile = { kind: "local" | "account"; label: string; initial: string; status: string; theme: Theme; setTheme: (theme: Theme) => void; signOut: () => void };
+export type DesktopProfile = { kind: "local" | "account"; label: string; initial: string; status: string; theme: Theme; setTheme: (theme: Theme) => void; signOut: () => void;
+  /** Null until the list is read; absent where there is only one library. */
+  workspaces?: WorkspaceControls | null };
 export type DesktopChrome = { area: DesktopArea | null; studyDue: number | null; openArea: (area: DesktopArea) => void; openSearch?: () => void; profile: DesktopProfile; title: string; settingsOpen?: boolean; canBack: boolean; canForward: boolean; back: () => void; forward: () => void; openSettings: () => void; newNote: () => void };
 
 type Navigation = { expanded: boolean; pinned?: boolean; toggle: () => void };
@@ -64,6 +67,21 @@ function NativeShell({ children }: { children: ReactNode }) {
   const [chrome, setChrome] = useState<DesktopChrome | null>(null);
   const profileRef = useRef<HTMLButtonElement>(null);
   const areaRef = useRef<HTMLElement>(null);
+  // A switch replaces the workspace and its menu, so the shell finishes it.
+  const [switched, setSwitched] = useState("");
+  const pendingSwitch = useRef<{ name: string; from: string | undefined } | null>(null);
+  const workspaceId = chrome?.profile.workspaces?.currentId;
+  const startSwitch = (name: string | null) => {
+    setSwitched("");
+    pendingSwitch.current = name === null ? null : { name, from: workspaceId };
+  };
+  useEffect(() => {
+    const pending = pendingSwitch.current;
+    if (!pending || !workspaceId || workspaceId === pending.from) return;
+    pendingSwitch.current = null;
+    setSwitched(`Switched to ${pending.name}`);
+    profileRef.current?.focus();
+  }, [workspaceId]);
   const [navigation, setNavigation] = useState<Navigation | null>(null);
   const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null);
   const navigationRef = useRef<HTMLButtonElement>(null);
@@ -161,10 +179,10 @@ function NativeShell({ children }: { children: ReactNode }) {
           </nav>}
         </div>
         <div className="desktop-logo" aria-hidden="true"><NotesMark size={20} /><span>Orbyn Notes</span></div>
-        {chrome && <div className="desktop-profile-controls">
+        <div className="desktop-profile-controls">{chrome && chrome.profile.workspaces !== null && <>
           {chrome.openSearch && <button className="desktop-chrome" aria-label="Search" onClick={chrome.openSearch}><Search size={16} strokeWidth={1.5} /></button>}
-          <ProfileMenu profile={chrome.profile} buttonRef={profileRef} openSettings={chrome.openSettings} onNotice={setNotice} />
-        </div>}
+          <ProfileMenu profile={chrome.profile} buttonRef={profileRef} openSettings={chrome.openSettings} onNotice={setNotice} onSwitching={startSwitch} />
+        </>}</div>
         <div className="desktop-caption-controls">
           <button data-preserves-editor-draft="true" aria-label="Minimize window" title="Minimize" disabled={!ready} onClick={() => run(window => window.minimize())}><Minus size={12} /></button>
           <button data-preserves-editor-draft="true" aria-label={maximized ? "Restore window" : "Maximize window"} title={maximized ? "Restore" : "Maximize"} disabled={!ready} onClick={() => run(window => window.toggleMaximize())}>{maximized ? <RestoreWindow size={11} /> : <Square size={10} />}</button>
@@ -173,6 +191,7 @@ function NativeShell({ children }: { children: ReactNode }) {
       </header>
       <div className="desktop-editor-toolbar" data-window-interactive="true" hidden={chrome?.settingsOpen === true} ref={setToolbar}
         onFocusCapture={() => revealToolbarFocus(toolbar)} />
+      <p className="desktop-announcement" role="status">{switched}</p>
       {(error || notice) && <div className="desktop-window-notice" role="status">{error || notice}
         {error ? <button onClick={() => { setError(""); setAttempt(value => value + 1); }}>Retry</button>
           : <button aria-label="Dismiss window notice" onClick={() => setNotice("")}>×</button>}

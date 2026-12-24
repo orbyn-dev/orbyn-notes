@@ -139,6 +139,7 @@ export function Workspace({
   store,
   session,
   owner = session,
+  workspaces,
   onSignOut,
   onUseLocal,
   library,
@@ -161,8 +162,8 @@ export function Workspace({
   session: AccountSession;
   /** The account or local library that owns the workspace. */
   owner?: AccountSession;
-  /** For the profile menu. Nothing shows this yet. */
-  workspaces?: WorkspaceControls;
+  /** For the profile menu. Null until the list is read. */
+  workspaces?: WorkspaceControls | null;
   onSignOut: () => Promise<void>;
   onUseLocal?: () => void;
 }) {
@@ -1070,11 +1071,11 @@ export function Workspace({
       : module === "tags" ? "Tags" : trash ? "Trash" : tag || (pinnedOnly ? "Pinned" : linkedOnly ? "Linked" : "All notes");
   useLayoutEffect(() => {
     if (!desktop || !loaded) return;
-    desktop.setChrome({ area: settings ? null : module === "tags" ? "notes" : module, studyDue, openArea: area => chromeActions.current.openArea(area), openSearch: sourceOwner ? () => chromeActions.current.openSearch() : undefined, profile: { kind: localSession ? "local" : "account", label: accountLabel, initial: accountInitial, status: ecosystem ? "Beta \u00b7 Account sync test" : "Beta \u00b7 On this device only", theme: prefs.theme, setTheme: theme => chromeActions.current.setTheme(theme), signOut: () => chromeActions.current.signOut() }, title: chromeTitle, settingsOpen: settings, canBack: history.canBack, canForward: history.canForward,
+    desktop.setChrome({ area: settings ? null : module === "tags" ? "notes" : module, studyDue, openArea: area => chromeActions.current.openArea(area), openSearch: sourceOwner ? () => chromeActions.current.openSearch() : undefined, profile: { workspaces, kind: localSession ? "local" : "account", label: localSession && workspaces ? "No account" : accountLabel, initial: accountInitial, status: ecosystem ? "Beta \u00b7 Account sync test" : "Beta \u00b7 On this device only", theme: prefs.theme, setTheme: theme => chromeActions.current.setTheme(theme), signOut: () => chromeActions.current.signOut() }, title: chromeTitle, settingsOpen: settings, canBack: history.canBack, canForward: history.canForward,
       back: history.back, forward: history.forward,
       openSettings: () => chromeActions.current.openSettings(), newNote: () => chromeActions.current.newNote() });
     return () => desktop.setChrome(null);
-  }, [desktop?.setChrome, loaded, chromeTitle, settings, history.canBack, history.canForward, history.back, history.forward, module, studyDue, sourceOwner, localSession, accountLabel, accountInitial, ecosystem, prefs.theme]);
+  }, [desktop?.setChrome, loaded, chromeTitle, settings, history.canBack, history.canForward, history.back, history.forward, module, studyDue, sourceOwner, localSession, accountLabel, accountInitial, ecosystem, prefs.theme, workspaces]);
   function clearNavigationGuardNotice() {
     const owned = navigationGuardNotice.current;
     if (owned) {
@@ -3278,13 +3279,13 @@ export function Workspace({
       )}
       {signOutOpen && (
         <Dialog
-          title={localSession ? "Close local workspace?" : "Sign out of Notes?"}
+          title={localSession ? (desktop ? "Close your local workspaces?" : "Close local workspace?") : "Sign out of Notes?"}
           onClose={() => {
             if (!signOutBusy) { setSignOutOpen(false); if (profileSignOut.current) { profileSignOut.current = false; requestAnimationFrame(() => desktop?.profileRef.current?.focus()); } }
           }}
         >
           <p>
-            {localSession ? "Your saved local notes stay on this device. They are not backed up or synced. Export a copy to keep them." : storageCopy(!!desktop).signOut}
+            {localSession ? desktop ? "All your local workspaces stay on this device. They are not backed up or synced. Export a copy to keep them." : "Your saved local notes stay on this device. They are not backed up or synced. Export a copy to keep them." : storageCopy(!!desktop).signOut}
           </p>
           {signOutError && (
             <p className="error" role="alert">
@@ -3310,7 +3311,7 @@ export function Workspace({
               }
             }}
           >
-            {signOutBusy ? (localSession ? "Closing…" : "Signing out…") : (localSession ? "Close workspace" : "Sign out")}
+            {signOutBusy ? (localSession ? "Closing…" : "Signing out…") : (localSession ? (desktop ? "Close workspaces" : "Close workspace") : "Sign out")}
           </button>
         </Dialog>
       )}
