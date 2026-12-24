@@ -1,6 +1,4 @@
 import {
-  lazy,
-  Suspense,
   useEffect,
   useLayoutEffect,
   useRef,
@@ -20,14 +18,33 @@ import { trackOperation, registerCloseGuard } from "../desktop/closeGuard";
 import { Dialog } from "./primitives";
 import { NoteLinkConflictError, NoteLinkError } from "../links/contracts";
 import "../styles/note-links.css";
-// The lists say everything the graph does, so a graph that cannot load must
-// not take the note and its draft down with it.
-const SmallGraph = lazy(() =>
-  import("./SmallGraph").then(
-    (module) => ({ default: module.SmallGraph }),
-    () => ({ default: () => null }),
-  ),
-);
+type SmallGraphView = typeof import("./SmallGraph").SmallGraph;
+let loadedSmallGraph: SmallGraphView | null = null;
+/** The small graph's code, fetched when first `wanted`. Not `lazy`, which
+ * would hold the finished graph back for 300 ms, and would take the note and
+ * its draft down with it if the file could not load. */
+function useSmallGraph(wanted: boolean): SmallGraphView | null | "failed" {
+  const [view, setView] = useState<{ value: SmallGraphView | null | "failed" }>(
+    () => ({ value: loadedSmallGraph }),
+  );
+  useEffect(() => {
+    if (!wanted || loadedSmallGraph) return;
+    let active = true;
+    import("./SmallGraph").then(
+      (module) => {
+        loadedSmallGraph = module.SmallGraph;
+        if (active) setView({ value: loadedSmallGraph });
+      },
+      () => {
+        if (active) setView({ value: "failed" });
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [wanted]);
+  return view.value;
+}
 export function NoteLinksPanel({
   service,
   noteId,
@@ -293,6 +310,7 @@ export function NoteLinksPanel({
           item.resolution.status === "available" &&
           item.target.noteId !== noteId,
       ));
+  const SmallGraph = useSmallGraph(connected);
   function status(value: LinkQuery<unknown> | null) {
     if (!value || value.status === "pending")
       return <p role="status">Checking note links…</p>;
@@ -334,23 +352,22 @@ export function NoteLinksPanel({
       </header>
       {dirty && <p role="status">Links update after this note is saved.</p>}
       {error && <p role="alert">{error}</p>}
-      {connected && graph !== "none" && (
-        <Suspense
-          fallback={
-            <div>
-              <div className="graph-small" aria-busy="true" />
-              <div className="graph-small-foot" />
-            </div>
-          }
-        >
+      {connected &&
+        graph !== "none" &&
+        SmallGraph !== "failed" &&
+        (SmallGraph ? (
           <SmallGraph
             graph={graph}
             noteId={noteId}
             onOpen={openNote}
             onOpenGraph={onOpenGraph}
           />
-        </Suspense>
-      )}
+        ) : (
+          <div>
+            <div className="graph-small" aria-busy="true" />
+            <div className="graph-small-foot" />
+          </div>
+        ))}
       {noteId !== undefined && (
         <section>
           <h3>

@@ -236,8 +236,10 @@ export function GraphCanvas({
       limit = Math.min(30, order.length);
       must = limit;
     }
-    const blocked: Box[] = small
-      ? []
+    const open = small && project(small.open),
+      dot = small ? sizes[small.open]! : 0;
+    const blocked: Box[] = open
+      ? [{ left: open.x - dot, top: open.y - dot, right: open.x + dot, bottom: open.y + dot }]
       : [
           phone
             ? { left: width - 78, top: height - 164, right: width, bottom: height }

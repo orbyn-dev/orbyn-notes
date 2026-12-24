@@ -308,7 +308,7 @@ dialog .note-links-panel {
    the space is right before the graph code has loaded. */
 .graph-small { position: relative; height: 196px; margin: 0 4px; border-radius: 12px; background: var(--main); box-shadow: inset 0 0 0 1px var(--line); overflow: hidden; flex: none; }
 .graph-small-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 36px; padding: 6px 4px 4px 8px; color: var(--t3); font-size: 12px; }
-.note-links-panel .graph-small-foot button { display: inline-flex; align-items: center; gap: 6px; height: 26px; min-height: 26px; padding: 0 10px; border-radius: 8px; background: var(--raise); color: var(--t2); font-size: 12px; }
+.note-links-panel .graph-small-foot button { display: inline-flex; align-items: center; gap: 6px; height: 26px; min-height: 26px; padding: 0 10px; border-radius: 8px; background: var(--raise); color: var(--t2); font-size: 12px; white-space: nowrap; flex: none; }
 .note-links-panel .graph-small-foot button:hover { background: var(--sel); }
 @media (max-width: 650px) {
   .graph-small-foot { min-height: 54px; }

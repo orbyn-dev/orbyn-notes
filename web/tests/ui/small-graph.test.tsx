@@ -19,6 +19,7 @@ const three: NoteGraph = {
 };
 /** Names drawn since the canvas was last cleared. */
 let names: string[] = [];
+let texts: { text: string; x: number; y: number; align: unknown }[] = [];
 function show(graph: NoteGraph | null, withPage = true) {
   const onOpen = vi.fn(), onOpenGraph = vi.fn();
   const element = (value: NoteGraph | null) => (
@@ -42,9 +43,9 @@ beforeEach(() => {
       key === "measureText"
         ? (text: string) => ({ width: text.length * 6 })
         : key === "clearRect"
-          ? () => { names = []; }
+          ? () => { names = []; texts = []; }
           : key === "fillText"
-            ? (text: string) => names.push(text)
+            ? (text: string, x: number, y: number) => { names.push(text); texts.push({ text, x, y, align: own.textAlign }); }
             : (own[key] ?? (() => {})),
     set: (own, key: string, value) => ((own[key] = value), true),
   });
@@ -107,6 +108,21 @@ it("names the open note and six others when there are many, and any note pointed
   expect(names).toEqual(["n20", "open"]);
   await act(() => new Promise<void>((done) => setTimeout(done, 550)));
   expect(document.querySelector(".graph-card")).toBeNull();
+});
+it("never writes another name over the open note's dot", async () => {
+  // A narrow phone squeezes the picture, and names may then cover smaller dots.
+  vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
+    left: 0, top: 0, right: 220, bottom: 196, width: 220, height: 196, x: 0, y: 0, toJSON: () => ({}),
+  });
+  const graph = star(11);
+  show({ ...graph, notes: graph.notes.map((n) => ({ ...n, title: `${n.title} with a name` })) });
+  await drawn();
+  const over = texts.filter(({ text, x, y, align }) => {
+    const width = text.length * 6 + 6, left = align === "center" ? x - width / 2 : align === "left" ? x : x - width;
+    return left < 114 && left + width > 106 && y - 11 < 102 && y + 4 > 94;
+  });
+  expect(texts.length).toBeGreaterThan(3);
+  expect(over).toEqual([]);
 });
 it("follows a changed graph", () => {
   const view = show(three);

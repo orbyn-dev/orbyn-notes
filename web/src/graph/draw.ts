@@ -196,8 +196,10 @@ export function paint(ctx: CanvasRenderingContext2D, scene: Scene) {
   ctx.lineJoin = "round";
   ctx.strokeStyle = palette.page;
   ctx.lineWidth = 4;
+  ctx.font = labelFont(palette, !!lit);
   for (const { index, text, x, y, align } of scene.labels) {
-    ctx.font = labelFont(palette, !!lit || index === scene.open);
+    if (scene.open !== null)
+      ctx.font = labelFont(palette, !!lit || index === scene.open);
     ctx.globalAlpha = lit && !lit.has(index) ? rest : 1;
     ctx.fillStyle =
       lit?.has(index) || index === scene.open ? palette.strong : palette.text;
