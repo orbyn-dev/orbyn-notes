@@ -50,6 +50,10 @@ vi.mock("../../src/data", () => ({
     };
   },
 }));
+vi.mock("../../src/data/local", async (original) => ({
+  ...(await original<typeof import("../../src/data/local")>()),
+  openLocalSession: async () => owner,
+}));
 vi.mock("../../src/workspaces/catalog", () => ({
   listWorkspaces: async () => [
     { id: "first", name: "My notes" },
@@ -285,4 +289,16 @@ it("opens Quick note in the last workspace and never in another one", async () =
   await screen.findByText("Quick note locked");
   expect(fixture.events).toEqual([]);
   expect(localStorage.getItem(KEY)).toBe("second");
+});
+it.each([
+  [true, "Local workspaces are closed", "Open local workspaces"],
+  [false, "Local workspace is closed", "Open local workspace"],
+])("names what a lock closed when desktop is %s", async (desktop, title, action) => {
+  fixture.desktop = desktop;
+  localStorage.setItem("orbyn-notes.local-only", "1");
+  render(<App />);
+  await screen.findByText("Open: first");
+  act(() => fixture.onLock());
+  expect(screen.getByRole("heading", { name: title })).toBeVisible();
+  expect(screen.getByRole("button", { name: action })).toBeVisible();
 });

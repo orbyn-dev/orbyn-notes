@@ -337,9 +337,9 @@ function AppContent({ quick = false, onUseWithoutAccount }: { quick?: boolean; o
     );
   if (!session && local) return (
     <main className="account-page"><section className="account-card">
-      <h1>Local workspace is closed</h1>
+      <h1>{isDesktop() ? "Local workspaces are closed" : "Local workspace is closed"}</h1>
       <p>Your saved local notes are still on this device.</p>
-      <button className="primary" onClick={useLocal}>Open local workspace</button>
+      <button className="primary" onClick={useLocal}>{isDesktop() ? "Open local workspaces" : "Open local workspace"}</button>
       <button onClick={() => { selectLocalMode(false); setLocal(false); }}>Back</button>
     </section></main>
   );

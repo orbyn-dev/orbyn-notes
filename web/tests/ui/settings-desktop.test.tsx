@@ -30,6 +30,17 @@ describe("desktop settings", () => {
     fireEvent.keyDown(nav, { key: "Escape" });
     expect(layout.getAttribute("data-settings-expanded")).toBe("false");
   });
+  it("names every local workspace on desktop and one library elsewhere", () => {
+    const onSignOut = vi.fn();
+    const props = { email: "orbyn-notes:local-workspace", preferences: { theme: "light" as const, setTheme: vi.fn(), motion: "on" as const, setMotion: vi.fn() }, onSignOut, onExport: vi.fn(), onErase: vi.fn(), onDone: vi.fn() };
+    const view = render(<SettingsView {...props} />);
+    expect(screen.getByText("Local workspaces")).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "Close workspaces" }));
+    expect(onSignOut).toHaveBeenCalledOnce();
+    view.rerender(<SettingsView {...props} desktopSurface={false} />);
+    expect(screen.getByText("Local workspace")).toBeVisible();
+    expect(screen.getByRole("button", { name: "Close workspace" })).toBeVisible();
+  });
   it("does not peek on touch pointer entry", () => {
     desktop.sidebarExpanded = false;
     render(<SettingsView email="user@example.com" preferences={{ theme: "light", setTheme: vi.fn(), motion: "on", setMotion: vi.fn() }} onSignOut={vi.fn()} onExport={vi.fn()} onErase={vi.fn()} onDone={vi.fn()} />);
