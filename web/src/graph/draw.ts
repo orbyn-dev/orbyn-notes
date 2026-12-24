@@ -26,6 +26,8 @@ export type Scene = {
   lit: ReadonlySet<number> | null;
   /** With `lit`: only lines from this note stay strong. */
   center: number | null;
+  /** The note the person has open, always drawn strong. */
+  open: number | null;
   /** 0 to 1: how far the rest has faded toward 25%. */
   fade: number;
   focused: number | null;
@@ -125,7 +127,7 @@ export function paint(ctx: CanvasRenderingContext2D, scene: Scene) {
           ? `tag:${color}`
           : !notes[i]!.linked
             ? "hollow"
-            : lit?.has(i)
+            : lit?.has(i) || i === scene.open
               ? "strong"
               : "plain",
         group = groups.get(key);
@@ -194,10 +196,11 @@ export function paint(ctx: CanvasRenderingContext2D, scene: Scene) {
   ctx.lineJoin = "round";
   ctx.strokeStyle = palette.page;
   ctx.lineWidth = 4;
-  ctx.font = labelFont(palette, !!lit);
   for (const { index, text, x, y, align } of scene.labels) {
+    ctx.font = labelFont(palette, !!lit || index === scene.open);
     ctx.globalAlpha = lit && !lit.has(index) ? rest : 1;
-    ctx.fillStyle = lit?.has(index) ? palette.strong : palette.text;
+    ctx.fillStyle =
+      lit?.has(index) || index === scene.open ? palette.strong : palette.text;
     ctx.textAlign = align;
     ctx.strokeText(text, x, y);
     ctx.fillText(text, x, y);
