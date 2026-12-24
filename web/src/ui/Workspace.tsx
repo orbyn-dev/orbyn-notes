@@ -21,6 +21,7 @@ import {
   Pin,
   Tags,
   Hash,
+  Graph,
   Link2,
   BookOpen,
   GraduationCap,
@@ -96,6 +97,7 @@ import type {
   NoteLinkCopyFormatter,
 } from "../links/navigation";
 import { projectLibraryNotes } from "../library/model";
+import { newMemory, type GraphMemory } from "../graph/memory";
 import { TagsView } from "./TagsView";
 import { VersionHistory } from "./VersionHistory";
 import { LibraryActionFeedback, useLibraryAction } from "./libraryAction";
@@ -111,7 +113,7 @@ import type {
   ClipSearchOpenRequest,
   CardSearchOpenRequest,
 } from "./searchNavigation";
-type WorkspaceModule = "notes" | "study" | "journal" | "clips" | "tags";
+type WorkspaceModule = "notes" | "study" | "journal" | "clips" | "tags" | "graph";
 type SearchOrigin = {
   module: WorkspaceModule;
   selected: string | null;
@@ -124,6 +126,9 @@ const CollectionsHost = lazy(() =>
   import("./CollectionsHost").then((module) => ({
     default: module.CollectionsHost,
   })),
+);
+const GraphView = lazy(() =>
+  import("./GraphView").then((module) => ({ default: module.GraphView })),
 );
 type Imported = Awaited<ReturnType<typeof readMarkdownFiles>>["notes"];
 /** Everything the mobile drawer's Tab trap may focus, in document order. A trap
@@ -266,7 +271,16 @@ export function Workspace({
   const [linkedQuery, setLinkedQuery] = useState<LinkQuery<string> | null>(
     null,
   );
+  // What Graph remembers holds titles, so it lives no longer than its links.
+  const graphMemory = useRef<{
+    service: NoteLinkService | null;
+    value: GraphMemory;
+  } | null>(null);
+  // The note opened from Graph, whose Back returns there.
+  const graphReturn = useRef<string | null>(null);
   const links = useNoteLinkOwner(sourceOwner, (reason) => {
+    graphMemory.current = null;
+    graphReturn.current = null;
     invalidateSidebarSelection();
     retireCreate();
     try {
@@ -312,6 +326,18 @@ export function Workspace({
     setSelected(null);
     if (reason === "epoch") void refresh();
   });
+  if (graphMemory.current?.service !== links.service)
+    graphMemory.current = { service: links.service, value: newMemory() };
+  function continueLinkCheck() {
+    if (linkVerificationPending.current || !links.service) return;
+    linkVerificationPending.current = true;
+    const service = links.service;
+    void trackOperation(() => service.verifyGraph())
+      .catch(() => setLinkNotice("Couldn’t check note links. Try again."))
+      .finally(() => {
+        linkVerificationPending.current = false;
+      });
+  }
   useEffect(() => {
     setLinkAdmission(null);
     setLinkAdmissionSettled(false);
@@ -753,6 +779,7 @@ export function Workspace({
         sidebarSelection.admit();
         routeHeadings.admit("notes");
         routeHeadings.admit("tags");
+        routeHeadings.admit("graph");
       }
     } else {
       const value = await store.list();
@@ -760,6 +787,7 @@ export function Workspace({
         sidebarSelection.admit();
         routeHeadings.admit("notes");
         routeHeadings.admit("tags");
+        routeHeadings.admit("graph");
         setNotes(value);
       }
     }
@@ -774,12 +802,14 @@ export function Workspace({
         sidebarSelection.admit();
         routeHeadings.admit("notes");
         routeHeadings.admit("tags");
+        routeHeadings.admit("graph");
       } else {
         const result = await store.list();
         if (sequence !== readSequence.current) return;
         sidebarSelection.admit();
         routeHeadings.admit("notes");
         routeHeadings.admit("tags");
+        routeHeadings.admit("graph");
         setNotes(result);
       }
       setLoaded(true);
@@ -804,10 +834,12 @@ export function Workspace({
             sidebarSelection.admit();
             routeHeadings.admit("notes");
             routeHeadings.admit("tags");
+            routeHeadings.admit("graph");
           } else {
             sidebarSelection.admit();
             routeHeadings.admit("notes");
             routeHeadings.admit("tags");
+            routeHeadings.admit("graph");
             setNotes(list);
           }
           setLoaded(true);
@@ -927,7 +959,7 @@ export function Workspace({
   });
   const sidebarKeys: SidebarSelectionKey[] = [
     "notes", ...(desktop ? [] : ["journal", "study", "clips"]),
-    ...(library ? ["pinned", ...(links.service ? ["linked"] : []), "tags"] : []),
+    ...(library ? ["pinned", ...(links.service ? ["linked", "graph"] : []), "tags"] : []),
     ...sidebarTagKeys, "trash",
   ];
   const sidebarShape = `${sidebarWidth}:${wide}:${drawer}:${sidebarHidden}:${sidebarExpanded}`;
@@ -944,7 +976,7 @@ export function Workspace({
   }
   const sidebarKeyForTag = (name: string) => { const id = snapshot?.tags.find(value => value.state === "active" && value.name === name)?.id; return id ? `tag:${id}` : sidebarTagKeys[sidebarTags.indexOf(name)] ?? null; };
   const sidebarActiveKey: SidebarSelectionKey | null = module !== "notes"
-    ? desktop && module !== "tags" ? null : module
+    ? desktop && module !== "tags" && module !== "graph" ? null : module
     : trash ? "trash"
       : tag ? sidebarKeyForTag(tag)
         : pinnedOnly ? "pinned" : linkedOnly ? "linked" : "notes";
@@ -1060,10 +1092,10 @@ export function Workspace({
   };
   const chromeTitle = settings ? "Settings" : searchActive ? "Search" : newDraft ? "New note" : editing ? current?.title || "Untitled note"
     : module === "journal" ? "Journal" : module === "study" ? "Study" : module === "clips" ? "Clips"
-      : module === "tags" ? "Tags" : trash ? "Trash" : tag || (pinnedOnly ? "Pinned" : linkedOnly ? "Linked" : "All notes");
+      : module === "tags" ? "Tags" : module === "graph" ? "Graph" : trash ? "Trash" : tag || (pinnedOnly ? "Pinned" : linkedOnly ? "Linked" : "All notes");
   useLayoutEffect(() => {
     if (!desktop || !loaded) return;
-    desktop.setChrome({ area: settings ? null : module === "tags" ? "notes" : module, studyDue, openArea: area => chromeActions.current.openArea(area), openSearch: sourceOwner ? () => chromeActions.current.openSearch() : undefined, profile: { kind: localSession ? "local" : "account", label: accountLabel, initial: accountInitial, status: ecosystem ? "Beta \u00b7 Account sync test" : "Beta \u00b7 On this device only", theme: prefs.theme, setTheme: theme => chromeActions.current.setTheme(theme), signOut: () => chromeActions.current.signOut() }, title: chromeTitle, settingsOpen: settings, canBack: history.canBack, canForward: history.canForward,
+    desktop.setChrome({ area: settings ? null : module === "tags" || module === "graph" ? "notes" : module, studyDue, openArea: area => chromeActions.current.openArea(area), openSearch: sourceOwner ? () => chromeActions.current.openSearch() : undefined, profile: { kind: localSession ? "local" : "account", label: accountLabel, initial: accountInitial, status: ecosystem ? "Beta \u00b7 Account sync test" : "Beta \u00b7 On this device only", theme: prefs.theme, setTheme: theme => chromeActions.current.setTheme(theme), signOut: () => chromeActions.current.signOut() }, title: chromeTitle, settingsOpen: settings, canBack: history.canBack, canForward: history.canForward,
       back: history.back, forward: history.forward,
       openSettings: () => chromeActions.current.openSettings(), newNote: () => chromeActions.current.newNote() });
     return () => desktop.setChrome(null);
@@ -1581,6 +1613,19 @@ export function Workspace({
       return { status: "unavailable" };
     }
   };
+  async function openFromGraph(noteId: string) {
+    if (!snapshot) return;
+    const opened = await openNoteTarget({
+      kind: "note",
+      accountId: session.accountId,
+      libraryEpoch: snapshot.token.epoch,
+      noteId,
+    });
+    if (opened.status === "opened") graphReturn.current = noteId;
+  }
+  useEffect(() => {
+    if (selected !== graphReturn.current) graphReturn.current = null;
+  }, [selected]);
   const noteNavigator = useRef(openNoteTarget);
   noteNavigator.current = openNoteTarget;
   const admittedNavigatorService = useRef<NoteLinkService | null>(null);
@@ -2256,6 +2301,24 @@ export function Workspace({
                   <span className="nav-label">Linked</span>
                 </button>
               )}
+              {links.service && (
+                <button
+                  ref={sidebarSelection.rowRef("graph")}
+                  className={module === "graph" ? "nav active" : "nav"}
+                  aria-current={module === "graph" ? "page" : undefined}
+                  onClick={() => {
+                    if (!canNavigate()) return;
+                    requestHeading("graph", "graph");
+                    clearSourceRoute();
+                    setModule("graph");
+                    setSelected(null);
+                    setDrawer(false);
+                  }}
+                >
+                  <Graph size={15} />
+                  <span className="nav-label">Graph</span>
+                </button>
+              )}
             </>
           )}
           {!desktop && library && <button
@@ -2700,6 +2763,25 @@ export function Workspace({
               onOpenTag={(name) => navigate(false, name, true)}
             />
           )}
+          {module === "graph" && links.service && graphMemory.current && (
+            <Suspense
+              fallback={<section aria-label="Opening Graph" aria-busy="true" />}
+            >
+              <GraphView
+                key={snapshot?.token.epoch}
+                heading={headingFor("graph")}
+                service={links.service}
+                snapshot={snapshot}
+                memory={graphMemory.current.value}
+                readOnly={readOnly}
+                onOpen={(id) => void openFromGraph(id)}
+                onContinue={continueLinkCheck}
+                onRepair={() => setLinkRecoveryOpen(true)}
+                onShowAll={() => navigate()}
+                onNewNote={() => void create()}
+              />
+            </Suspense>
+          )}
           <div className="notes-workspace" data-split={splitNotes} hidden={module !== "notes" && !editing}>
           {module === "notes" && (!editing || !!desktop) && (
             <section className="notes-library-pane" aria-label="Notes list" ref={notesPaneRef} hidden={!!editing && !splitNotes}>
@@ -2834,19 +2916,7 @@ export function Workspace({
                   )}
                   {linkedQuery?.status !== "invalid" && links.service && (
                     <button
-                      onClick={() => {
-                        if (linkVerificationPending.current) return;
-                        linkVerificationPending.current = true;
-                        void trackOperation(() => links.service!.verifyGraph())
-                          .catch(() =>
-                            setLinkNotice(
-                              "Couldn’t check note links. Try again.",
-                            ),
-                          )
-                          .finally(() => {
-                            linkVerificationPending.current = false;
-                          });
-                      }}
+                      onClick={continueLinkCheck}
                     >
                       Continue verification
                     </button>
@@ -3083,7 +3153,11 @@ export function Workspace({
                   onOpenTag={(name) => navigate(false, name, true)}
                   onBack={() => {
                     setSelected(null);
-                    setModule("notes");
+                    setModule(
+                      graphReturn.current === actor.id && links.service
+                        ? "graph"
+                        : "notes",
+                    );
                   }}
                   onTrash={(n) => void move(n)}
                   onExport={(n) => requestExport([n])}
