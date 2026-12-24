@@ -282,12 +282,6 @@ dialog .note-links-panel {
   align-items: flex-start;
   text-align: left;
 }
-@media (max-width: 640px) {
-  .note-links-toggle {
-    display: none !important;
-  }
-}
-
 .note-reference-chip svg {
   width: 12px;
   height: 12px;
