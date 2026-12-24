@@ -1415,7 +1415,22 @@ it("graph leaves out Trash and other libraries, and brings restored links back",
     links: [],
   });
   await notes.restore(b.id, trashed.revision);
-  expect((await readyGraph(links)).links).toEqual([pair(a.id, b.id)]);
+  const both = {
+    notes: [
+      { noteId: a.id, title: "Alpha", incoming: 0 },
+      { noteId: b.id, title: "Beta", incoming: 1 },
+    ],
+    links: [pair(a.id, b.id)],
+  };
+  expect(await readyGraph(links)).toEqual(both);
+  const source = (await notes.get(a.id))!;
+  const trashedSource = await notes.trash(a.id, source.revision);
+  expect(await readyGraph(links)).toEqual({
+    notes: [{ noteId: b.id, title: "Beta", incoming: 0 }],
+    links: [],
+  });
+  await notes.restore(a.id, trashedSource.revision);
+  expect(await readyGraph(links)).toEqual(both);
   const current = (await notes.get(a.id))!;
   await notes.update(
     a.id,
