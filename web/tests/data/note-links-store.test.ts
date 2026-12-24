@@ -799,7 +799,10 @@ it("verifies the full 10000-note/100000-reference graph with bounded rounds and 
   if (whole.status !== "ready") throw new Error("graph");
   expect(whole.graph.notes).toHaveLength(10000);
   expect(whole.graph.links).toHaveLength(9999);
-  expect(whole.graph.notes.find((note) => note.noteId === "scale-0")!.incoming).toBe(9999);
+  const counts = (id: string) =>
+    whole.graph.notes.find((note) => note.noteId === id);
+  expect(counts("scale-0")).toMatchObject({ incoming: 9999, outgoing: 0 });
+  expect(counts("scale-1")).toMatchObject({ incoming: 0, outgoing: 1 });
 }, 30000);
 
 it("exports only captured authorized selected notes and rejects stale held files", async () => {
@@ -1392,10 +1395,10 @@ it("graph draws one line per linked pair and counts different sources", async ()
   expect(graph.notes).toHaveLength(4);
   expect(graph.notes).toEqual(
     expect.arrayContaining([
-      { noteId: a.id, title: "Alpha", incoming: 1 },
-      { noteId: b.id, title: "Beta", incoming: 2 },
-      { noteId: c.id, title: "", incoming: 0 },
-      { noteId: d.id, title: "ملاحظة 🧪", incoming: 0 },
+      { noteId: a.id, title: "Alpha", incoming: 1, outgoing: 1 },
+      { noteId: b.id, title: "Beta", incoming: 2, outgoing: 1 },
+      { noteId: c.id, title: "", incoming: 0, outgoing: 1 },
+      { noteId: d.id, title: "ملاحظة 🧪", incoming: 0, outgoing: 0 },
     ]),
   );
   expect(graph.links).toHaveLength(2);
@@ -1411,14 +1414,14 @@ it("graph leaves out Trash and other libraries, and brings restored links back",
   await notes.update(a.id, { document: linkedAll([target]) }, a.revision);
   const trashed = await notes.trash(b.id, b.revision);
   expect(await readyGraph(links)).toEqual({
-    notes: [{ noteId: a.id, title: "Alpha", incoming: 0 }],
+    notes: [{ noteId: a.id, title: "Alpha", incoming: 0, outgoing: 0 }],
     links: [],
   });
   await notes.restore(b.id, trashed.revision);
   const both = {
     notes: [
-      { noteId: a.id, title: "Alpha", incoming: 0 },
-      { noteId: b.id, title: "Beta", incoming: 1 },
+      { noteId: a.id, title: "Alpha", incoming: 0, outgoing: 1 },
+      { noteId: b.id, title: "Beta", incoming: 1, outgoing: 0 },
     ],
     links: [pair(a.id, b.id)],
   };
@@ -1426,7 +1429,7 @@ it("graph leaves out Trash and other libraries, and brings restored links back",
   const source = (await notes.get(a.id))!;
   const trashedSource = await notes.trash(a.id, source.revision);
   expect(await readyGraph(links)).toEqual({
-    notes: [{ noteId: b.id, title: "Beta", incoming: 0 }],
+    notes: [{ noteId: b.id, title: "Beta", incoming: 0, outgoing: 0 }],
     links: [],
   });
   await notes.restore(a.id, trashedSource.revision);
@@ -1439,7 +1442,7 @@ it("graph leaves out Trash and other libraries, and brings restored links back",
   );
   const other = await readyGraph(links);
   expect(other.links).toEqual([]);
-  expect(other.notes.every((note) => note.incoming === 0)).toBe(true);
+  expect(other.notes.every((note) => note.incoming === 0 && note.outgoing === 0)).toBe(true);
 });
 
 it("graph returns no notes until links are checked", async () => {

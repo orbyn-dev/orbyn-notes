@@ -695,11 +695,13 @@ export function createNoteLinkService(
       const { state, certificate } = await graph();
       if (!certificate) return nonready(state);
       const incoming = new Map<string, number>(),
+        outgoing = new Map<string, number>(),
         neighbors = new Map<string, Set<string>>(),
         links: NoteGraph["links"] = [];
       for (const [sourceId, targetId] of activeLinks(state, certificate.rows)) {
         if (sourceId === targetId) continue;
         incoming.set(targetId, (incoming.get(targetId) ?? 0) + 1);
+        outgoing.set(sourceId, (outgoing.get(sourceId) ?? 0) + 1);
         const [a, b] =
           sourceId < targetId ? [sourceId, targetId] : [targetId, sourceId];
         let known = neighbors.get(a);
@@ -718,6 +720,7 @@ export function createNoteLinkService(
               noteId: note.id,
               title: note.title,
               incoming: incoming.get(note.id) ?? 0,
+              outgoing: outgoing.get(note.id) ?? 0,
             })),
           links,
         },

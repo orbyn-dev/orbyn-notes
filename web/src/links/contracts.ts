@@ -32,8 +32,13 @@ export type LinkNotReady =
 export type LinkQuery<T> =
   { status: "ready"; token: LinkToken; items: T[] } | LinkNotReady;
 export type NoteGraph = {
-  /** Every note not in Trash, in library order. `incoming` counts different source notes. */
-  notes: { noteId: string; title: string; incoming: number }[];
+  /** Every note not in Trash, in library order. Counts are of different notes, without self-links. */
+  notes: {
+    noteId: string;
+    title: string;
+    incoming: number;
+    outgoing: number;
+  }[];
   /** One entry per linked pair. `a` sorts before `b`. Self-links are left out. */
   links: { a: string; b: string }[];
 };
