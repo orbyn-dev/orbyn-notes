@@ -10,12 +10,15 @@ export type GraphMemory = {
   /** null lets the size of the library decide. */
   hideUnlinked: boolean | null;
   colourByTag: boolean;
+  /** The view a note was opened from, so that a phone comes back to it. */
+  resume: "graph" | "list" | null;
   last: { model: GraphModel; positions: Float32Array; settled: boolean } | null;
 };
 export const newMemory = (): GraphMemory => ({
   camera: null,
   hideUnlinked: null,
   colourByTag: false,
+  resume: null,
   last: null,
 });
 

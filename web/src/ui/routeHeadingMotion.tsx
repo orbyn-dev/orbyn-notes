@@ -7,7 +7,7 @@ import {
 } from "react";
 import "../styles/route-heading.css";
 
-export type HeadingRoute = "notes" | "study" | "journal" | "clips" | "tags";
+export type HeadingRoute = "notes" | "study" | "journal" | "clips" | "tags" | "graph";
 export type HeadingCue = Readonly<{
   route: HeadingRoute;
   serial: number;
@@ -31,7 +31,7 @@ type RouteState = {
   nodes: Map<object, HTMLHeadingElement>;
 };
 type Availability = "pending" | "target" | "absent";
-const routes: HeadingRoute[] = ["notes", "study", "journal", "clips", "tags"];
+const routes: HeadingRoute[] = ["notes", "study", "journal", "clips", "tags", "graph"];
 const owners = new WeakMap<RouteHeadingController, HeadingOwner>();
 const noopSubscribe = () => () => {};
 const zero = () => 0;

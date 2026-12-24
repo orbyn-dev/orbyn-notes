@@ -1,0 +1,95 @@
+/* orbyn-designs 9c593bbe, notes-designs: graph, graph-highlight, graph-tags, graph-find, graph-list, graph-large, graph-states, graph-narrow, graph-phone, graph-motion. */
+.graph-page { --g-dot: #707070; --g-line: rgba(0, 0, 0, 0.2); display: flex; flex-direction: column; flex: 1; min-height: 0; min-width: 0; overflow: hidden; position: relative; }
+:root[data-theme="dark"] .graph-page { --g-dot: #949494; --g-line: rgba(255, 255, 255, 0.22); }
+:root[data-theme="dim"] .graph-page { --g-dot: #9e9e9e; --g-line: rgba(255, 255, 255, 0.24); }
+.graph-heading { display: flex; align-items: center; gap: 12px; padding: 22px 28px 6px; flex: none; }
+.graph-heading h1 { font-size: 22px; font-weight: 500; letter-spacing: -0.015em; margin: 0; }
+.graph-count { color: var(--t3); font-size: 13px; font-variant-numeric: tabular-nums; }
+.graph-actions { margin-left: auto; display: flex; align-items: center; gap: 8px; }
+.graph-find { display: flex; align-items: center; gap: 8px; width: 210px; height: 30px; padding: 0 12px; border: 1px solid var(--line2); border-radius: 9px; background: var(--main); color: var(--t3); font-size: 12.5px; }
+.graph-find input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0; background: transparent; color: var(--t1); }
+.graph-find input::placeholder { color: var(--t3); opacity: 1; }
+.graph-find input::-webkit-search-cancel-button { display: none; }
+.graph-find:focus-within { border-color: var(--t2); box-shadow: 0 0 0 3px var(--sel); }
+.graph-find span { flex: none; font-size: 11.5px; }
+.graph-switch { display: inline-flex; gap: 2px; padding: 2px; border-radius: 9px; background: var(--raise); }
+.graph-switch button { min-height: 24px; height: 24px; padding: 0 10px; border-radius: 7px; background: transparent; color: var(--t3); font-size: 12px; }
+.graph-switch button[aria-pressed="true"] { background: var(--main); color: var(--t1); box-shadow: 0 0 0 1px var(--line); }
+.graph-tools { display: flex; align-items: center; gap: 6px; min-height: 42px; padding: 4px 28px 10px; flex: none; }
+.graph-tools > button { min-height: 28px; height: 28px; padding: 0 11px; border-radius: 999px; color: var(--t2); font-size: 12px; }
+.graph-tools > button[aria-pressed="true"] { background: var(--btn); color: var(--btnt); }
+.graph-status { margin-left: auto; display: inline-flex; align-items: center; gap: 7px; color: var(--t3); font-size: 12px; animation: graph-in 150ms cubic-bezier(0.4, 0, 0.2, 1); }
+.graph-spin { width: 11px; height: 11px; border: 1.6px solid var(--line2); border-top-color: var(--t2); border-radius: 50%; display: inline-block; flex: none; animation: graph-turn 0.9s linear infinite; }
+.graph-large { display: flex; align-items: center; gap: 12px; margin: 0 28px 8px; padding: 7px 8px 7px 14px; border-radius: 12px; background: var(--raise); color: var(--t2); font-size: 12.5px; flex: none; }
+.graph-large button { margin-left: auto; min-height: 26px; height: 26px; padding: 0 10px; border-radius: 8px; color: var(--t2); font-size: 12px; }
+.graph-area { position: relative; flex: 1; min-height: 0; overflow: hidden; animation: graph-in 150ms cubic-bezier(0.4, 0, 0.2, 1); }
+.graph-canvas { position: absolute; inset: 0; border-radius: 12px; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; outline: 0; }
+.graph-canvas:active { cursor: grabbing; }
+.graph-canvas[data-pointing="true"] { cursor: pointer; }
+.graph-canvas:focus-visible { outline: 2px solid var(--t1); outline-offset: -3px; }
+.graph-canvas canvas { display: block; width: 100%; height: 100%; opacity: 0; }
+.graph-canvas canvas[data-ready="true"] { opacity: 1; animation: graph-in 240ms ease-out; }
+.graph-zoom { position: absolute; right: 16px; bottom: 16px; display: flex; flex-direction: column; padding: 2px; border-radius: 10px; background: var(--main); box-shadow: 0 0 0 1px var(--line2); }
+.graph-zoom button { width: 28px; height: 28px; min-height: 28px; padding: 0; border-radius: 8px; background: transparent; color: var(--t2); }
+.graph-zoom button:hover { background: var(--sel); }
+.graph-key { position: absolute; left: 16px; bottom: 16px; max-width: calc(100% - 94px); display: flex; flex-wrap: wrap; align-items: center; gap: 4px 14px; padding: 7px 12px; border-radius: 10px; background: var(--main); box-shadow: 0 0 0 1px var(--line2); color: var(--t2); font-size: 12px; pointer-events: none; }
+.graph-key kbd { margin-right: 5px; font-family: "JetBrains Mono", monospace; font-size: 10.5px; color: var(--t1); }
+.graph-tag { display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.graph-tag i { width: 8px; height: 8px; border-radius: 3px; background: var(--g-dot); flex: none; }
+.graph-card { position: absolute; width: max-content; max-width: 200px; display: flex; flex-direction: column; gap: 1px; padding: 8px 12px; border-radius: 10px; background: var(--main); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.14), 0 0 0 1px var(--line2); color: var(--t3); font-size: 12px; pointer-events: none; animation: graph-card 150ms cubic-bezier(0.4, 0, 0.2, 1); }
+:root:is([data-theme="dark"], [data-theme="dim"]) .graph-card { box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6), 0 0 0 1px var(--line2); }
+.graph-card b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; font-size: 13px; color: var(--t1); }
+.graph-waiting { position: absolute; inset: 0; margin: auto; height: 24px; display: flex; align-items: center; justify-content: center; gap: 9px; font-size: 16px; font-weight: 500; color: var(--t1); }
+.graph-said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.graph-list { flex: 1; min-height: 0; overflow: auto; padding: 0 28px 24px; animation: graph-in 150ms cubic-bezier(0.4, 0, 0.2, 1); }
+.graph-list table, .graph-list thead, .graph-list tbody { display: block; width: 100%; }
+.graph-list tr { display: grid; grid-template-columns: minmax(0, 1fr) 110px 110px 90px; align-items: center; gap: 12px; min-height: 44px; padding: 6px 4px; border-top: 1px solid var(--line); position: relative; }
+.graph-list tbody tr { content-visibility: auto; contain-intrinsic-size: auto 44px; }
+.graph-list tbody tr:last-child { border-bottom: 1px solid var(--line); }
+.graph-list tbody tr:hover, .graph-list tbody tr[data-current="true"] { background: var(--sel); border-radius: 8px; }
+.graph-list thead tr { min-height: 26px; padding: 0 4px; border-top: 0; }
+.graph-list th { padding: 0; text-align: left; font-weight: 400; font-size: 11.5px; color: var(--t3); }
+.graph-list td { padding: 0; min-width: 0; color: var(--t3); }
+.graph-list td:first-child { display: flex; }
+.graph-list tbody button { width: 100%; min-height: 32px; padding: 0; justify-content: flex-start; background: transparent; color: var(--t1); font-weight: 500; text-align: start; }
+.graph-list tbody button:active { transform: none; }
+.graph-list tbody button::after { content: ""; position: absolute; inset: 0; }
+.graph-list tbody button:focus-visible { outline: 0; }
+.graph-list tbody button:focus-visible::after { outline: 2px solid var(--t1); outline-offset: -2px; border-radius: 8px; }
+.graph-list button bdi { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.graph-list .graph-number { text-align: right; font-variant-numeric: tabular-nums; }
+.graph-message { margin: auto; display: flex; flex-direction: column; align-items: center; gap: 8px; max-width: 360px; padding: 0 20px 24px; text-align: center; text-wrap: balance; }
+.graph-message h2 { display: inline-flex; align-items: center; gap: 9px; margin: 0; font-size: 16px; font-weight: 500; color: var(--t1); }
+.graph-message p { margin: 0; color: var(--t3); }
+.graph-message code { padding: 1px 5px; border-radius: 5px; background: var(--raise); color: var(--t1); font-family: "JetBrains Mono", monospace; font-size: 0.92em; }
+.graph-message > div { display: flex; flex-wrap: wrap; justify-content: center; gap: 6px; margin-top: 4px; }
+.graph-message > svg { color: var(--red); }
+@keyframes graph-in { from { opacity: 0; } to { opacity: 1; } }
+@keyframes graph-card { from { opacity: 0; transform: translateY(-2px); } to { opacity: 1; transform: none; } }
+@keyframes graph-turn { to { transform: rotate(360deg); } }
+@media (max-width: 899px) {
+  .graph-heading { padding: 12px 20px 8px; }
+  .graph-heading h1 { font-size: 14.5px; letter-spacing: 0; }
+  .graph-count { font-size: 12px; }
+  .graph-tools { padding: 4px 20px 10px; }
+  .graph-large { margin-inline: 20px; }
+  .graph-list { padding-inline: 20px; }
+}
+@media (max-width: 650px) {
+  .graph-heading { flex-wrap: wrap; gap: 0 12px; padding: 14px 20px 8px; }
+  .graph-heading h1 { flex: 1; font-size: 24px; letter-spacing: -0.02em; }
+  .graph-heading .graph-count { order: 1; flex-basis: 100%; }
+  .graph-actions { margin-left: 0; }
+  .graph-heading .graph-find-open { width: 44px; height: 44px; padding: 0; background: transparent; color: var(--t2); }
+  .graph-heading .graph-find { order: 2; width: 100%; height: 44px; margin-top: 8px; font-size: 16px; }
+  .graph-find input { font-size: 16px; }
+  .graph-page > .graph-switch { align-self: flex-start; margin: 0 20px 8px; }
+  .graph-page > .graph-switch button { height: 40px; min-height: 40px; padding: 0 18px; font-size: 13px; }
+  .graph-zoom button { width: 44px; height: 44px; }
+  .graph-tools { min-height: 0; padding: 0 20px 8px; }
+  .graph-list { padding-inline: 20px; }
+  .graph-list thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .graph-list tr { grid-template-columns: minmax(0, 1fr) auto; min-height: 52px; padding: 4px 8px; contain-intrinsic-size: auto 52px; }
+  .graph-list .graph-number { font-size: 12px; white-space: nowrap; }
+  .graph-message button { min-height: 44px; }
+}
