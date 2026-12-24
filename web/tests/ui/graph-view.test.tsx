@@ -205,3 +205,25 @@ it("starts phones on the list, with find behind a button and no extra controls",
   await screen.findByRole("application");
   expect(screen.queryByRole("button", { name: "Colour by tag" })).toBeNull();
 });
+it("keeps only nearby rows of a very long list, and never drops the focused one", async () => {
+  const notes = Array.from({ length: 1500 }, (_, i) => note(`n${i}`, `Note ${i}`, 1500 - i, 1));
+  const { container } = setup(async () => ready({ notes, links: [{ a: "n0", b: "n1" }] }));
+  await screen.findByRole("application");
+  fireEvent.click(screen.getByRole("button", { name: "List" }));
+  const table = screen.getByRole("table"), list = container.querySelector(".graph-list")!;
+  expect(table).toHaveAttribute("aria-rowcount", "1501");
+  expect(screen.getAllByRole("row").length).toBeLessThan(80);
+  act(() => screen.getByRole("button", { name: "Note 0" }).focus());
+  list.scrollTop = 44 * 1000;
+  fireEvent.scroll(list);
+  const far = await screen.findByRole("button", { name: "Note 1005" });
+  expect(far.closest("tr")).toHaveAttribute("aria-rowindex", "1007");
+  expect(screen.getByRole("button", { name: "Note 0" })).toHaveFocus();
+  expect(screen.queryByRole("button", { name: "Note 500" })).toBeNull();
+  // Find moves to a row that is not drawn yet.
+  const field = screen.getByRole("searchbox", { name: "Find a note" });
+  fireEvent.change(field, { target: { value: "note" } });
+  fireEvent.keyDown(field, { key: "Enter" });
+  expect(await screen.findByRole("button", { name: "Note 0" })).toBeInTheDocument();
+  expect(list.scrollTop).toBeLessThan(44);
+});

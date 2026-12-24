@@ -446,6 +446,24 @@ revision f610ced1da443b04699137333c1309925092fffa, Motion `sidenav`, Notes
 `layout-desktop` and `lock`.
 
 
+## Note graph
+
+The Graph page draws every active note as a dot and every linked pair as one line. It appears only when note links are
+available, and it reads `NoteLinkService.graph()`, which returns IDs, current titles and incoming and outgoing counts,
+and only from a completed link check. A pending, paused or invalid check shows its own message and never a partial graph.
+
+- `web/src/graph/` holds the model, geometry, drawing and layout, without React. `web/src/ui/GraphView.tsx` holds the
+  page and its states, `GraphCanvas.tsx` the drawing and input, and `GraphList.tsx` the same notes as a table.
+- Layout uses `d3-force` in a module worker. The worker receives numbers only: a note count, pairs of positions, and
+  earlier coordinates. No title, tag or note ID is sent to it.
+- The page, the canvas and the worker are separate files that load when Graph is first opened.
+- The view, filters and dot positions live in memory for as long as the link service that supplied them. Locking,
+  erasing or changing account drops them. Only the choice of Graph or List is saved on the device.
+- Lists longer than 500 rows draw only the rows near the view.
+
+`node tests/integration/graph-browser.mjs` checks the page in Chrome with the real encrypted store and the desktop
+app's security policy. Add `speed` to measure frame times with 2,000 and 10,000 made-up notes.
+
 ## Notes library toolbar geometry
 
 The Notes list/grid/filter/Trash header uses a dedicated scoped toolbar. View

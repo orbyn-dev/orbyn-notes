@@ -10,6 +10,7 @@ export type Label = {
   x: number;
   y: number;
   align: "center" | "left" | "right";
+  box: Box;
 };
 export const MAX_SCALE = 8;
 const FIT_SCALE = 2,
@@ -125,6 +126,61 @@ export function nearest(
 const touches = (a: Box, b: Box) =>
   a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
 
+/** Top left corner for the hover card: beside its dot, clear of names if it can be. */
+export function cardSpot(
+  { x, y }: Point,
+  radius: number,
+  card: Size,
+  view: Size,
+  names: readonly Box[],
+): Point {
+  const near = radius + 12,
+    middle = x - card.width / 2,
+    beside = y - card.height / 2,
+    left = x - near - card.width,
+    spots: Point[] = [{ x: x + near, y: beside }, { x: left, y: beside }];
+  for (const away of [24, 48, 80, 120])
+    spots.push(
+      { x: x + near, y: y + away },
+      { x: left, y: y + away },
+      { x: x + near, y: y - away - card.height },
+      { x: left, y: y - away - card.height },
+      { x: middle, y: y + near + away },
+      { x: middle, y: y - near - away - card.height },
+    );
+  const keep = (value: number, most: number) =>
+    Math.max(8, Math.min(value, most));
+  let best: Point | null = null,
+    fewest = Infinity;
+  for (const spot of spots) {
+    const at = {
+        x: keep(spot.x, view.width - 8 - card.width),
+        y: keep(spot.y, view.height - 8 - card.height),
+      },
+      box = {
+        left: at.x,
+        top: at.y,
+        right: at.x + card.width,
+        bottom: at.y + card.height,
+      };
+    // Pushed back inside, it must not land on its own dot.
+    let covered = touches(box, {
+      left: x - radius,
+      top: y - radius,
+      right: x + radius,
+      bottom: y + radius,
+    })
+      ? 100
+      : 0;
+    for (const name of names) if (touches(box, name)) covered++;
+    if (covered >= fewest) continue;
+    best = at;
+    fewest = covered;
+    if (!covered) break;
+  }
+  return best!;
+}
+
 /** Names dots in order. A name that would touch another name, a dot, a blocked
  * box or the edge is left out. The first `must` names may cover other dots, so
  * the main hubs are named even in a crowded graph, but never another name. */
@@ -154,7 +210,7 @@ export function placeLabels(input: {
       dots.push({ index, x, y, r });
   }
   const solid = ignore ? dots.filter((dot) => dot.r > ignore) : dots;
-  const covered = (box: Box, self: number) => {
+  const covered = (box: Box, self: number, any: boolean) => {
     let cost = 0;
     for (const { index, x, y, r } of solid)
       if (
@@ -163,8 +219,10 @@ export function placeLabels(input: {
         x - r < box.right &&
         y + r > box.top &&
         y - r < box.bottom
-      )
+      ) {
+        if (any) return r;
         cost += r;
+      }
     return cost;
   };
   // Trying every name in a huge library would cost more than the names are worth.
@@ -201,10 +259,10 @@ export function placeLabels(input: {
         taken.some((other) => touches(box, other))
       )
         continue;
-      const cost = covered(box, index);
+      const cost = covered(box, index, n >= must);
       if (cost && n >= must) continue;
       if (!best || cost < best.cost)
-        best = { cost, box, label: { index, text, ...option } };
+        best = { cost, box, label: { index, text, ...option, box } };
       if (!cost) break;
     }
     if (!best) continue;

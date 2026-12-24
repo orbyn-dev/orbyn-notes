@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { expect, it } from "vitest";
-import { fit, hit, nearest, placeLabels, screenRadius, zoomAt } from "../../src/graph/geometry";
+import { cardSpot, fit, hit, nearest, placeLabels, screenRadius, zoomAt } from "../../src/graph/geometry";
 
 const size = { width: 800, height: 600 };
 const cross = new Float32Array([0, 0, 100, 0, -100, 0, 0, 100, 0, -100]);
@@ -77,4 +77,21 @@ it("shrinks dots in a zoomed-out graph, but never below 1 px", () => {
   expect(screenRadius(4, 4)).toBe(8);
   expect(screenRadius(4, 0.5)).toBe(2);
   expect(screenRadius(4, 0.01)).toBe(1);
+});
+
+it("puts the hover card beside the dot, clear of names, inside the view", () => {
+  const view = { width: 400, height: 300 },
+    card = { width: 120, height: 60 },
+    at = { x: 200, y: 150 };
+  expect(cardSpot(at, 5, card, view, [])).toEqual({ x: 217, y: 120 });
+  // A name on the right sends it to the left.
+  const right = { left: 210, top: 140, right: 280, bottom: 160 };
+  expect(cardSpot(at, 5, card, view, [right])).toEqual({ x: 63, y: 120 });
+  // Near an edge it stays inside.
+  const corner = cardSpot({ x: 396, y: 4 }, 5, card, view, []);
+  expect(corner.x + card.width).toBeLessThanOrEqual(392);
+  expect(corner.y).toBeGreaterThanOrEqual(8);
+  // With names everywhere it still gets a place.
+  const everywhere = { left: 0, top: 0, right: 400, bottom: 300 };
+  expect(cardSpot(at, 5, card, view, [everywhere])).toEqual({ x: 217, y: 120 });
 });

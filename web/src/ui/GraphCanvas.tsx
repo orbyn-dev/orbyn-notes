@@ -4,9 +4,9 @@ import {
   useMemo,
   useRef,
   useState,
-  type CSSProperties,
 } from "react";
 import {
+  cardSpot,
   fit,
   hit,
   nearest,
@@ -71,6 +71,8 @@ type View = {
   lit: ReadonlySet<number> | null;
   center: number | null;
   frame: number;
+  /** Measured names, since measuring is slow. */
+  widths: Map<string, number>;
   move: { from: Camera; to: Camera; start: number; } | null;
   fading: { from: number; to: number; start: number } | null;
   /** Dots on their way in or out. */
@@ -106,9 +108,7 @@ export function GraphCanvas({
     canvas = useRef<HTMLCanvasElement>(null);
   const [focusId, setFocusId] = useState<string | null>(null),
     [hoverId, setHoverId] = useState<string | null>(null),
-    [card, setCard] = useState<{ id: string; style: CSSProperties } | null>(
-      null,
-    ),
+    [card, setCard] = useState<string | null>(null),
     [keyboard, setKeyboard] = useState(false),
     [waiting, setWaiting] = useState(false);
   const numbers = useMemo(
@@ -151,6 +151,7 @@ export function GraphCanvas({
     lit: null,
     center: null,
     frame: 0,
+    widths: new Map(),
     move: null,
     fading: null,
     changing: null,
@@ -215,7 +216,16 @@ export function GraphCanvas({
       camera: view.camera,
       size: view.size,
       text: (i) => shorten(model.notes[i]!.title),
-      measure: (text) => ctx.measureText(text).width + 6,
+      measure: (text) => {
+        const key = ctx.font + text;
+        let width = view.widths.get(key);
+        if (width === undefined) {
+          if (view.widths.size > 4000) view.widths.clear();
+          width = ctx.measureText(text).width + 6;
+          view.widths.set(key, width);
+        }
+        return width;
+      },
       blocked,
       limit,
       must,
@@ -407,7 +417,10 @@ export function GraphCanvas({
       attributes: true,
       attributeFilter: ["data-theme"],
     });
-    void document.fonts?.ready.then(() => redraw());
+    void document.fonts?.ready.then(() => {
+      view.widths.clear();
+      redraw();
+    });
     return () => {
       sizes?.disconnect();
       theme.disconnect();
@@ -416,7 +429,7 @@ export function GraphCanvas({
     };
   }, [memory]);
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     const to = lit ? 1 : 0;
     if (lit) {
       view.lit = lit;
@@ -430,6 +443,24 @@ export function GraphCanvas({
       view.fading = { from: view.fade, to, start: performance.now() };
     redraw();
   }, [lit, center]);
+  const cardBox = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const node = cardBox.current,
+      index = card === null ? undefined : numbers.get(card);
+    if (!node || index === undefined || !view.positions) return;
+    const ctx = canvas.current?.getContext("2d"),
+      sizes = radii();
+    view.palette ??= readPalette(area.current!);
+    const { x, y } = cardSpot(
+      project(index),
+      sizes[index]!,
+      { width: node.offsetWidth, height: node.offsetHeight },
+      view.size,
+      ctx ? names(ctx, sizes).map((label) => label.box) : [],
+    );
+    node.style.left = `${x}px`;
+    node.style.top = `${y}px`;
+  }, [card]);
   const drawn = useRef({ model, visible });
   useLayoutEffect(() => {
     const before = drawn.current;
@@ -497,23 +528,8 @@ export function GraphCanvas({
     setHoverId(id);
     endCard();
     if (index === null || id === null) return;
-    const show = () => {
-      const { x, y } = project(index),
-        r = radii()[index]!,
-        { width, height } = view.size,
-        room = 216 + r;
-      setCard({
-        id,
-        style: {
-          ...(x + room < width
-            ? { left: x + r + 12 }
-            : { right: Math.max(8, width - x + r + 12) }),
-          top: Math.min(Math.max(8, y - 34), Math.max(8, height - 84)),
-        },
-      });
-    };
-    if (showing) show();
-    else cardTimer.current = setTimeout(show, CARD_DELAY);
+    if (showing) setCard(id);
+    else cardTimer.current = setTimeout(() => setCard(id), CARD_DELAY);
   }
 
   // React's wheel listener is passive, so the page would scroll too.
@@ -536,7 +552,7 @@ export function GraphCanvas({
   }, []);
 
   const said = focused === null ? null : model.notes[focused]!,
-    told = card ? model.notes[numbers.get(card.id) ?? -1] : undefined;
+    told = card ? model.notes[numbers.get(card) ?? -1] : undefined;
   return (
     <div className="graph-area">
       <div
@@ -644,7 +660,7 @@ export function GraphCanvas({
       >
         <canvas ref={canvas} aria-hidden="true" />
         {told && card && (
-          <div className="graph-card" aria-hidden="true" style={card.style}>
+          <div ref={cardBox} className="graph-card" aria-hidden="true">
             <b dir="auto">{told.title}</b>
             <span>
               Linked from {told.incoming} · Links to {told.outgoing}

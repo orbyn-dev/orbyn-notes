@@ -6,7 +6,7 @@
 .graph-heading h1 { font-size: 22px; font-weight: 500; letter-spacing: -0.015em; margin: 0; }
 .graph-count { color: var(--t3); font-size: 13px; font-variant-numeric: tabular-nums; }
 .graph-actions { margin-left: auto; display: flex; align-items: center; gap: 8px; }
-.graph-find { display: flex; align-items: center; gap: 8px; width: 210px; height: 30px; padding: 0 12px; border: 1px solid var(--line2); border-radius: 9px; background: var(--main); color: var(--t3); font-size: 12.5px; }
+.graph-find { display: flex; flex-direction: row; align-items: center; gap: 8px; width: 210px; height: 30px; padding: 0 12px; border: 1px solid var(--line2); border-radius: 9px; background: var(--main); color: var(--t3); font-size: 12.5px; }
 .graph-find input { flex: 1; min-width: 0; height: 100%; padding: 0; border: 0; outline: 0; background: transparent; color: var(--t1); }
 .graph-find input::placeholder { color: var(--t3); opacity: 1; }
 .graph-find input::-webkit-search-cancel-button { display: none; }
@@ -36,7 +36,7 @@
 .graph-key kbd { margin-right: 5px; font-family: "JetBrains Mono", monospace; font-size: 10.5px; color: var(--t1); }
 .graph-tag { display: inline-flex; align-items: center; gap: 6px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .graph-tag i { width: 8px; height: 8px; border-radius: 3px; background: var(--g-dot); flex: none; }
-.graph-card { position: absolute; width: max-content; max-width: 200px; display: flex; flex-direction: column; gap: 1px; padding: 8px 12px; border-radius: 10px; background: var(--main); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.14), 0 0 0 1px var(--line2); color: var(--t3); font-size: 12px; pointer-events: none; animation: graph-card 150ms cubic-bezier(0.4, 0, 0.2, 1); }
+.graph-card { position: absolute; width: max-content; min-width: 200px; max-width: 260px; display: flex; flex-direction: column; gap: 1px; padding: 8px 12px; border-radius: 10px; background: var(--main); box-shadow: 0 10px 30px rgba(0, 0, 0, 0.14), 0 0 0 1px var(--line2); color: var(--t3); font-size: 12px; pointer-events: none; animation: graph-card 150ms cubic-bezier(0.4, 0, 0.2, 1); }
 :root:is([data-theme="dark"], [data-theme="dim"]) .graph-card { box-shadow: 0 10px 30px rgba(0, 0, 0, 0.6), 0 0 0 1px var(--line2); }
 .graph-card b { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; font-size: 13px; color: var(--t1); }
 .graph-waiting { position: absolute; inset: 0; margin: auto; height: 24px; display: flex; align-items: center; justify-content: center; gap: 9px; font-size: 16px; font-weight: 500; color: var(--t1); }
@@ -44,7 +44,8 @@
 .graph-list { flex: 1; min-height: 0; overflow: auto; padding: 0 28px 24px; animation: graph-in 150ms cubic-bezier(0.4, 0, 0.2, 1); }
 .graph-list table, .graph-list thead, .graph-list tbody { display: block; width: 100%; }
 .graph-list tr { display: grid; grid-template-columns: minmax(0, 1fr) 110px 110px 90px; align-items: center; gap: 12px; min-height: 44px; padding: 6px 4px; border-top: 1px solid var(--line); position: relative; }
-.graph-list tbody tr { content-visibility: auto; contain-intrinsic-size: auto 44px; }
+.graph-list tbody[data-long] { position: relative; }
+.graph-list tbody[data-long] tr { position: absolute; inset-inline: 0; }
 .graph-list tbody tr:last-child { border-bottom: 1px solid var(--line); }
 .graph-list tbody tr:hover, .graph-list tbody tr[data-current="true"] { background: var(--sel); border-radius: 8px; }
 .graph-list thead tr { min-height: 26px; padding: 0 4px; border-top: 0; }
@@ -89,7 +90,7 @@
   .graph-tools { min-height: 0; padding: 0 20px 8px; }
   .graph-list { padding-inline: 20px; }
   .graph-list thead { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-  .graph-list tr { grid-template-columns: minmax(0, 1fr) auto; min-height: 52px; padding: 4px 8px; contain-intrinsic-size: auto 52px; }
+  .graph-list tr { grid-template-columns: minmax(0, 1fr) auto; min-height: 52px; padding: 4px 8px; }
   .graph-list .graph-number { font-size: 12px; white-space: nowrap; }
   .graph-message button { min-height: 44px; }
 }
