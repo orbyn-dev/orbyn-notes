@@ -49,6 +49,20 @@ export function fit(
   };
 }
 
+/** The view with one dot in the middle. */
+export function centreOn(
+  positions: Float32Array,
+  index: number,
+  { width, height }: Size,
+  scale: number,
+): Camera {
+  return {
+    scale,
+    x: width / 2 - positions[index * 2]! * scale,
+    y: height / 2 - positions[index * 2 + 1]! * scale,
+  };
+}
+
 export function zoomAt(
   camera: Camera,
   factor: number,

@@ -1613,6 +1613,20 @@ export function Workspace({
       return { status: "unavailable" };
     }
   };
+  /** The Graph page, centered on a note when one is given. */
+  function openGraph(noteId: string | null) {
+    if (!canNavigate()) return;
+    if (graphMemory.current) graphMemory.current.value.centre = noteId;
+    requestHeading("graph", "graph");
+    clearSourceRoute();
+    setModule("graph");
+    setSelected(null);
+    setTrash(false);
+    setTag("");
+    setPinnedOnly(false);
+    setLinkedOnly(false);
+    setDrawer(false);
+  }
   async function openFromGraph(noteId: string) {
     if (!snapshot) return;
     const opened = await openNoteTarget({
@@ -2306,18 +2320,7 @@ export function Workspace({
                   ref={sidebarSelection.rowRef("graph")}
                   className={module === "graph" ? "nav active" : "nav"}
                   aria-current={module === "graph" ? "page" : undefined}
-                  onClick={() => {
-                    if (!canNavigate()) return;
-                    requestHeading("graph", "graph");
-                    clearSourceRoute();
-                    setModule("graph");
-                    setSelected(null);
-                    setTrash(false);
-                    setTag("");
-                    setPinnedOnly(false);
-                    setLinkedOnly(false);
-                    setDrawer(false);
-                  }}
+                  onClick={() => openGraph(null)}
                 >
                   <Graph size={15} />
                   <span className="nav-label">Graph</span>
@@ -3098,6 +3101,7 @@ export function Workspace({
                           onOpen: (target) => {
                             void openNoteTarget(target);
                           },
+                          onOpenGraph: openGraph,
                         }
                       : undefined
                   }

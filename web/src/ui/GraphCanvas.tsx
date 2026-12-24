@@ -7,6 +7,7 @@ import {
 } from "react";
 import {
   cardSpot,
+  centreOn,
   fit,
   hit,
   nearest,
@@ -112,7 +113,7 @@ export function GraphCanvas({
 }) {
   const area = useRef<HTMLDivElement>(null),
     canvas = useRef<HTMLCanvasElement>(null);
-  const [focusId, setFocusId] = useState<string | null>(null),
+  const [focusId, setFocusId] = useState<string | null>(memory.centre),
     [hoverId, setHoverId] = useState<string | null>(null),
     [card, setCard] = useState<string | null>(null),
     [keyboard, setKeyboard] = useState(false),
@@ -167,8 +168,8 @@ export function GraphCanvas({
     fading: null,
     changing: null,
   }).current;
-  const latest = useRef({ small, choices, model, visible, shown, base, focused, colourByTag, phone, keyboard, memory, onOpen, onSettling, onFailed });
-  latest.current = { small, choices, model, visible, shown, base, focused, colourByTag, phone, keyboard, memory, onOpen, onSettling, onFailed };
+  const latest = useRef({ numbers, small, choices, model, visible, shown, base, focused, colourByTag, phone, keyboard, memory, onOpen, onSettling, onFailed });
+  latest.current = { numbers, small, choices, model, visible, shown, base, focused, colourByTag, phone, keyboard, memory, onOpen, onSettling, onFailed };
 
   const fitted = (): Camera => {
     if (latest.current.small)
@@ -192,6 +193,22 @@ export function GraphCanvas({
           ? { left: 26, top: 24, right: 26, bottom: 40 }
           : undefined,
     );
+  };
+  /** Where the view belongs when the person has not moved it. */
+  const resting = (): Camera => {
+    const { memory, numbers, shown } = latest.current,
+      i = memory.centre === null ? undefined : numbers.get(memory.centre);
+    return i !== undefined && shown[i]
+      ? centreOn(view.positions!, i, view.size, Math.max(1, fitted().scale))
+      : (memory.camera ?? fitted());
+  };
+  /** Once nothing moves, the view on a chosen note is an ordinary view. */
+  const arrive = () => {
+    const { memory, numbers, shown } = latest.current;
+    if (memory.centre === null || !view.settled || !view.size.width) return;
+    const i = numbers.get(memory.centre);
+    if (i !== undefined && shown[i]) view.camera = memory.camera = resting();
+    memory.centre = null;
   };
   const radii = () =>
     screenRadii(latest.current.base, view.camera.scale, latest.current.phone);
@@ -267,7 +284,7 @@ export function GraphCanvas({
         scale: mix(from.scale, to.scale),
       };
       if (t === 1) view.move = null;
-    } else if (!latest.current.memory.camera) view.camera = fitted();
+    } else view.camera = resting();
     if (view.fading) {
       const { from, to, start } = view.fading,
         t = Math.min(1, (now - start) / (to ? 150 : 105));
@@ -331,6 +348,7 @@ export function GraphCanvas({
     if (!view.positions) return;
     const to = target ?? fitted();
     memory.camera = target;
+    memory.centre = null;
     setCard(null);
     if (animate && !prefersReducedMotion())
       view.move = {
@@ -362,15 +380,7 @@ export function GraphCanvas({
     const { x, y } = project(i),
       { width, height } = view.size;
     if (!always && x > 24 && y > 24 && x < width - 24 && y < height - 24) return;
-    const { scale } = destination();
-    moveTo(
-      {
-        scale,
-        x: width / 2 - view.positions![i * 2]! * scale,
-        y: height / 2 - view.positions![i * 2 + 1]! * scale,
-      },
-      true,
-    );
+    moveTo(centreOn(view.positions!, i, view.size, destination().scale), true);
   }
 
   // Layout. Everything is laid out once; hiding notes only hides dots.
@@ -384,8 +394,8 @@ export function GraphCanvas({
       view.settled = settled;
       view.ready = settled || !prefersReducedMotion();
       memory.last = { model, positions, settled };
-      if (view.ready && first && !view.move)
-        view.camera = memory.camera ?? fitted();
+      if (view.ready && first && !view.move) view.camera = resting();
+      arrive();
       if (settled) setWaiting(false);
       redraw();
     };
@@ -422,7 +432,8 @@ export function GraphCanvas({
     const measure = () => {
       const { width, height } = node.getBoundingClientRect();
       view.size = { width, height };
-      if (view.ready && !memory.camera && !view.move) view.camera = fitted();
+      if (view.ready && !view.move) view.camera = resting();
+      arrive();
       redraw();
     };
     measure();

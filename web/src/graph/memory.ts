@@ -7,6 +7,8 @@ import type { GraphModel } from "./model";
 export type GraphMemory = {
   /** null keeps everything in view. */
   camera: Camera | null;
+  /** A note to open on. The view stays with it until the dots stop. */
+  centre: string | null;
   /** null lets the size of the library decide. */
   hideUnlinked: boolean | null;
   colourByTag: boolean;
@@ -16,6 +18,7 @@ export type GraphMemory = {
 };
 export const newMemory = (): GraphMemory => ({
   camera: null,
+  centre: null,
   hideUnlinked: null,
   colourByTag: false,
   resume: null,

@@ -161,3 +161,45 @@ it("does not jump to an earlier search result when it opens again", () => {
   expect(first.memory.camera).toEqual(chosen);
   expect(screen.getByRole("status")).toBeEmptyDOMElement();
 });
+it("opens centered on a note, and stays with it until the dots stop", () => {
+  const memory = { ...newMemory(), centre: "b" as string | null };
+  const { area, onOpen } = setup({ memory });
+  expect(screen.getByRole("status")).toHaveTextContent("Packing list. Linked from 1.");
+  frame(places, false);
+  expect(memory.centre).toBe("b");
+  press(area(), 400, 300);
+  expect(onOpen).toHaveBeenCalledExactlyOnceWith("b");
+  frame(new Float32Array([0, 0, 100, 50, -100, 0]));
+  expect(memory.camera).toEqual({ scale: 2, x: 200, y: 200 });
+  expect(memory.centre).toBeNull();
+  press(area(), 400, 300);
+  expect(onOpen).toHaveBeenCalledTimes(2);
+});
+it("stops staying with the note once the person moves the view", () => {
+  const memory = { ...newMemory(), centre: "b" as string | null };
+  const { area } = setup({ memory });
+  frame(places, false);
+  press(area(), 300, 100, { x: 340, y: 100 });
+  expect(memory.centre).toBeNull();
+  expect(memory.camera).toEqual({ scale: 2, x: 240, y: 300 });
+  frame(new Float32Array([0, 0, 500, 0, -100, 0]));
+  expect(memory.camera).toEqual({ scale: 2, x: 240, y: 300 });
+});
+it("centers on a note even when it remembers another view and settled places", () => {
+  const first = setup();
+  frame();
+  first.unmount();
+  const memory = Object.assign(first.memory, { camera, centre: "c" });
+  setup({ memory });
+  expect(layout.runs).toHaveLength(1);
+  expect(memory.camera).toEqual({ scale: 2, x: 600, y: 300 });
+  expect(memory.centre).toBeNull();
+});
+it("ignores a note to center on that is no longer there", () => {
+  const memory = { ...newMemory(), centre: "gone" as string | null };
+  setup({ memory });
+  frame();
+  expect(memory.centre).toBeNull();
+  expect(memory.camera).toBeNull();
+  expect(screen.getByRole("status")).toBeEmptyDOMElement();
+});

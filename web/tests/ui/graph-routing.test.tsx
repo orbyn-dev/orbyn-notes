@@ -64,6 +64,7 @@ vi.mock("../../src/ui/NoteEditor", () => ({
       <h2>Editor {props.note.title}</h2>
       <div role="textbox" aria-label="Note content" tabIndex={0} />
       <button onClick={props.onBack}>Back to notes</button>
+      <button onClick={() => props.noteLinks?.onOpenGraph?.(props.note.id)}>Open in Graph</button>
     </section>
   ),
 }));
@@ -347,4 +348,48 @@ it("opens a note among all notes, even when Graph was chosen from Trash", async 
   await openB();
   expect(screen.getByRole("button", { name: /^Trash/ })).not.toHaveAttribute("aria-current");
   expect(screen.getByRole("button", { name: /^All notes/ })).toHaveAttribute("aria-current", "page");
+});
+const editB = async () => {
+  await waitFor(() => expect(row()).not.toBeNull());
+  fireEvent.click(await screen.findByRole("button", { name: /^B / }));
+  await screen.findByRole("heading", { name: "Editor B" });
+};
+const fromNote = () => fireEvent.click(screen.getByRole("button", { name: "Open in Graph" }));
+it("opens Graph on the note it came from", async () => {
+  fixture();
+  await editB();
+  fromNote();
+  await screen.findByRole("heading", { name: "Graph" });
+  expect(graph.props!.memory.centre).toBe("B");
+  expect(row()).toHaveAttribute("aria-current", "page");
+  expect(screen.queryByRole("heading", { name: "Editor B" })).toBeNull();
+});
+it("protects an unsaved draft when Graph is opened from a note", async () => {
+  fixture();
+  await editB();
+  const stop = registerCloseGuard(() => false);
+  fromNote();
+  expect(screen.getByRole("heading", { name: "Editor B" })).toBeInTheDocument();
+  expect(screen.queryByRole("heading", { name: "Graph" })).toBeNull();
+  stop();
+  fireEvent.click(row()!);
+  await screen.findByRole("heading", { name: "Graph" });
+  expect(graph.props!.memory.centre).toBeNull();
+});
+it("does not center on an earlier note when Graph is chosen from the sidebar", async () => {
+  fixture();
+  await editB();
+  fromNote();
+  await screen.findByRole("heading", { name: "Graph" });
+  fireEvent.click(screen.getByRole("button", { name: /^All notes/ }));
+  await openGraph();
+  expect(graph.props!.memory.centre).toBeNull();
+});
+it("forgets the note to center on when the library locks", async () => {
+  fixture();
+  await editB();
+  fromNote();
+  await screen.findByRole("heading", { name: "Graph" });
+  act(() => model.invalidate!("closed"));
+  expect(graph.props!.memory.centre).toBeNull();
 });
