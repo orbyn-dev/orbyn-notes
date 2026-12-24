@@ -188,6 +188,11 @@ closes both. Local storage keeps only the last workspace's random ID. At startup
 main window falls back to the first workspace; Quick note stays locked instead, so it
 never saves somewhere else. The browser version always opens its one library.
 
+The desktop profile menu lists, creates, renames and switches workspaces. A switch
+remounts the workspace screen, so `DesktopShell` returns focus to the profile button
+and announces the new name. The button stays hidden until the list is read, and
+without a list the menu shows the account only.
+
 The account-scoped `CollectionsStore` owns `notes-collections-v1/workspace`. Study,
 the sealed Journal envelope and Clips share its epoch/revision CAS and one writer.
 Collection schema3 supports anchored Study sources alongside legacy sources;
@@ -403,8 +408,8 @@ never documents or cross-account history; existing navigation guards own admissi
 ## Sidebar account header
 
 The browser sidebar shows the account email and New note action. On desktop,
-the profile menu shows the local workspace or account email, theme choices and
-workspace actions. Its initial uses the first Unicode grapheme; the full email
+the profile menu shows the workspaces, the account email or "No account", theme
+choices and app actions. Its initial uses the first Unicode grapheme; the full email
 remains accessible when visually ellipsized. The desktop sidebar retains the
 resizable notes library and pinned tags.
 
