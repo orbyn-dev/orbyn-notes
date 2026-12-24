@@ -244,6 +244,10 @@ async function small(options, name, phone = false) {
 
   await openNote(page, "Lisbon trip, May");
   await openPanel(page);
+  // The code is loaded by now, so the graph appears while a dialog is still opening.
+  await page.waitForTimeout(600);
+  const drawn = await page.locator(".graph-small canvas").evaluate((node) => [node.width / devicePixelRatio, node.parentElement.clientWidth]);
+  if (Math.abs(drawn[0] - drawn[1]) > 1) problems.push(`${name}: drawn ${drawn[0]} px wide in a ${drawn[1]} px box`);
   await page.getByRole("button", { name: "Open in Graph" }).click();
   await expect(canvas(page)).toBeVisible();
   await still(page);

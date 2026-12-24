@@ -249,3 +249,14 @@ it.each([["on a phone", true], ["when List was chosen last", false]])("shows the
   expect(screen.queryByRole("table")).toBeNull();
   expect(localStorage.getItem("notes.graph.view")).toBe("list");
 });
+it("comes back to the list chosen while the picture was still arriving at a note", async () => {
+  const memory = { ...newMemory(), centre: "a" },
+    { unmount } = setup(async () => ready(graph), memory);
+  await screen.findByRole("application");
+  fireEvent.click(screen.getByRole("button", { name: "List" }));
+  fireEvent.click(screen.getByRole("button", { name: /Biology: chapter 5/ }));
+  unmount();
+  setup(async () => ready(graph), memory);
+  expect(await screen.findByRole("table")).toBeInTheDocument();
+  expect(screen.queryByRole("application")).toBeNull();
+});

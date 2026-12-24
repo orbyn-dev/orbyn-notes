@@ -195,6 +195,7 @@ export function GraphView({
   };
   const chooseView = (value: "graph" | "list") => {
     if (!phone) writePreference("notes.graph.view", value);
+    if (value === "list") memory.centre = null;
     setGoTo(null);
     setView(value);
   };

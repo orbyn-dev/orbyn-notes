@@ -43,7 +43,8 @@ function useSmallGraph(wanted: boolean): SmallGraphView | null | "failed" {
       active = false;
     };
   }, [wanted]);
-  return view.value;
+  // The code may have arrived while nothing here wanted it.
+  return loadedSmallGraph ?? view.value;
 }
 export function NoteLinksPanel({
   service,

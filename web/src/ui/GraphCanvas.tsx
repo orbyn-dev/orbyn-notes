@@ -432,8 +432,8 @@ export function GraphCanvas({
   useLayoutEffect(() => {
     const node = area.current!;
     const measure = () => {
-      const { width, height } = node.getBoundingClientRect();
-      view.size = { width, height };
+      // Not the bounding box, which is smaller while a dialog scales in.
+      view.size = { width: node.clientWidth, height: node.clientHeight };
       if (view.ready && !view.move) view.camera = resting();
       arrive();
       redraw();

@@ -50,6 +50,8 @@ beforeEach(() => {
     set: (own, key: string, value) => ((own[key] = value), true),
   });
   vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(context as never);
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(324);
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(196);
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
     left: 0, top: 0, right: 324, bottom: 196, width: 324, height: 196, x: 0, y: 0, toJSON: () => ({}),
   });
@@ -111,6 +113,8 @@ it("names the open note and six others when there are many, and any note pointed
 });
 it("never writes another name over the open note's dot", async () => {
   // A narrow phone squeezes the picture, and names may then cover smaller dots.
+  vi.spyOn(HTMLElement.prototype, "clientWidth", "get").mockReturnValue(220);
+  vi.spyOn(HTMLElement.prototype, "clientHeight", "get").mockReturnValue(196);
   vi.spyOn(HTMLElement.prototype, "getBoundingClientRect").mockReturnValue({
     left: 0, top: 0, right: 220, bottom: 196, width: 220, height: 196, x: 0, y: 0, toJSON: () => ({}),
   });
