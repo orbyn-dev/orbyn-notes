@@ -153,6 +153,7 @@ function fixture() {
     })),
     outgoing: vi.fn(),
     backlinks: vi.fn(),
+    graph: vi.fn(),
     linkedNoteIds: vi.fn(async () => ({
       status: "ready" as const,
       token: snapshot.token,

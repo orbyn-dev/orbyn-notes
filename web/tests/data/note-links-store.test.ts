@@ -96,6 +96,30 @@ function linked(target: unknown): NoteDocument {
     ],
   };
 }
+function linkedAll(targets: unknown[]): NoteDocument {
+  return {
+    type: "doc",
+    content: [
+      {
+        type: "paragraph",
+        content: targets.map((target) => ({
+          type: "noteLink",
+          attrs: { version: 1, target },
+        })),
+      },
+    ],
+  };
+}
+const pair = (x: string, y: string) => {
+  const [a, b] = [x, y].sort();
+  return { a, b };
+};
+async function readyGraph(links: ReturnType<typeof createNoteLinkService>) {
+  await links.verifyGraph();
+  const result = await links.graph();
+  if (result.status !== "ready") throw new Error(result.status);
+  return result.graph;
+}
 async function mutateLibrary(change: (state: any, engine: SyncEngine) => void) {
   const record = (await readRecord<DeviceRecord>("devices", identity.email))!,
     secret = await wrappingSecret(record.wrapKey),
@@ -765,9 +789,17 @@ it("verifies the full 10000-note/100000-reference graph with bounded rounds and 
   if (backlinks.status !== "ready") throw new Error("graph");
   expect(backlinks.items).toHaveLength(10000);
   expect(backlinks.items.every((row) => row.occurrences === 10)).toBe(true);
-  const linked = await links.linkedNoteIds();
+  // Asked for together, both share one read of this large library.
+  const [linked, whole] = await Promise.all([
+    links.linkedNoteIds(),
+    links.graph(),
+  ]);
   expect(linked.status).toBe("ready");
   if (linked.status === "ready") expect(linked.items).toHaveLength(10000);
+  if (whole.status !== "ready") throw new Error("graph");
+  expect(whole.graph.notes).toHaveLength(10000);
+  expect(whole.graph.links).toHaveLength(9999);
+  expect(whole.graph.notes.find((note) => note.noteId === "scale-0")!.incoming).toBe(9999);
 }, 30000);
 
 it("exports only captured authorized selected notes and rejects stale held files", async () => {
@@ -1344,4 +1376,84 @@ it("later-turn resolutions do not join an older held authenticated snapshot", as
     title: "External change while older read waits",
   });
   await older;
+});
+
+it("graph draws one line per linked pair and counts different sources", async () => {
+  const { notes, links, a, b } = await setup();
+  const c = await notes.create({ title: "", document, tags: [] });
+  const d = await notes.create({ title: "ملاحظة 🧪", document, tags: [] });
+  await links.verifyGraph();
+  const at = async (id: string) => (await links.reference(id)).target;
+  const [ta, tb] = [await at(a.id), await at(b.id)];
+  await notes.update(a.id, { document: linkedAll([tb, tb, ta]) }, a.revision);
+  await notes.update(b.id, { document: linkedAll([ta]) }, b.revision);
+  await notes.update(c.id, { document: linkedAll([tb]) }, c.revision);
+  const graph = await readyGraph(links);
+  expect(graph.notes).toHaveLength(4);
+  expect(graph.notes).toEqual(
+    expect.arrayContaining([
+      { noteId: a.id, title: "Alpha", incoming: 1 },
+      { noteId: b.id, title: "Beta", incoming: 2 },
+      { noteId: c.id, title: "", incoming: 0 },
+      { noteId: d.id, title: "ملاحظة 🧪", incoming: 0 },
+    ]),
+  );
+  expect(graph.links).toHaveLength(2);
+  expect(graph.links).toEqual(
+    expect.arrayContaining([pair(a.id, b.id), pair(b.id, c.id)]),
+  );
+});
+
+it("graph leaves out Trash and other libraries, and brings restored links back", async () => {
+  const { notes, links, a, b } = await setup();
+  await links.verifyGraph();
+  const target = (await links.reference(b.id)).target;
+  await notes.update(a.id, { document: linkedAll([target]) }, a.revision);
+  const trashed = await notes.trash(b.id, b.revision);
+  expect(await readyGraph(links)).toEqual({
+    notes: [{ noteId: a.id, title: "Alpha", incoming: 0 }],
+    links: [],
+  });
+  await notes.restore(b.id, trashed.revision);
+  expect((await readyGraph(links)).links).toEqual([pair(a.id, b.id)]);
+  const current = (await notes.get(a.id))!;
+  await notes.update(
+    a.id,
+    { document: linkedAll([{ ...target, libraryEpoch: crypto.randomUUID() }]) },
+    current.revision,
+  );
+  const other = await readyGraph(links);
+  expect(other.links).toEqual([]);
+  expect(other.notes.every((note) => note.incoming === 0)).toBe(true);
+});
+
+it("graph returns no notes until links are checked", async () => {
+  const { links } = await setup();
+  const result = await links.graph();
+  expect(result.status).toBe("pending");
+  expect(result).not.toHaveProperty("graph");
+});
+
+it("graph returns nothing when the account locks while it loads", async () => {
+  const { notes, links } = await setup();
+  await links.verifyGraph();
+  const owner = noteLinkOwner(notes),
+    real = owner.read.bind(owner);
+  let entered!: () => void, release!: () => void;
+  const started = new Promise<void>((resolve) => (entered = resolve)),
+    barrier = new Promise<void>((resolve) => (release = resolve));
+  vi.spyOn(owner, "read").mockImplementation(async () => {
+    const value = await real();
+    entered();
+    await barrier;
+    return value;
+  });
+  const pending = Promise.allSettled([links.graph()]);
+  await started;
+  lock();
+  release();
+  expect((await pending)[0]).toMatchObject({
+    status: "rejected",
+    reason: { code: "note_link_revoked" },
+  });
 });

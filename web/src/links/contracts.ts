@@ -31,6 +31,14 @@ export type LinkNotReady =
     };
 export type LinkQuery<T> =
   { status: "ready"; token: LinkToken; items: T[] } | LinkNotReady;
+export type NoteGraph = {
+  /** Every note not in Trash, in library order. `incoming` counts different source notes. */
+  notes: { noteId: string; title: string; incoming: number }[];
+  /** One entry per linked pair. `a` sorts before `b`. Self-links are left out. */
+  links: { a: string; b: string }[];
+};
+export type NoteGraphQuery =
+  { status: "ready"; token: LinkToken; graph: NoteGraph } | LinkNotReady;
 export type NoteLinkResolution =
   | {
       status: "available";
@@ -117,6 +125,7 @@ export interface NoteLinkService {
   outgoing(noteId: string): Promise<LinkQuery<OutgoingLink>>;
   backlinks(noteId: string): Promise<LinkQuery<Backlink>>;
   linkedNoteIds(): Promise<LinkQuery<string>>;
+  graph(): Promise<NoteGraphQuery>;
   verifyGraph(): Promise<{ status: "ready"; token: LinkToken } | LinkNotReady>;
   cancelVerification(): void;
   prepareRepair(expected: LinkToken): Promise<LinkRepairIntent>;
