@@ -15,7 +15,7 @@ import { IncomingNoteLink } from "./ui/noteLinks/IncomingNoteLink";
 import { localModeSelected, openLocalSession, selectLocalMode } from "./data/local";
 import { lock, lockVersion } from "./account/session";
 import type { WorkspaceEntry } from "./workspaces/catalog";
-import type { WorkspaceControls } from "./workspaces/controls";
+import { SwitchBlocked, type WorkspaceControls } from "./workspaces/controls";
 import { lastWorkspace, rememberWorkspace } from "./workspaces/lastUsed";
 import { EcosystemProvider } from "./sync/Provider";
 import { isQuickWindow, requireQuickClosed, setCaptureScope } from "./desktop/capture";
@@ -80,7 +80,7 @@ function AppContent({ quick = false, onUseWithoutAccount }: { quick?: boolean; o
   const [storeHandles, setStoreHandles] = useState<StoreHandles | null>(null);
   const openStore = useRef<NotesLibraryStore | null>(null);
   const switching = useRef(false);
-  const [workspaces, setWorkspaces] = useState<readonly WorkspaceEntry[] | null>(null);
+  const [workspaces, setWorkspaces] = useState<readonly WorkspaceEntry[] | null | undefined>(() => isDesktop() ? null : undefined);
   const store = storeHandles?.workspace ?? null;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -165,7 +165,7 @@ function AppContent({ quick = false, onUseWithoutAccount }: { quick?: boolean; o
           void import("./workspaces/catalog")
             .then((module) => module.listWorkspaces(session))
             .then((entries) => { if (active) setWorkspaces(entries); })
-            .catch(() => { /* Notes stay usable without the workspace list. */ });
+            .catch(() => { if (active) setWorkspaces(undefined); /* Notes stay usable without the list. */ });
       })
       .catch(() => {
         if (active)
@@ -194,7 +194,7 @@ function AppContent({ quick = false, onUseWithoutAccount }: { quick?: boolean; o
     if (id === library?.accountId) return;
     const requireFinished = () => {
       if (checkClose() !== "allowed")
-        throw new Error("Finish or discard your unsaved changes before leaving.");
+        throw new SwitchBlocked("Finish or discard your unsaved changes before leaving.");
     };
     if (switching.current) throw new Error("Notes is already changing workspace.");
     requireFinished();
@@ -202,7 +202,11 @@ function AppContent({ quick = false, onUseWithoutAccount }: { quick?: boolean; o
     const version = lockVersion();
     let releaseOwner = async () => {};
     try {
-      releaseOwner = await requireQuickClosed();
+      releaseOwner = await requireQuickClosed().catch((error) => {
+        throw String(error).includes("Close Quick note")
+          ? new SwitchBlocked("Close Quick note before changing workspace.")
+          : error;
+      });
       const next = await openLibrary(owner, id);
       try {
         if (lockVersion() !== version || activeSession.current !== owner)
@@ -225,8 +229,8 @@ function AppContent({ quick = false, onUseWithoutAccount }: { quick?: boolean; o
       await releaseOwner().catch(() => setActionError("Quick note is paused because workspace coordination failed. Reopen Notes before trying it again."));
     }
   }
-  function workspaceControls(owner: AccountSession, current: AccountSession): WorkspaceControls | undefined {
-    if (!workspaces) return undefined;
+  function workspaceControls(owner: AccountSession, current: AccountSession): WorkspaceControls | null | undefined {
+    if (!workspaces) return workspaces;
     const refresh = async () => {
       const { listWorkspaces } = await import("./workspaces/catalog");
       const entries = await listWorkspaces(owner);
@@ -240,7 +244,7 @@ function AppContent({ quick = false, onUseWithoutAccount }: { quick?: boolean; o
         const { createWorkspace } = await import("./workspaces/catalog");
         const entry = await createWorkspace(owner, name);
         await refresh();
-        await switchWorkspace(owner, entry.id);
+        return entry;
       },
       async rename(id, name) {
         const { renameWorkspace } = await import("./workspaces/catalog");

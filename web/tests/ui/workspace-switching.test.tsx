@@ -128,7 +128,7 @@ const props = () =>
 async function start(id = "first") {
   render(<App />);
   await screen.findByText(`Open: ${id}`);
-  await waitFor(() => expect(props().workspaces).toBeDefined());
+  await waitFor(() => expect(props().workspaces).toBeTruthy());
   return props().workspaces!;
 }
 beforeEach(() => {
@@ -199,9 +199,13 @@ it("opens the new workspace before closing the old one, then remounts", async ()
   cleanup();
   expect(fixture.events).toContain("close second");
 });
-it("creates a workspace and switches to it", async () => {
+it("creates a workspace that can then be opened", async () => {
   const controls = await start();
-  await act(() => controls.create("Client"));
+  await act(async () => {
+    expect(await controls.create("Client")).toEqual({ id: "third", name: "Client" });
+  });
+  expect(screen.getByText("Open: first")).toBeVisible();
+  await act(() => props().workspaces!.switchTo("third"));
   expect(screen.getByText("Open: third")).toBeVisible();
   expect(props().workspaces!.items.map((row) => row.name)).toContain("Client");
 });
@@ -222,7 +226,7 @@ it("stays put when the new workspace cannot open", async () => {
 it("stays put while Quick note is open", async () => {
   const controls = await start();
   fixture.quickOpen = true;
-  await staysPut(controls, "Close Quick note first.");
+  await staysPut(controls, "Close Quick note before changing workspace.");
 });
 it("stays put when the choice cannot be remembered", async () => {
   const controls = await start();
