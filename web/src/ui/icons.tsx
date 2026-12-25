@@ -59,6 +59,7 @@ import {
   X as XGlyph,
   type LucideIcon,
 } from "lucide-react";
+import { __iconData as fileTextData } from "lucide-react/icons/file-text";
 import type { SVGProps } from "react";
 
 type IconProps = Omit<SVGProps<SVGSVGElement>, "children"> & { size?: number };
@@ -144,3 +145,28 @@ export const Graph = icon("graph", WaypointsGlyph);
 export const Alert = icon("alert", TriangleAlertGlyph);
 export const FitGraph = icon("fit-graph", MaximizeGlyph);
 export const CloudOff = icon("cloud-off", CloudOffGlyph);
+
+// ProseMirror builds the note-link chip without React. CSS sets its size.
+export function createNoteIconElement(): SVGSVGElement {
+  const namespace = "http://www.w3.org/2000/svg";
+  const svg = document.createElementNS(namespace, "svg");
+  for (const [name, value] of Object.entries({
+    class: "lucide",
+    "data-icon": "doc",
+    viewBox: "0 0 24 24",
+    "aria-hidden": "true",
+    fill: "none",
+    stroke: "currentColor",
+    "stroke-width": "1.5",
+    "stroke-linecap": "round",
+    "stroke-linejoin": "round",
+  }))
+    svg.setAttribute(name, value);
+  for (const [tag, { key: _key, ...attributes }] of fileTextData.node) {
+    const shape = document.createElementNS(namespace, tag);
+    for (const [name, value] of Object.entries(attributes))
+      shape.setAttribute(name, value);
+    svg.append(shape);
+  }
+  return svg;
+}
