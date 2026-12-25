@@ -34,12 +34,7 @@ const unavailable = () =>
 const cannotOpen = (error: unknown) =>
   error instanceof Error && error.message.startsWith("open_failed:");
 
-type Unlocked = {
-  home: DeviceRecord;
-  keys: DeviceKeys;
-  secret: Uint8Array;
-  guard: () => void;
-};
+type Unlocked = { keys: DeviceKeys; secret: Uint8Array; guard: () => void };
 /** The account's own keys unlock everything here, so no second copy of them is stored. */
 async function unlocked<T>(
   owner: AccountSession,
@@ -62,7 +57,7 @@ async function unlocked<T>(
   try {
     guard();
     keys = DeviceKeys.import(home.sealedKeys, secret);
-    const result = await run({ home, keys, secret, guard });
+    const result = await run({ keys, secret, guard });
     guard();
     return result;
   } finally {
@@ -135,6 +130,44 @@ export function withSync<T>(
         engine.free();
       }
     }
+    return result;
+  });
+}
+
+/**
+ * Runs against the account's own engine, kept with the first library. It is the
+ * only one that saw approvals, so it alone decides trust. Never started again:
+ * a snapshot that can't be opened here is the person's notes.
+ */
+export function withAccountEngine<T>(
+  owner: AccountSession,
+  run: (engine: SyncEngine) => T,
+  mode: "read" | "write",
+): Promise<T> {
+  return unlocked(owner, async ({ keys, secret, guard }) => {
+    let result!: T;
+    const apply = (record: DeviceRecord | undefined): DeviceRecord => {
+      guard();
+      if (!record || !isHome(record, owner)) throw unavailable();
+      const engine = record.snapshot
+        ? SyncEngine.restore(keys, record.snapshot, secret, Date.now())
+        : SyncEngine.create(keys, owner.accountId, owner.deviceId);
+      try {
+        result = run(engine);
+        return mode === "read"
+          ? record
+          : {
+              ...record,
+              snapshot: engine.snapshot(secret),
+              generation: record.generation + 1,
+            };
+      } finally {
+        engine.free();
+      }
+    };
+    if (mode === "write")
+      await mutateRecord<DeviceRecord>("devices", owner.email, apply);
+    else apply(await readRecord<DeviceRecord>("devices", owner.email));
     return result;
   });
 }
