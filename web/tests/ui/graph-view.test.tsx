@@ -135,6 +135,20 @@ it.each([[2000, false], [2001, true]])("with %i notes, starts with unlinked note
   expect(canvas.props!.visible).toHaveLength(count);
   expect(screen.queryByText("Large library: showing linked notes only.")).toBeNull();
 });
+it("sends a fresh canvas request on the first Enter after changing searches", async () => {
+  setup(async () => ready(graph));
+  await screen.findByRole("application");
+  const field = screen.getByRole("searchbox", { name: "Find a note" });
+  const find = (value: string) => {
+    fireEvent.change(field, { target: { value } });
+    fireEvent.keyDown(field, { key: "Enter" });
+    return canvas.props!.goTo!;
+  };
+  const first = find("chapter 5");
+  const second = find("biology notes");
+  expect(second.noteId).not.toBe(first.noteId);
+  expect(second.serial).not.toBe(first.serial);
+});
 it("finds notes, steps through them and clears", async () => {
   setup(async () => ready(graph));
   await screen.findByRole("application");
