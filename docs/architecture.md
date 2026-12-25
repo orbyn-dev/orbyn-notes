@@ -477,8 +477,14 @@ and only from a completed link check. A pending, paused or invalid check shows i
 - The view, filters and dot positions live in memory for as long as the link service that supplied them. Locking,
   erasing or changing account drops them. Only the choice of Graph or List is saved on the device.
 - Lists longer than 500 rows draw only the rows near the view.
+- The links panel shows a small graph of the open note and up to 30 notes one link away, most linked first
+  (`web/src/graph/small.ts`, `web/src/ui/SmallGraph.tsx`). It uses the same canvas with fixed places, so it starts no
+  worker, and it does not zoom or move. The panel asks for `graph()` in the same moment as its lists, so the library is
+  read once, and the lists never wait for it. If the graph or its code cannot load, the lists stay.
+- "Open in Graph" puts a note ID in the page's memory (`centre`). The page opens on the graph and keeps that note in the
+  middle until the dots stop or the person moves the view.
 
-`node tests/integration/graph-browser.mjs` checks the page in Chrome with the real encrypted store and the desktop
+`node tests/integration/graph-browser.mjs` checks the page and the small graph in Chrome with the real encrypted store and the desktop
 app's security policy. Add `speed` to measure frame times with 2,000 and 10,000 made-up notes.
 
 ## Notes library toolbar geometry

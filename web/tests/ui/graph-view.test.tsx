@@ -255,3 +255,22 @@ it("keeps marking the found note after others are renumbered", async () => {
   await change();
   expect(marked()).toBe("Biology: chapter 5");
 });
+it.each([["on a phone", true], ["when List was chosen last", false]])("shows the picture for a chosen note %s", async (_, phone) => {
+  narrow = phone;
+  localStorage.setItem("notes.graph.view", "list");
+  setup(async () => ready(graph), { ...newMemory(), centre: "a" });
+  expect(await screen.findByRole("application")).toBeInTheDocument();
+  expect(screen.queryByRole("table")).toBeNull();
+  expect(localStorage.getItem("notes.graph.view")).toBe("list");
+});
+it("comes back to the list chosen while the picture was still arriving at a note", async () => {
+  const memory = { ...newMemory(), centre: "a" },
+    { unmount } = setup(async () => ready(graph), memory);
+  await screen.findByRole("application");
+  fireEvent.click(screen.getByRole("button", { name: "List" }));
+  fireEvent.click(screen.getByRole("button", { name: /Biology: chapter 5/ }));
+  unmount();
+  setup(async () => ready(graph), memory);
+  expect(await screen.findByRole("table")).toBeInTheDocument();
+  expect(screen.queryByRole("application")).toBeNull();
+});

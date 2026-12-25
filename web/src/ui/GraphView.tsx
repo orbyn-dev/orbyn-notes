@@ -141,11 +141,13 @@ export function GraphView({
     // A phone starts on the list each time; coming back from a note keeps the
     // graph the person was looking at.
     [view, setView] = useState<"graph" | "list">(() =>
-      phone
-        ? (memory.resume ?? "list")
-        : readPreference("notes.graph.view") === "list"
-          ? "list"
-          : "graph",
+      memory.centre !== null
+        ? "graph"
+        : phone
+          ? (memory.resume ?? "list")
+          : readPreference("notes.graph.view") === "list"
+            ? "list"
+            : "graph",
     ),
     [hideChoice, setHideChoice] = useState(memory.hideUnlinked),
     [colour, setColour] = useState(memory.colourByTag),
@@ -194,6 +196,7 @@ export function GraphView({
   };
   const chooseView = (value: "graph" | "list") => {
     if (!phone) writePreference("notes.graph.view", value);
+    if (value === "list") memory.centre = null;
     setGoTo(null);
     setView(value);
   };

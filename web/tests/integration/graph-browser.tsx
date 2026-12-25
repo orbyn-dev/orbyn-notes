@@ -198,6 +198,65 @@ async function alone() {
     </main>,
   );
 }
-void (query.has("state") ? alone() : workspace()).catch((error) => {
+/** The links panel alone, around a note with any number of made-up neighbors. */
+async function panel() {
+  const { NoteLinksPanel } = await import("../../src/ui/NoteLinksPanel"),
+    count = Number(query.get("panel")),
+    wanted = Number(query.get("links") ?? 0),
+    token = { epoch: "e", revision: 1 },
+    id = (i: number) => String(i).padStart(6, "0"),
+    names = count < 4
+      ? ["Spring launch checklist", "Packing list", "Weekly plan"]
+      : ["Daily notes", "Projects", "Course index", "Reading log", "Ideas", "People", "Travel", "Recipes"],
+    sizes = count < 4 ? [9, 4, 0] : [60, 38, 30, 24, 16, 12, 9, 7, 5, 5, 4, 4, 3, 3, 2, 2, 1, 1],
+    near = Array.from({ length: count }, (_, i) => ({
+      noteId: id(i + 1),
+      title: names[i] ?? `Made-up note ${i}`,
+      incoming: sizes[i] ?? 0,
+      outgoing: 1,
+    })),
+    links = near.map(({ noteId }) => ({ a: id(0), b: noteId }));
+  for (let a = 1, step = 1; links.length < wanted; a++) {
+    if (a + step > count) [a, step] = [1, step + 1];
+    links.push({ a: id(a), b: id(a + step) });
+  }
+  const graph: NoteGraph = {
+      notes: [{ noteId: id(0), title: count < 4 ? "Lisbon trip, May" : "Book notes", incoming: count, outgoing: 0 }, ...near],
+      links,
+    },
+    service = {
+      admission: async () => ({ mode: "current", token, graph: "ready" }),
+      backlinks: async () => ({
+        status: "ready",
+        token,
+        // The panel draws every row, which would hide the graph's own cost.
+        items: near.slice(0, Number(query.get("rows") ?? count)).map(({ noteId, title }) => ({ sourceId: noteId, sourceRevision: 1, title, occurrences: 1, snippet: "A line of made-up writing." })),
+      }),
+      outgoing: async () => ({ status: "ready", token, items: [] }),
+      graph: async () => ({ status: "ready", token, graph }),
+      reference: () => new Promise(() => {}),
+      subscribe: () => () => {},
+      onInvalidate: () => () => {},
+      cancelVerification: () => {},
+    } as unknown as NoteLinkService,
+    seen = { lists: 0, graph: 0, longest: 0 },
+    start = performance.now();
+  let last = start;
+  const watch = (now: number) => {
+    if (seen.lists) seen.longest = Math.max(seen.longest, now - last);
+    last = now;
+    if (!seen.lists && document.querySelector(".note-links-panel h3 small")) seen.lists = now - start;
+    if (!seen.graph && document.querySelector(".graph-small canvas[data-ready]")) seen.graph = now - start;
+    if (now - start < 4000) requestAnimationFrame(watch);
+  };
+  requestAnimationFrame(watch);
+  Object.assign(window, { __panel: seen });
+  root.render(
+    <main style={{ width: 360, height: 560, display: "grid" }}>
+      <NoteLinksPanel embedded service={service} noteId={id(0)} dirty={false} onOpen={() => {}} onOpenGraph={() => {}} onClose={() => {}} />
+    </main>,
+  );
+}
+void (query.has("panel") ? panel() : query.has("state") ? alone() : workspace()).catch((error) => {
   document.getElementById("root")!.textContent = `Fixture failed: ${String(error)}`;
 });

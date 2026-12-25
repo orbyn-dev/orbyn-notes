@@ -1,6 +1,6 @@
 // @vitest-environment node
 import { expect, it } from "vitest";
-import { cardSpot, fit, hit, nearest, placeLabels, screenRadius, zoomAt } from "../../src/graph/geometry";
+import { cardSpot, centreOn, fit, hit, nearest, placeLabels, screenRadius, zoomAt } from "../../src/graph/geometry";
 
 const size = { width: 800, height: 600 };
 const cross = new Float32Array([0, 0, 100, 0, -100, 0, 0, 100, 0, -100]);
@@ -94,4 +94,7 @@ it("puts the hover card beside the dot, clear of names, inside the view", () => 
   // With names everywhere it still gets a place.
   const everywhere = { left: 0, top: 0, right: 400, bottom: 300 };
   expect(cardSpot(at, 5, card, view, [everywhere])).toEqual({ x: 217, y: 120 });
+});
+it("puts one dot in the middle", () => {
+  expect(centreOn(new Float32Array([0, 0, 100, 50]), 1, size, 2)).toEqual({ scale: 2, x: 200, y: 200 });
 });

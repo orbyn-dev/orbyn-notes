@@ -58,7 +58,8 @@ async function shots(page, name) {
   }
 }
 async function started(page) {
-  await expect(page.getByRole("button", { name: "New note", exact: true }).first()).toBeVisible();
+  // Making the encrypted sample library takes longer when several pages do it at once.
+  await expect(page.getByRole("button", { name: "New note", exact: true }).first()).toBeVisible({ timeout: 20_000 });
 }
 const canvas = (page) => page.getByRole("application", { name: /^Note graph/ });
 async function openGraph(page) {
@@ -68,12 +69,12 @@ async function openGraph(page) {
   if (await check.count()) await check.click();
 }
 /** Moves the mouse over the canvas until it is on a dot, as a person would. */
-async function pointAtDot(page) {
-  const box = await canvas(page).boundingBox();
+async function pointAtDot(page, area = canvas(page)) {
+  const box = await area.boundingBox();
   for (let y = box.y + 30; y < box.y + box.height - 30; y += 9)
     for (let x = box.x + 30; x < box.x + box.width - 80; x += 9) {
       await page.mouse.move(x, y);
-      if ((await canvas(page).getAttribute("data-pointing")) === "true") return { x, y };
+      if ((await area.getAttribute("data-pointing")) === "true") return { x, y };
     }
   throw new Error("No dot found under the mouse.");
 }
@@ -176,6 +177,145 @@ async function phone() {
   await shots(page, "phone");
   await page.context().close();
 }
+const smallGraph = (page) => page.getByRole("application", { name: /^Small graph/ });
+async function openNote(page, title) {
+  await page.getByRole("button", { name: new RegExp(`^${title}`) }).first().click();
+  await expect(page.getByLabel("Note title")).toHaveValue(title);
+}
+/** Opens the links panel and finishes the link check, as a person would. */
+async function openPanel(page) {
+  await page.getByRole("button", { name: "Links and backlinks", exact: true }).click();
+  await checkPanel(page);
+}
+async function checkPanel(page) {
+  const check = page.locator(".note-links-panel").getByRole("button", { name: /Check note links|Continue verification/ });
+  await expect(check.or(smallGraph(page)).first()).toBeVisible();
+  if (await check.count()) await check.first().click();
+  await expect(smallGraph(page)).toBeVisible();
+}
+/** Records where the first list sits in every frame, to catch it moving. */
+const watchList = (page) =>
+  page.evaluate(() => {
+    const places = (window.__places = new Set());
+    const look = () => {
+      const row = document.querySelector(".note-links-panel .note-backlink");
+      if (row) places.add(row.offsetTop);
+      requestAnimationFrame(look);
+    };
+    look();
+  });
+async function small(options, name, phone = false) {
+  const page = await open(options),
+    requests = [];
+  page.on("request", (request) => requests.push(request.url()));
+  await started(page);
+  await openNote(page, "Lisbon trip, May");
+  if (requests.some((url) => /SmallGraph|GraphCanvas|layout\.worker/.test(url)))
+    problems.push(`${name}: graph code loaded before a panel was opened`);
+  await watchList(page);
+  await openPanel(page);
+  await expect(smallGraph(page)).toHaveAccessibleName("Small graph, 3 linked notes");
+  await expect(page.locator(".graph-small canvas[data-ready]")).toBeVisible();
+  await page.waitForTimeout(600);
+  const places = await page.evaluate(() => [...window.__places]);
+  if (places.length !== 1) problems.push(`${name}: the lists moved (${places})`);
+  if (requests.some((url) => /layout\.worker/.test(url))) problems.push(`${name}: the small graph started a worker`);
+  await shots(page, name);
+
+  const near = /^(Spring launch checklist|Packing list|Weekly plan)$/;
+  const dot = await pointAtDot(page, smallGraph(page));
+  await page.waitForTimeout(200);
+  await shots(page, `${name}-highlight`);
+  if (phone) await page.touchscreen.tap(dot.x, dot.y);
+  else await page.mouse.click(dot.x, dot.y);
+  await expect(page.getByLabel("Note title")).toHaveValue(near);
+  await page.getByRole("button", { name: "Back to notes" }).click();
+  await openNote(page, "Lisbon trip, May");
+  await openPanel(page);
+  await smallGraph(page).focus();
+  await page.keyboard.press("ArrowUp");
+  const said = page.locator(".note-links-panel .graph-said");
+  await expect(said).toContainText("Linked from");
+  const title = (await said.textContent()).split(". Linked from")[0];
+  await shots(page, `${name}-keyboard`);
+  await page.keyboard.press("Enter");
+  await expect(page.getByLabel("Note title")).toHaveValue(title);
+  await page.getByRole("button", { name: "Back to notes" }).click();
+
+  await openNote(page, "Lisbon trip, May");
+  await openPanel(page);
+  // The code is loaded by now, so the graph appears while a dialog is still opening.
+  await page.waitForTimeout(600);
+  const drawn = await page.locator(".graph-small canvas").evaluate((node) => [node.width / devicePixelRatio, node.parentElement.clientWidth]);
+  if (Math.abs(drawn[0] - drawn[1]) > 1) problems.push(`${name}: drawn ${drawn[0]} px wide in a ${drawn[1]} px box`);
+  await page.getByRole("button", { name: "Open in Graph" }).click();
+  await expect(canvas(page)).toBeVisible();
+  await still(page);
+  await expect(page.locator(".graph-said")).toContainText("Lisbon trip, May. Linked from");
+  await page.mouse.move(2, 2);
+  await shots(page, `${name}-opened`);
+  const box = await canvas(page).boundingBox();
+  await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+  await expect(page.getByLabel("Note title")).toHaveValue("Lisbon trip, May");
+
+  await openPanel(page);
+  await page.evaluate(() => window.__graph.link("Wi-Fi details", "Lisbon trip, May"));
+  await expect(smallGraph(page)).toHaveCount(0);
+  await checkPanel(page);
+  await expect(page.getByText("4 linked notes")).toBeVisible();
+  await page.evaluate(() => window.__graph.trash("Weekly plan"));
+  await expect(smallGraph(page)).toHaveCount(0);
+  await checkPanel(page);
+  await expect(page.getByText("3 linked notes")).toBeVisible();
+  await page.evaluate(() => window.__graph.erase());
+  await expect(smallGraph(page)).toHaveCount(0);
+  if (/Lisbon|Packing|Wi-Fi/.test(await page.locator("body").innerText()))
+    problems.push(`${name}: a title stayed on the page after the erase`);
+  await page.context().close();
+}
+/** The smallest phone: the header holds the new button, and a finger scrolls past the graph. */
+async function tiny() {
+  const page = await open({ viewport: { width: 320, height: 640 }, hasTouch: true, isMobile: true });
+  await started(page);
+  await openNote(page, "Spring launch checklist");
+  const header = await page.locator(".note-editor-header").evaluate((node) => ({
+    over: node.scrollWidth - node.clientWidth,
+    buttons: [...node.querySelectorAll("button")].map((b) => b.getBoundingClientRect()).filter((b) => b.width).map(({ left, right }) => [left, right]),
+  }));
+  if (header.over > 0 || header.buttons.some(([left, right], i, all) => right > 320 || (i && left < all[i - 1][1] - 1)))
+    problems.push(`The note header does not fit at 320 px: ${JSON.stringify(header)}`);
+  await shots(page, "small-tiny-header");
+  await openPanel(page);
+  await page.waitForTimeout(500);
+  await shots(page, "small-tiny");
+  const box = await smallGraph(page).boundingBox(),
+    touch = await page.context().newCDPSession(page),
+    x = box.x + box.width / 2,
+    y = box.y + box.height / 2,
+    finger = (type, moved) => touch.send("Input.dispatchTouchEvent", { type, touchPoints: moved === null ? [] : [{ x, y: y - moved }] });
+  await finger("touchStart", 0);
+  for (let moved = 10; moved <= 100; moved += 10) {
+    await finger("touchMove", moved);
+    await page.waitForTimeout(16);
+  }
+  await finger("touchEnd", null);
+  await page.waitForTimeout(200);
+  if (!(await page.evaluate(() => [...document.querySelectorAll(".note-links-panel, dialog")].some((node) => node.scrollTop > 40))))
+    problems.push("A finger on the small graph did not scroll the panel");
+  await page.context().close();
+}
+async function counts() {
+  for (const count of [0, 1, 3, 46]) {
+    const page = await open({ viewport: { width: 360, height: 560 } }, `?panel=${count}`);
+    if (count) await expect(page.locator(".graph-small canvas[data-ready]")).toBeVisible();
+    else {
+      await expect(page.getByText("No notes link here yet.")).toBeVisible();
+      await expect(page.locator(".graph-small")).toHaveCount(0);
+    }
+    await shots(page, `small-${count}`);
+    await page.context().close();
+  }
+}
 async function states() {
   for (const [name, search] of [
     ["loading", "?state=loading"],
@@ -232,8 +372,27 @@ async function moveAbout(page) {
   for (let i = 0; i < 12; i++) await page.mouse.wheel(0, 100);
   for (let i = 0; i < 90; i++) await page.mouse.move(x + Math.sin(i / 12) * 300, y + Math.cos(i / 9) * 180);
 }
+async function measurePanel() {
+  const runs = [];
+  for (let i = 0; i < 5; i++) {
+    const page = await open({}, "?panel=9999&links=100000&rows=40");
+    await page.waitForFunction(() => window.__panel?.graph, null, { timeout: 20_000 });
+    await page.waitForTimeout(500);
+    runs.push(await page.evaluate(() => window.__panel));
+    await page.context().close();
+  }
+  const middle = (pick) => Math.round(runs.map(pick).sort((a, b) => a - b)[2]),
+    page = await open();
+  await started(page);
+  await openNote(page, "Lisbon trip, May");
+  await openPanel(page);
+  await page.getByLabel("Note content", { exact: true }).click();
+  const typing = await frames(page, () => page.keyboard.type("The hostel is confirmed for three nights. ".repeat(4), { delay: 25 }));
+  await page.context().close();
+  return { listsMs: middle((run) => run.lists), graphAfterMs: middle((run) => run.graph - run.lists), longestMs: middle((run) => run.longest), typing };
+}
 async function measure() {
-  const results = {};
+  const results = { panel: await measurePanel() };
   for (const [notes, links] of [[2000, 6000], [10000, 100000]]) {
     const page = await open({}, `?state=ready&notes=${notes}&links=${links}`);
     const canvasReady = page.locator(".graph-canvas canvas[data-ready]");
@@ -276,6 +435,9 @@ async function measure() {
   console.log(JSON.stringify(results, null, 1));
   const small = results["2000/6000"].moving,
     big = results["10000/100000"].moving;
+  if (results.panel.graphAfterMs > 200) problems.push(`The small graph came ${results.panel.graphAfterMs} ms after the lists`);
+  if (results.panel.longestMs > 100) problems.push(`Small graph: longest frame ${results.panel.longestMs} ms`);
+  if (results.panel.typing.under20ms < 0.99) problems.push(`Typing: only ${results.panel.typing.under20ms * 100}% of frames under 20 ms`);
   if (small.under20ms < 0.99) problems.push(`2,000 notes: only ${small.under20ms * 100}% of frames under 20 ms`);
   if (big.longestMs >= 100) problems.push(`10,000 notes: longest frame ${big.longestMs} ms`);
   if (results.list.openMs > 1000) problems.push(`List opened in ${results.list.openMs} ms`);
@@ -284,17 +446,28 @@ async function measure() {
 try {
   if (speed) await measure();
   else {
-    const jobs = [
-        ["mouse and keyboard", journey({}, "graph")],
-        ["reduced motion", journey({ reducedMotion: "reduce" }, "reduced")],
-        ["narrow", narrow()],
-        ["phone", phone()],
-        ["states", states()],
+    const groups = [
+      [
+        ["mouse and keyboard", () => journey({}, "graph")],
+        ["reduced motion", () => journey({ reducedMotion: "reduce" }, "reduced")],
+        ["narrow", narrow],
+        ["phone", phone],
+        ["states", states],
       ],
-      done = await Promise.allSettled(jobs.map(([, job]) => job));
-    done.forEach((result, i) => {
-      if (result.status === "rejected") problems.push(`${jobs[i][0]}: ${result.reason}`);
-    });
+      [
+        ["small graph", () => small({}, "small")],
+        ["small graph, reduced motion", () => small({ reducedMotion: "reduce" }, "small-reduced")],
+        ["small graph, phone", () => small({ viewport: { width: 390, height: 844 }, hasTouch: true, isMobile: true }, "small-phone", true)],
+        ["small graph, smallest phone", tiny],
+        ["small graph, counts", counts],
+      ],
+    ];
+    for (const jobs of groups) {
+      const done = await Promise.allSettled(jobs.map(([, job]) => job()));
+      done.forEach((result, i) => {
+        if (result.status === "rejected") problems.push(`${jobs[i][0]}: ${result.reason}`);
+      });
+    }
   }
   for (const [i, page] of opened.entries())
     if (!page.isClosed()) {

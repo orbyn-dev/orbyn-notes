@@ -7,6 +7,7 @@ import {
 } from "react";
 import {
   cardSpot,
+  centreOn,
   fit,
   hit,
   nearest,
@@ -29,6 +30,7 @@ import {
 import { startLayout } from "../graph/layoutClient";
 import { continueFrom, type GraphMemory } from "../graph/memory";
 import { LARGE_LIBRARY, radius, type GraphModel } from "../graph/model";
+import { SMALL_SIZE } from "../graph/small";
 import { FitGraph, Minus, Plus } from "./icons";
 
 // design: notes/graph
@@ -89,6 +91,7 @@ export function GraphCanvas({
   goTo,
   search,
   label,
+  small,
   onOpen,
   onSettling,
   onFailed,
@@ -102,13 +105,15 @@ export function GraphCanvas({
   goTo: { noteId: string; serial: number } | null;
   search: string;
   label: string;
+  /** The graph beside an open note: it does not zoom or move. */
+  small?: { open: number; radii: Float32Array };
   onOpen: (noteId: string) => void;
   onSettling: (moving: boolean) => void;
   onFailed: () => void;
 }) {
   const area = useRef<HTMLDivElement>(null),
     canvas = useRef<HTMLCanvasElement>(null);
-  const [focusId, setFocusId] = useState<string | null>(null),
+  const [focusId, setFocusId] = useState<string | null>(memory.centre),
     [hoverId, setHoverId] = useState<string | null>(null),
     [card, setCard] = useState<string | null>(null),
     [keyboard, setKeyboard] = useState(false),
@@ -123,9 +128,14 @@ export function GraphCanvas({
     return flags;
   }, [model, visible]);
   const base = useMemo(
-    () => Float32Array.from(model.notes, radius),
-    [model],
-  );
+      () => small?.radii ?? Float32Array.from(model.notes, radius),
+      [model, small],
+    ),
+    // The open note is already here, so it cannot be chosen.
+    choices = useMemo(
+      () => (small ? visible.filter((i) => i !== small.open) : visible),
+      [visible, small],
+    );
   const find = (id: string | null) => {
       const i = id === null ? undefined : numbers.get(id);
       return i !== undefined && shown[i] ? i : null;
@@ -158,10 +168,16 @@ export function GraphCanvas({
     fading: null,
     changing: null,
   }).current;
-  const latest = useRef({ model, visible, shown, base, focused, colourByTag, phone, keyboard, memory, onOpen, onSettling, onFailed });
-  latest.current = { model, visible, shown, base, focused, colourByTag, phone, keyboard, memory, onOpen, onSettling, onFailed };
+  const latest = useRef({ numbers, small, choices, model, visible, shown, base, focused, colourByTag, phone, keyboard, memory, onOpen, onSettling, onFailed });
+  latest.current = { numbers, small, choices, model, visible, shown, base, focused, colourByTag, phone, keyboard, memory, onOpen, onSettling, onFailed };
 
-  const fitted = () => {
+  const fitted = (): Camera => {
+    if (latest.current.small)
+      return {
+        scale: Math.min(1, view.size.width / SMALL_SIZE.width),
+        x: view.size.width / 2,
+        y: view.size.height / 2,
+      };
     const { model, phone } = latest.current,
       // Hiding notes must not move the others, so a fit covers all of them. In a
       // large library the hidden ones would shrink the graph to a small patch.
@@ -178,6 +194,22 @@ export function GraphCanvas({
           : undefined,
     );
   };
+  /** Where the view belongs when the person has not moved it. */
+  const resting = (): Camera => {
+    const { memory, numbers, shown } = latest.current,
+      i = memory.centre === null ? undefined : numbers.get(memory.centre);
+    return i !== undefined && shown[i]
+      ? centreOn(view.positions!, i, view.size, Math.max(1, fitted().scale))
+      : (memory.camera ?? fitted());
+  };
+  /** Once nothing moves, the view on a chosen note is an ordinary view. */
+  const arrive = () => {
+    const { memory, numbers, shown } = latest.current;
+    if (memory.centre === null || !view.settled || !view.size.width) return;
+    const i = numbers.get(memory.centre);
+    if (i !== undefined && shown[i]) view.camera = memory.camera = resting();
+    memory.centre = null;
+  };
   const radii = () =>
     screenRadii(latest.current.base, view.camera.scale, latest.current.phone);
   const project = (i: number): Point => ({
@@ -186,7 +218,7 @@ export function GraphCanvas({
   });
 
   function names(ctx: CanvasRenderingContext2D, sizes: Float32Array): Label[] {
-    const { model, visible, phone, keyboard, colourByTag } = latest.current,
+    const { small, model, visible, phone, keyboard, colourByTag } = latest.current,
       { width, height } = view.size,
       many = visible.length > MANY,
       zoomed = view.camera.scale / fitted().scale;
@@ -195,6 +227,7 @@ export function GraphCanvas({
         ? Math.min(60, Math.round((phone ? 8 : many ? 18 : 14) * Math.max(1, zoomed) ** 2))
         : 5,
       must = 3;
+    if (small) must = limit = visible.length > 9 ? 7 : visible.length;
     if (view.lit) {
       const lit = view.lit;
       order = visible.filter((i) => lit.has(i));
@@ -203,12 +236,16 @@ export function GraphCanvas({
       limit = Math.min(30, order.length);
       must = limit;
     }
-    const blocked: Box[] = [
-      phone
-        ? { left: width - 78, top: height - 164, right: width, bottom: height }
-        : { left: width - 62, top: height - 116, right: width, bottom: height },
-    ];
-    if (keyboard || colourByTag)
+    const open = small && project(small.open),
+      dot = small ? sizes[small.open]! : 0;
+    const blocked: Box[] = open
+      ? [{ left: open.x - dot, top: open.y - dot, right: open.x + dot, bottom: open.y + dot }]
+      : [
+          phone
+            ? { left: width - 78, top: height - 164, right: width, bottom: height }
+            : { left: width - 62, top: height - 116, right: width, bottom: height },
+        ];
+    if (!small && (keyboard || colourByTag))
       blocked.push({ left: 0, top: height - 60, right: 380, bottom: height });
     ctx.font = labelFont(view.palette!, !!view.lit);
     return placeLabels({
@@ -249,7 +286,7 @@ export function GraphCanvas({
         scale: mix(from.scale, to.scale),
       };
       if (t === 1) view.move = null;
-    } else if (!latest.current.memory.camera) view.camera = fitted();
+    } else view.camera = resting();
     if (view.fading) {
       const { from, to, start } = view.fading,
         t = Math.min(1, (now - start) / (to ? 150 : 105));
@@ -278,7 +315,7 @@ export function GraphCanvas({
         node.height = height;
       }
       view.palette ??= readPalette(area.current!);
-      const { model, visible, shown, focused, colourByTag } = latest.current,
+      const { small, model, visible, shown, focused, colourByTag } = latest.current,
         sizes = radii();
       paint(ctx, {
         model,
@@ -292,6 +329,7 @@ export function GraphCanvas({
         palette: view.palette,
         lit: view.lit,
         center: view.center,
+        open: small?.open ?? null,
         fade: view.fade,
         focused,
         colourByTag,
@@ -312,6 +350,7 @@ export function GraphCanvas({
     if (!view.positions) return;
     const to = target ?? fitted();
     memory.camera = target;
+    memory.centre = null;
     setCard(null);
     if (animate && !prefersReducedMotion())
       view.move = {
@@ -339,18 +378,11 @@ export function GraphCanvas({
     );
   }
   function reveal(i: number, always: boolean) {
+    if (small) return;
     const { x, y } = project(i),
       { width, height } = view.size;
     if (!always && x > 24 && y > 24 && x < width - 24 && y < height - 24) return;
-    const { scale } = destination();
-    moveTo(
-      {
-        scale,
-        x: width / 2 - view.positions![i * 2]! * scale,
-        y: height / 2 - view.positions![i * 2 + 1]! * scale,
-      },
-      true,
-    );
+    moveTo(centreOn(view.positions!, i, view.size, destination().scale), true);
   }
 
   // Layout. Everything is laid out once; hiding notes only hides dots.
@@ -364,8 +396,8 @@ export function GraphCanvas({
       view.settled = settled;
       view.ready = settled || !prefersReducedMotion();
       memory.last = { model, positions, settled };
-      if (view.ready && first && !view.move)
-        view.camera = memory.camera ?? fitted();
+      if (view.ready && first && !view.move) view.camera = resting();
+      arrive();
       if (settled) setWaiting(false);
       redraw();
     };
@@ -400,9 +432,10 @@ export function GraphCanvas({
   useLayoutEffect(() => {
     const node = area.current!;
     const measure = () => {
-      const { width, height } = node.getBoundingClientRect();
-      view.size = { width, height };
-      if (view.ready && !memory.camera && !view.move) view.camera = fitted();
+      // Not the bounding box, which is smaller while a dialog scales in.
+      view.size = { width: node.clientWidth, height: node.clientHeight };
+      if (view.ready && !view.move) view.camera = resting();
+      arrive();
       redraw();
     };
     measure();
@@ -520,12 +553,12 @@ export function GraphCanvas({
   };
   const pick = (at: Point, touch: boolean) => {
     if (!view.ready || !view.positions) return null;
-    const { visible } = latest.current,
+    const { choices } = latest.current,
       sizes = radii(),
-      exact = hit(view.positions, visible, sizes, view.camera, at, MOUSE_REACH);
+      exact = hit(view.positions, choices, sizes, view.camera, at, MOUSE_REACH);
     return exact !== null || !touch
       ? exact
-      : hit(view.positions, visible, sizes.fill(0), view.camera, at, TOUCH_REACH);
+      : hit(view.positions, choices, sizes.fill(0), view.camera, at, TOUCH_REACH);
   };
   const endCard = () => {
     if (cardTimer.current) clearTimeout(cardTimer.current);
@@ -541,7 +574,7 @@ export function GraphCanvas({
     const showing = card !== null;
     setHoverId(id);
     endCard();
-    if (index === null || id === null) return;
+    if (index === null || id === null || small) return;
     if (showing) setCard(id);
     else cardTimer.current = setTimeout(() => setCard(id), CARD_DELAY);
   }
@@ -558,12 +591,14 @@ export function GraphCanvas({
       false,
     );
   };
+  const still = !!small;
   useEffect(() => {
+    if (still) return;
     const node = area.current!,
       listen = (event: WheelEvent) => wheel.current(event);
     node.addEventListener("wheel", listen, { passive: false });
     return () => node.removeEventListener("wheel", listen);
-  }, []);
+  }, [still]);
 
   const said = focused === null ? null : model.notes[focused]!,
     told = card ? model.notes[numbers.get(card) ?? -1] : undefined;
@@ -573,7 +608,7 @@ export function GraphCanvas({
         ref={area}
         className="graph-canvas"
         role="application"
-        aria-label={`Note graph, ${label}`}
+        aria-label={small ? label : `Note graph, ${label}`}
         tabIndex={0}
         data-pointing={hovered !== null}
         onFocus={(event) => {
@@ -593,10 +628,12 @@ export function GraphCanvas({
           if (direction) {
             event.preventDefault();
             setKeyboard(true);
-            const next =
-              focused === null
-                ? visible[0]
-                : nearest(view.positions!, visible, focused, direction);
+            const from = focused ?? small?.open ?? null,
+              next =
+                (from === null
+                  ? null
+                  : nearest(view.positions!, choices, from, direction)) ??
+                (focused === null ? choices[0] : null);
             if (next === null || next === undefined) return;
             hover(null);
             setFocusId(model.notes[next]!.noteId);
@@ -634,7 +671,7 @@ export function GraphCanvas({
               now = Math.hypot(at.x - other.x, at.y - other.y),
               middle = { x: (at.x + other.x) / 2, y: (at.y + other.y) / 2 };
             pointers.current.set(event.pointerId, at);
-            if (!view.ready || was < 1) return;
+            if (small || !view.ready || was < 1) return;
             const next = zoomAt(view.camera, now / was, middle, fitted().scale / 2);
             moveTo(
               { ...next, x: next.x + (at.x - before.x) / 2, y: next.y + (at.y - before.y) / 2 },
@@ -649,7 +686,7 @@ export function GraphCanvas({
           start.moved = true;
           hover(null);
           pointers.current.set(event.pointerId, at);
-          if (view.ready)
+          if (view.ready && !small)
             moveTo(
               { ...view.camera, x: view.camera.x + at.x - before.x, y: view.camera.y + at.y - before.y },
               false,
@@ -698,7 +735,7 @@ export function GraphCanvas({
         {said &&
           `${said.title}. Linked from ${said.incoming}. Links to ${said.outgoing}.`}
       </span>
-      {keyboard && !colourByTag && (
+      {keyboard && !colourByTag && !small && (
         <div className="graph-key" aria-hidden="true">
           <span>
             <kbd>← ↑ ↓ →</kbd>Move
@@ -711,17 +748,19 @@ export function GraphCanvas({
           </span>
         </div>
       )}
-      <div className="graph-zoom" role="group" aria-label="Zoom">
-        <button type="button" aria-label="Zoom in" onClick={() => zoom(1.5)}>
-          <Plus size={16} />
-        </button>
-        <button type="button" aria-label="Zoom out" onClick={() => zoom(1 / 1.5)}>
-          <Minus size={16} />
-        </button>
-        <button type="button" aria-label="Fit graph" onClick={() => moveTo(null, true)}>
-          <FitGraph size={16} />
-        </button>
-      </div>
+      {!small && (
+        <div className="graph-zoom" role="group" aria-label="Zoom">
+          <button type="button" aria-label="Zoom in" onClick={() => zoom(1.5)}>
+            <Plus size={16} />
+          </button>
+          <button type="button" aria-label="Zoom out" onClick={() => zoom(1 / 1.5)}>
+            <Minus size={16} />
+          </button>
+          <button type="button" aria-label="Fit graph" onClick={() => moveTo(null, true)}>
+            <FitGraph size={16} />
+          </button>
+        </div>
+      )}
     </div>
   );
 }

@@ -1,7 +1,13 @@
-import { useEffect, useLayoutEffect, useRef, useState } from "react";
+import {
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+} from "react";
 import type {
   Backlink,
   LinkQuery,
+  NoteGraph,
   NoteLinkService,
   NoteTarget,
   OutgoingLink,
@@ -12,11 +18,40 @@ import { trackOperation, registerCloseGuard } from "../desktop/closeGuard";
 import { Dialog } from "./primitives";
 import { NoteLinkConflictError, NoteLinkError } from "../links/contracts";
 import "../styles/note-links.css";
+type SmallGraphView = typeof import("./SmallGraph").SmallGraph;
+let loadedSmallGraph: SmallGraphView | null = null;
+/** The small graph's code, fetched when first `wanted`. Not `lazy`, which
+ * would hold the finished graph back for 300 ms, and would take the note and
+ * its draft down with it if the file could not load. */
+function useSmallGraph(wanted: boolean): SmallGraphView | null | "failed" {
+  const [view, setView] = useState<{ value: SmallGraphView | null | "failed" }>(
+    () => ({ value: loadedSmallGraph }),
+  );
+  useEffect(() => {
+    if (!wanted || loadedSmallGraph) return;
+    let active = true;
+    import("./SmallGraph").then(
+      (module) => {
+        loadedSmallGraph = module.SmallGraph;
+        if (active) setView({ value: loadedSmallGraph });
+      },
+      () => {
+        if (active) setView({ value: "failed" });
+      },
+    );
+    return () => {
+      active = false;
+    };
+  }, [wanted]);
+  // The code may have arrived while nothing here wanted it.
+  return loadedSmallGraph ?? view.value;
+}
 export function NoteLinksPanel({
   service,
   noteId,
   dirty,
   onOpen,
+  onOpenGraph,
   onClose,
   canClose,
   requestClose,
@@ -26,6 +61,7 @@ export function NoteLinksPanel({
   noteId?: string;
   dirty: boolean;
   onOpen: (target: NoteTarget) => void;
+  onOpenGraph?: () => void;
   onClose: () => void;
   canClose?: React.MutableRefObject<() => boolean>;
   requestClose?: React.MutableRefObject<() => void>;
@@ -33,6 +69,8 @@ export function NoteLinksPanel({
 }) {
   const [incoming, setIncoming] = useState<LinkQuery<Backlink> | null>(null),
     [outgoing, setOutgoing] = useState<LinkQuery<OutgoingLink> | null>(null),
+    // null until it is read; "none" when it cannot be.
+    [graph, setGraph] = useState<NoteGraph | null | "none">(null),
     [admission, setAdmission] = useState<OwnerAdmission | null>(null),
     [error, setError] = useState(""),
     [busy, setBusy] = useState(false),
@@ -111,13 +149,26 @@ export function NoteLinksPanel({
   async function read() {
     const ticket = ++sequence.current;
     try {
-      const [a, b, c] = await Promise.all([
+      const lists = Promise.all([
         noteId === undefined
           ? Promise.resolve(null)
           : service.backlinks(noteId),
         noteId === undefined ? Promise.resolve(null) : service.outgoing(noteId),
         service.admission(),
       ]);
+      // Asked for in the same moment, so the service reads the library once.
+      // The lists never wait for it.
+      if (noteId !== undefined)
+        void service
+          .graph()
+          .then(
+            (value) => (value.status === "ready" ? value.graph : null),
+            () => "none" as const,
+          )
+          .then((value) => {
+            if (alive.current && ticket === sequence.current) setGraph(value);
+          });
+      const [a, b, c] = await lists;
       if (alive.current && ticket === sequence.current) {
         setIncoming(a);
         setOutgoing(b);
@@ -133,6 +184,7 @@ export function NoteLinksPanel({
     alive.current = true;
     setIncoming(null);
     setOutgoing(null);
+    setGraph(null);
     void read();
     const stop = service.subscribe(() => {
         rowAction.current++;
@@ -146,6 +198,7 @@ export function NoteLinksPanel({
         pending.current = false;
         setIncoming(null);
         setOutgoing(null);
+        setGraph(null);
         setAdmission(null);
         onClose();
       });
@@ -229,7 +282,36 @@ export function NoteLinksPanel({
       if (alive.current) setBusy(false);
     }
   }
+  function openNote(id: string) {
+    const ticket = generation.current,
+      action = ++rowAction.current,
+      current = () =>
+        alive.current &&
+        !closingRef.current &&
+        ticket === generation.current &&
+        action === rowAction.current;
+    void service
+      .reference(id)
+      .then((value) => {
+        if (current()) onOpen(value.target);
+      })
+      .catch(() => {
+        if (current()) setError("This note isn’t available in this workspace.");
+      });
+  }
   const state = incoming?.status === "ready" ? outgoing : incoming;
+  // Known from the lists, so the graph's space is there before the graph is.
+  const connected =
+    noteId !== undefined &&
+    incoming?.status === "ready" &&
+    outgoing?.status === "ready" &&
+    (incoming.items.some((item) => item.sourceId !== noteId) ||
+      outgoing.items.some(
+        (item) =>
+          item.resolution.status === "available" &&
+          item.target.noteId !== noteId,
+      ));
+  const SmallGraph = useSmallGraph(connected);
   function status(value: LinkQuery<unknown> | null) {
     if (!value || value.status === "pending")
       return <p role="status">Checking note links…</p>;
@@ -271,6 +353,22 @@ export function NoteLinksPanel({
       </header>
       {dirty && <p role="status">Links update after this note is saved.</p>}
       {error && <p role="alert">{error}</p>}
+      {connected &&
+        graph !== "none" &&
+        SmallGraph !== "failed" &&
+        (SmallGraph ? (
+          <SmallGraph
+            graph={graph}
+            noteId={noteId}
+            onOpen={openNote}
+            onOpenGraph={onOpenGraph}
+          />
+        ) : (
+          <div>
+            <div className="graph-small" aria-busy="true" />
+            <div className="graph-small-foot" />
+          </div>
+        ))}
       {noteId !== undefined && (
         <section>
           <h3>
@@ -290,32 +388,7 @@ export function NoteLinksPanel({
                   type="button"
                   className="note-backlink"
                   key={item.sourceId}
-                  onClick={() => {
-                    const ticket = generation.current,
-                      action = ++rowAction.current;
-                    void service
-                      .reference(item.sourceId)
-                      .then((value) => {
-                        if (
-                          alive.current &&
-                          !closingRef.current &&
-                          ticket === generation.current &&
-                          action === rowAction.current
-                        )
-                          onOpen(value.target);
-                      })
-                      .catch(() => {
-                        if (
-                          alive.current &&
-                          !closingRef.current &&
-                          ticket === generation.current &&
-                          action === rowAction.current
-                        )
-                          setError(
-                            "This note isn’t available in this workspace.",
-                          );
-                      });
-                  }}
+                  onClick={() => openNote(item.sourceId)}
                 >
                   <b>
                     {item.title || "Untitled note"}
