@@ -178,7 +178,7 @@ Only reorder receipts receive the bounded allowance for all catalog tag IDs;
 other unknown fields, actions and invalid values still fail closed. Opening an
 existing library does not rewrite its encrypted snapshot.
 
-The desktop app can open separate workspaces, but no menu lists them yet.
+The desktop app can open separate workspaces from its profile menu.
 Each extra workspace has its own `devices` record, keys and snapshot under
 `orbyn-notes:workspace:<uuid>`, owned by one account ID or the local library ID.
 Its library identity uses the workspace ID as `accountId`, so stores, channels,
@@ -194,6 +194,11 @@ open Quick note, a failed open or a lock leaves the current workspace in place o
 closes both. Local storage keeps only the last workspace's random ID. At startup the
 main window falls back to the first workspace; Quick note stays locked instead, so it
 never saves somewhere else. The browser version always opens its one library.
+
+The desktop profile menu lists, creates, renames and switches workspaces. A switch
+remounts the workspace screen, so `DesktopShell` returns focus to the profile button
+and announces the new name. The button stays hidden until the list is read, and
+without a list the menu shows the account only.
 
 The account-scoped `CollectionsStore` owns `notes-collections-v1/workspace`. Study,
 the sealed Journal envelope and Clips share its epoch/revision CAS and one writer.
@@ -410,8 +415,8 @@ never documents or cross-account history; existing navigation guards own admissi
 ## Sidebar account header
 
 The browser sidebar shows the account email and New note action. On desktop,
-the profile menu shows the local workspace or account email, theme choices and
-workspace actions. Its initial uses the first Unicode grapheme; the full email
+the profile menu shows the workspaces, the account email or "No account", theme
+choices and app actions. Its initial uses the first Unicode grapheme; the full email
 remains accessible when visually ellipsized. The desktop sidebar retains the
 resizable notes library and pinned tags.
 
@@ -469,6 +474,30 @@ absent native caption title remain separate contracts. The source is design
 revision f610ced1da443b04699137333c1309925092fffa, Motion `sidenav`, Notes
 `layout-desktop` and `lock`.
 
+
+## Note graph
+
+The Graph page draws every active note as a dot and every linked pair as one line. It appears only when note links are
+available, and it reads `NoteLinkService.graph()`, which returns IDs, current titles and incoming and outgoing counts,
+and only from a completed link check. A pending, paused or invalid check shows its own message and never a partial graph.
+
+- `web/src/graph/` holds the model, geometry, drawing and layout, without React. `web/src/ui/GraphView.tsx` holds the
+  page and its states, `GraphCanvas.tsx` the drawing and input, and `GraphList.tsx` the same notes as a table.
+- Layout uses `d3-force` in a module worker. The worker receives numbers only: a note count, pairs of positions,
+  earlier coordinates, and which dots may move. No title, tag or note ID is sent to it.
+- The page, the canvas and the worker are separate files that load when Graph is first opened.
+- The view, filters and dot positions live in memory for as long as the link service that supplied them. Locking,
+  erasing or changing account drops them. Only the choice of Graph or List is saved on the device.
+- Lists longer than 500 rows draw only the rows near the view.
+- The links panel shows a small graph of the open note and up to 30 notes one link away, most linked first
+  (`web/src/graph/small.ts`, `web/src/ui/SmallGraph.tsx`). It uses the same canvas with fixed places, so it starts no
+  worker, and it does not zoom or move. The panel asks for `graph()` in the same moment as its lists, so the library is
+  read once, and the lists never wait for it. If the graph or its code cannot load, the lists stay.
+- "Open in Graph" puts a note ID in the page's memory (`centre`). The page opens on the graph and keeps that note in the
+  middle until the dots stop or the person moves the view.
+
+`node tests/integration/graph-browser.mjs` checks the page and the small graph in Chrome with the real encrypted store and the desktop
+app's security policy. Add `speed` to measure frame times with 2,000 and 10,000 made-up notes.
 
 ## Notes library toolbar geometry
 

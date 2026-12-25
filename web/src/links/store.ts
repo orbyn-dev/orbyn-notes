@@ -16,6 +16,7 @@ import type {
   NoteExportResult,
   NoteLinksRow,
   NoteLinkResolution,
+  NoteGraph,
 } from "./contracts";
 import { linkToken, sameLinkToken, sameOwnerState } from "./model";
 import type {
@@ -466,6 +467,28 @@ export function createNoteLinkService(
       throw error;
     }
   }
+  /** Source and target of each link this owner can resolve, once per target.
+   * Trash and other-epoch links never appear. */
+  function* activeLinks(
+    state: LinkOwnerSnapshot,
+    rows: readonly NoteLinksRow[],
+  ): Generator<[sourceId: string, targetId: string]> {
+    const active = new Set(
+      state.notes
+        .filter((note) => note.trashedAt === null)
+        .map((note) => note.id),
+    );
+    for (const row of rows) {
+      if (!active.has(row.noteId)) continue;
+      for (const { target } of row.targets)
+        if (
+          target.accountId === state.accountId &&
+          target.libraryEpoch === state.library.epoch &&
+          active.has(target.noteId)
+        )
+          yield [row.noteId, target.noteId];
+    }
+  }
   async function graph() {
     const state = await read();
     if (
@@ -661,27 +684,47 @@ export function createNoteLinkService(
     async linkedNoteIds() {
       const { state, certificate } = await graph();
       if (!certificate) return nonready(state);
-      const active = new Set(
-          state.notes
-            .filter((note) => note.trashedAt === null)
-            .map((note) => note.id),
-        ),
-        linked = new Set<string>();
-      for (const row of certificate.rows) {
-        if (!active.has(row.noteId)) continue;
-        const targets = row.targets.filter(
-          (entry) =>
-            entry.target.accountId === state.accountId &&
-            entry.target.libraryEpoch === state.library.epoch &&
-            active.has(entry.target.noteId),
-        );
-        // A source is linked only through a target this owner can resolve;
-        // Trash and other-epoch links never make the note appear in the filter.
-        if (!targets.length) continue;
-        linked.add(row.noteId);
-        for (const entry of targets) linked.add(entry.target.noteId);
+      const linked = new Set<string>();
+      for (const [sourceId, targetId] of activeLinks(state, certificate.rows)) {
+        linked.add(sourceId);
+        linked.add(targetId);
       }
       return { status: "ready", token: linkToken(state), items: [...linked] };
+    },
+    async graph() {
+      const { state, certificate } = await graph();
+      if (!certificate) return nonready(state);
+      const incoming = new Map<string, number>(),
+        outgoing = new Map<string, number>(),
+        neighbors = new Map<string, Set<string>>(),
+        links: NoteGraph["links"] = [];
+      for (const [sourceId, targetId] of activeLinks(state, certificate.rows)) {
+        if (sourceId === targetId) continue;
+        incoming.set(targetId, (incoming.get(targetId) ?? 0) + 1);
+        outgoing.set(sourceId, (outgoing.get(sourceId) ?? 0) + 1);
+        const [a, b] =
+          sourceId < targetId ? [sourceId, targetId] : [targetId, sourceId];
+        let known = neighbors.get(a);
+        if (!known) neighbors.set(a, (known = new Set()));
+        if (known.has(b)) continue;
+        known.add(b);
+        links.push({ a, b });
+      }
+      return {
+        status: "ready",
+        token: linkToken(state),
+        graph: {
+          notes: state.notes
+            .filter((note) => note.trashedAt === null)
+            .map((note) => ({
+              noteId: note.id,
+              title: note.title,
+              incoming: incoming.get(note.id) ?? 0,
+              outgoing: outgoing.get(note.id) ?? 0,
+            })),
+          links,
+        },
+      };
     },
     verifyGraph: verify,
     cancelVerification() {

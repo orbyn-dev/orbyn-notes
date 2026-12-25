@@ -13,9 +13,10 @@ beforeEach(() => {
 });
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 
-async function open(accountSyncTest: boolean, email = "fixture@example.invalid") {
+async function open(accountSyncTest: boolean, email = "fixture@example.invalid", extra = false) {
   const store = { list: vi.fn().mockResolvedValue([]), subscribe: () => () => {}, erase: vi.fn() } as unknown as NotesStore;
   render(<Workspace store={store} accountSyncTest={accountSyncTest}
+    owner={extra ? { accountId: "owner", deviceId: "device", email, deviceState: "trusted" } : undefined}
     session={{ accountId: "a", deviceId: "d", email, deviceState: "trusted" }} onSignOut={vi.fn()} />);
   fireEvent.click(await screen.findByRole("button", { name: "Settings" }));
   return { store, settings: screen.getByRole("dialog", { name: "Settings" }) };
@@ -64,4 +65,13 @@ it("keeps sample settings Planned even if given a test capability", async () => 
   fireEvent.click(screen.getByRole("button", { name: "Sync Planned" }));
   expect(await screen.findByText(/Sample changes last until you leave or reload/)).toBeVisible();
   expect(screen.queryByText("Account sync test")).not.toBeInTheDocument();
+});
+
+
+it("keeps extra workspace sign-out guidance local even with test capability", async () => {
+  const { settings } = await open(true, "fixture@example.invalid", true);
+  fireEvent.click(await within(settings).findByRole("button", { name: "Sign out" }));
+  const signOut = screen.getByRole("dialog", { name: "Sign out of Notes?" });
+  expect(within(signOut).getByText(/not backed up or synced/)).toBeVisible();
+  expect(within(signOut).queryByText(/Signing out pauses account sync/)).not.toBeInTheDocument();
 });

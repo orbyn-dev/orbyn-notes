@@ -804,6 +804,9 @@ export function NoteEditor({
           noteId={note.id}
           dirty={dirty || formatDraftPending}
           onOpen={noteLinks.onOpen}
+          onOpenGraph={
+            noteLinks.onOpenGraph && (() => noteLinks.onOpenGraph!(note.id))
+          }
           onClose={() => {
             setLinksOpen(false);
             requestAnimationFrame(() => {

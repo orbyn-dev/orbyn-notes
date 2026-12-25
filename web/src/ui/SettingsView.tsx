@@ -302,10 +302,10 @@ function SettingsPaneContent({
             <div className="settings-group">
             <div className="settings-row">
               <div>
-                <b>{sampleWorkspace ? "Sample workspace" : local ? "Local workspace" : "Account"}</b>
+                <b>{sampleWorkspace ? "Sample workspace" : local ? (desktop ? "Local workspaces" : "Local workspace") : "Account"}</b>
                 <small>{sampleWorkspace ? "Changes last until you leave or reload. No account or sync." : local ? "Saved on this device. No account or sync." : email}</small>
               </div>
-              {!sampleWorkspace && <button onClick={onSignOut}>{local ? "Close workspace" : "Sign out"}</button>}
+              {!sampleWorkspace && <button onClick={onSignOut}>{local ? (desktop ? "Close workspaces" : "Close workspace") : "Sign out"}</button>}
             </div>
             {!local && onUseLocal && <div className="settings-row">
               <div><b>Local workspace</b><small>Keep a separate library on this device without an account.</small></div>

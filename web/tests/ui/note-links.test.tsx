@@ -56,9 +56,21 @@ const doc: NoteDocument = {
     },
   ],
 };
+const unchecked = {
+  status: "pending" as const,
+  progress: {
+    verifiedNotes: 0,
+    totalNotes: 1,
+    verifiedHistory: 0,
+    totalHistory: 0,
+    utf8Units: 0,
+    nodeVisits: 0,
+  },
+};
 function service() {
   let title = "Current title";
-  const listeners = new Set<() => void>();
+  const listeners = new Set<() => void>(),
+    invalidators = new Set<(reason: "epoch" | "closed") => void>();
   const value: NoteLinkService = {
     admission: vi.fn(async () => ({
       mode: "current" as const,
@@ -92,6 +104,7 @@ function service() {
     })),
     outgoing: vi.fn(),
     backlinks: vi.fn(),
+    graph: vi.fn(async (): ReturnType<NoteLinkService["graph"]> => unchecked),
     linkedNoteIds: vi.fn(),
     verifyGraph: vi.fn(),
     cancelVerification: vi.fn(),
@@ -106,11 +119,18 @@ function service() {
         listeners.delete(listener);
       };
     },
-    onInvalidate: () => () => {},
+    onInvalidate: (listener) => {
+      invalidators.add(listener);
+      return () => {
+        invalidators.delete(listener);
+      };
+    },
     close: vi.fn(),
   };
   return {
     value,
+    changed: () => listeners.forEach((fn) => fn()),
+    invalidate: () => invalidators.forEach((fn) => fn("closed")),
     rename(name: string) {
       title = name;
       listeners.forEach((fn) => fn());
@@ -626,4 +646,147 @@ it("lets actual ProseMirror Undo reach history when the inserted chip button is 
   );
   expect(open).not.toHaveBeenCalled();
   expect(changes.mock.calls.length).toBeGreaterThanOrEqual(2);
+});
+
+const token = { epoch: target.libraryEpoch, revision: 1 };
+const targetOf = (noteId: string): NoteTarget => ({ ...target, noteId });
+const backlink = (sourceId: string, title = sourceId) => ({
+  sourceId, sourceRevision: 1, title, occurrences: 1, snippet: "A line of writing",
+});
+const outgoing = (noteId: string, reason?: "trashed" | "missing") => ({
+  target: targetOf(noteId),
+  occurrences: 1,
+  resolution: reason
+    ? { status: "unavailable" as const, reason }
+    : { status: "available" as const, token, target: targetOf(noteId), noteRevision: 1, title: noteId },
+});
+/** The links of note "open": from `sources`, and to `targets`. */
+function linked(
+  f: ReturnType<typeof service>,
+  sources: string[],
+  targets: ReturnType<typeof outgoing>[] = [],
+) {
+  const near = [...new Set([...sources, ...targets.flatMap((t) => (t.resolution.status === "available" ? t.target.noteId : []))])]
+    .filter((id) => id !== "open");
+  vi.mocked(f.value.backlinks).mockImplementation(async () => ({ status: "ready", token, items: sources.map((id) => backlink(id)) }));
+  vi.mocked(f.value.outgoing).mockImplementation(async () => ({ status: "ready", token, items: targets }));
+  vi.mocked(f.value.graph).mockImplementation(async () => ({
+    status: "ready",
+    token,
+    graph: {
+      notes: ["open", ...near].map((noteId) => ({ noteId, title: noteId, incoming: 0, outgoing: 1 })),
+      links: near.map((id) => ({ a: id, b: "open" })),
+    },
+  }));
+}
+function panel(f: ReturnType<typeof service>, noteId: string | undefined = "open") {
+  const calls = { onOpen: vi.fn(), onOpenGraph: vi.fn(), onClose: vi.fn() };
+  render(<NoteLinksPanel service={f.value} noteId={noteId} dirty={false} {...calls} />);
+  return calls;
+}
+const box = () => document.querySelector(".graph-small");
+const small = (count: string) => screen.findByRole("application", { name: `Small graph, ${count}` });
+
+it("shows the small graph above the lists", async () => {
+  const f = service();
+  linked(f, ["Weekly plan"]);
+  const { onOpenGraph } = panel(f);
+  const graph = await small("1 linked note");
+  expect(
+    graph.compareDocumentPosition(screen.getByRole("heading", { name: /^Linked from/ })) & Node.DOCUMENT_POSITION_FOLLOWING,
+  ).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Open in Graph" }));
+  expect(onOpenGraph).toHaveBeenCalledOnce();
+});
+it("asks for the graph together with the lists, so the library is read once", () => {
+  const f = service(), order: string[] = [];
+  linked(f, ["Weekly plan"]);
+  for (const name of ["backlinks", "outgoing", "admission", "graph"] as const) {
+    const answer = vi.mocked(f.value[name]).getMockImplementation() as (...args: unknown[]) => unknown;
+    vi.mocked(f.value[name] as (...args: unknown[]) => unknown).mockImplementation((...args) => {
+      if (!order.length) queueMicrotask(() => order.push("later"));
+      order.push(name);
+      return answer(...args);
+    });
+  }
+  panel(f);
+  expect(order).toEqual(["backlinks", "outgoing", "admission", "graph"]);
+});
+it("shows the lists and keeps the graph's place while the graph is still being read", async () => {
+  const f = service();
+  linked(f, ["Weekly plan"]);
+  vi.mocked(f.value.graph).mockReturnValue(new Promise(() => {}));
+  panel(f);
+  expect(await screen.findByRole("button", { name: /Weekly plan/ })).toBeVisible();
+  expect(box()).toHaveAttribute("aria-busy", "true");
+});
+it.each([
+  ["no links", [], []],
+  ["a link to itself", ["open"], [outgoing("open")]],
+  ["a note in Trash", [], [outgoing("gone", "trashed")]],
+  ["an unavailable note", [], [outgoing("gone", "missing")]],
+])("has no small graph for %s", async (_, sources, targets) => {
+  const f = service();
+  linked(f, sources, targets);
+  panel(f);
+  await screen.findByText(targets.length ? /^(open|Note in Trash|Unavailable note)$/ : "No links in this note.");
+  expect(box()).toBeNull();
+});
+it("keeps the lists, and says nothing, when only the graph cannot be read", async () => {
+  const f = service();
+  linked(f, ["Weekly plan"]);
+  vi.mocked(f.value.graph).mockRejectedValue(new Error("made up"));
+  panel(f);
+  expect(await screen.findByRole("button", { name: /Weekly plan/ })).toBeVisible();
+  await waitFor(() => expect(box()).toBeNull());
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+it("hides the small graph while links need checking, then shows the new links", async () => {
+  const f = service();
+  linked(f, ["Weekly plan"]);
+  panel(f);
+  await small("1 linked note");
+  for (const name of ["backlinks", "outgoing", "graph"] as const)
+    vi.mocked(f.value[name] as () => Promise<unknown>).mockImplementation(async () => unchecked);
+  await act(async () => f.changed());
+  expect(box()).toBeNull();
+  linked(f, ["Weekly plan"], [outgoing("Packing list")]);
+  // Its place comes back with the lists, so nothing below it moves later.
+  const read = held<Awaited<ReturnType<NoteLinkService["graph"]>>>(), answer = await f.value.graph();
+  vi.mocked(f.value.graph).mockReturnValue(read.promise);
+  await act(async () => f.changed());
+  expect(box()).toHaveAttribute("aria-busy", "true");
+  await act(async () => read.resolve(answer));
+  await small("2 linked notes");
+});
+it("opens a neighbor the way the lists do", async () => {
+  const f = service();
+  linked(f, ["Weekly plan"]);
+  const { onOpen } = panel(f), graph = await small("1 linked note");
+  const choose = async () => {
+    fireEvent.keyDown(graph, { key: "ArrowUp" });
+    await act(async () => void fireEvent.keyDown(graph, { key: "Enter" }));
+  };
+  await choose();
+  expect(f.value.reference).toHaveBeenCalledWith("Weekly plan");
+  expect(onOpen).toHaveBeenCalledExactlyOnceWith(target);
+  vi.mocked(f.value.reference).mockRejectedValue(new Error("made up"));
+  await choose();
+  expect(screen.getByRole("alert")).toHaveTextContent("This note isn’t available in this workspace.");
+  expect(onOpen).toHaveBeenCalledOnce();
+});
+it("clears at once when the library locks", async () => {
+  const f = service();
+  linked(f, ["Weekly plan"]);
+  panel(f);
+  await small("1 linked note");
+  act(() => f.invalidate());
+  expect(box()).toBeNull();
+  expect(document.body).not.toHaveTextContent("Weekly plan");
+});
+it("does not read the graph for the repair dialog", async () => {
+  const f = service();
+  render(<NoteLinksPanel embedded service={f.value} dirty={false} onOpen={vi.fn()} onClose={vi.fn()} />);
+  await waitFor(() => expect(f.value.admission).toHaveBeenCalled());
+  expect(f.value.graph).not.toHaveBeenCalled();
 });

@@ -15,7 +15,7 @@ import { IncomingNoteLink } from "./ui/noteLinks/IncomingNoteLink";
 import { localModeSelected, openLocalSession, selectLocalMode } from "./data/local";
 import { lock, lockVersion } from "./account/session";
 import type { WorkspaceEntry } from "./workspaces/catalog";
-import type { WorkspaceControls } from "./workspaces/controls";
+import { SwitchBlocked, type WorkspaceControls } from "./workspaces/controls";
 import { lastWorkspace, rememberWorkspace } from "./workspaces/lastUsed";
 import { EcosystemProvider } from "./sync/Provider";
 import { isQuickWindow, requireQuickClosed, setCaptureScope } from "./desktop/capture";
@@ -84,7 +84,7 @@ function AppContent({ quick = false, onUseWithoutAccount }: { quick?: boolean; o
   const [storeHandles, setStoreHandles] = useState<StoreHandles | null>(null);
   const openStore = useRef<NotesLibraryStore | null>(null);
   const switching = useRef(false);
-  const [workspaces, setWorkspaces] = useState<readonly WorkspaceEntry[] | null>(null);
+  const [workspaces, setWorkspaces] = useState<readonly WorkspaceEntry[] | null | undefined>(() => isDesktop() ? null : undefined);
   const store = storeHandles?.workspace ?? null;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -169,7 +169,7 @@ function AppContent({ quick = false, onUseWithoutAccount }: { quick?: boolean; o
           void import("./workspaces/catalog")
             .then((module) => module.listWorkspaces(session))
             .then((entries) => { if (active) setWorkspaces(entries); })
-            .catch(() => { /* Notes stay usable without the workspace list. */ });
+            .catch(() => { if (active) setWorkspaces(undefined); /* Notes stay usable without the list. */ });
       })
       .catch(() => {
         if (active)
@@ -199,7 +199,7 @@ function AppContent({ quick = false, onUseWithoutAccount }: { quick?: boolean; o
     const requireFinished = () => {
       const state = checkClose();
       if (state !== "allowed")
-        throw new Error(state === "working"
+        throw new SwitchBlocked(state === "working"
           ? "Notes is still working. Wait for it to finish before leaving."
           : "Finish or discard your unsaved changes before leaving.");
     };
@@ -209,7 +209,11 @@ function AppContent({ quick = false, onUseWithoutAccount }: { quick?: boolean; o
     const version = lockVersion();
     let releaseOwner = async () => {};
     try {
-      releaseOwner = await requireQuickClosed();
+      releaseOwner = await requireQuickClosed().catch((error) => {
+        throw String(error).includes("Close Quick note")
+          ? new SwitchBlocked("Close Quick note before changing workspace.")
+          : error;
+      });
       const next = await openLibrary(owner, id);
       try {
         if (lockVersion() !== version || activeSession.current !== owner)
@@ -232,8 +236,8 @@ function AppContent({ quick = false, onUseWithoutAccount }: { quick?: boolean; o
       await releaseOwner().catch(() => setActionError("Quick note is paused because workspace coordination failed. Reopen Notes before trying it again."));
     }
   }
-  function workspaceControls(owner: AccountSession, current: AccountSession): WorkspaceControls | undefined {
-    if (!workspaces) return undefined;
+  function workspaceControls(owner: AccountSession, current: AccountSession): WorkspaceControls | null | undefined {
+    if (!workspaces) return workspaces;
     // The change is already saved here, so a failed read must not report it as failed.
     const refresh = async (saved: (entries: readonly WorkspaceEntry[]) => readonly WorkspaceEntry[]) => {
       const { listWorkspaces } = await import("./workspaces/catalog");
@@ -248,7 +252,7 @@ function AppContent({ quick = false, onUseWithoutAccount }: { quick?: boolean; o
         const { createWorkspace } = await import("./workspaces/catalog");
         const entry = await createWorkspace(owner, name);
         await refresh((entries) => [...entries, entry]);
-        await switchWorkspace(owner, entry.id);
+        return entry;
       },
       async rename(id, name) {
         const { renameWorkspace } = await import("./workspaces/catalog");
@@ -341,9 +345,9 @@ function AppContent({ quick = false, onUseWithoutAccount }: { quick?: boolean; o
     );
   if (!session && local) return (
     <main className="account-page"><section className="account-card">
-      <h1>Local workspace is closed</h1>
+      <h1>{isDesktop() ? "Local workspaces are closed" : "Local workspace is closed"}</h1>
       <p>Your saved local notes are still on this device.</p>
-      <button className="primary" onClick={useLocal}>Open local workspace</button>
+      <button className="primary" onClick={useLocal}>{isDesktop() ? "Open local workspaces" : "Open local workspace"}</button>
       <button onClick={() => { selectLocalMode(false); setLocal(false); }}>Back</button>
     </section></main>
   );
