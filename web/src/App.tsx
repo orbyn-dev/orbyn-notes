@@ -9,11 +9,14 @@ import { usePreferences } from "./ui/primitives";
 import { DesktopShell } from "./desktop/DesktopShell";
 import { isDesktop } from "./desktop/window";
 import { storageCopy } from "./ui/storageCopy";
-import { protectOperations } from "./desktop/closeGuard";
+import { checkClose, protectOperations } from "./desktop/closeGuard";
 import { useIncomingNoteLink } from "./links/useIncomingNoteLink";
 import { IncomingNoteLink } from "./ui/noteLinks/IncomingNoteLink";
 import { localModeSelected, openLocalSession, selectLocalMode } from "./data/local";
-import { lock } from "./account/session";
+import { lock, lockVersion } from "./account/session";
+import type { WorkspaceEntry } from "./workspaces/catalog";
+import type { WorkspaceControls } from "./workspaces/controls";
+import { lastWorkspace, rememberWorkspace } from "./workspaces/lastUsed";
 import { EcosystemProvider } from "./sync/Provider";
 import { isQuickWindow, requireQuickClosed, setCaptureScope } from "./desktop/capture";
 const QuickNoteWindow = lazy(() => import("./ui/QuickNoteWindow").then(module => ({ default: module.QuickNoteWindow })));
@@ -22,6 +25,47 @@ const Workspace = lazy(() =>
   import("./ui/Workspace").then((module) => ({ default: module.Workspace })),
 );
 const SampleWorkspace = lazy(() => import("./demo/SampleWorkspace"));
+type StoreHandles = {
+  workspace: NotesLibraryStore;
+  sync: NotesLibraryStore;
+  /** The open workspace. The first one is the signed-in or local session itself. */
+  library: AccountSession;
+};
+function storeHandlesFor(store: NotesLibraryStore, library: AccountSession): StoreHandles {
+  return {
+    library,
+    sync: store,
+    workspace: isDesktop()
+      ? protectOperations(store, ["create", "update", "trash", "restore", "erase"])
+      : store,
+  };
+}
+async function openLibrary(owner: AccountSession, id: string): Promise<StoreHandles> {
+  const { openNotesStore } = await import("./data");
+  const library = id === owner.accountId
+    ? owner
+    : await (await import("./workspaces/catalog")).openWorkspace(owner, id);
+  return storeHandlesFor(await openNotesStore(library), library);
+}
+/** Reopens the last workspace. Quick note never falls back: it would save elsewhere. */
+async function openStartingLibrary(owner: AccountSession, quick: boolean): Promise<StoreHandles> {
+  const last = isDesktop() ? lastWorkspace(owner.accountId) : null;
+  if (last && last !== owner.accountId) {
+    try {
+      return await openLibrary(owner, last);
+    } catch (error) {
+      if (quick) throw error;
+      const first = await openLibrary(owner, owner.accountId);
+      // Quick note would still open the other workspace, so do not split the two windows.
+      if (!rememberWorkspace(owner.accountId, owner.accountId)) {
+        first.sync.close();
+        throw error;
+      }
+      return first;
+    }
+  }
+  return openLibrary(owner, owner.accountId);
+}
 export function App() {
   const [sample, setSample] = useState(false);
   if (isQuickWindow()) return <Suspense fallback={<Loading />}><AppContent quick /></Suspense>;
@@ -37,7 +81,10 @@ function AppContent({ quick = false, onUseWithoutAccount }: { quick?: boolean; o
   usePreferences();
   const [service, setService] = useState<AccountServiceHandle | null>(null);
   const [session, setSession] = useState<AccountSession | null>(null);
-  const [storeHandles, setStoreHandles] = useState<{ workspace: NotesLibraryStore; sync: NotesLibraryStore } | null>(null);
+  const [storeHandles, setStoreHandles] = useState<StoreHandles | null>(null);
+  const openStore = useRef<NotesLibraryStore | null>(null);
+  const switching = useRef(false);
+  const [workspaces, setWorkspaces] = useState<readonly WorkspaceEntry[] | null>(null);
   const store = storeHandles?.workspace ?? null;
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState("");
@@ -55,6 +102,7 @@ function AppContent({ quick = false, onUseWithoutAccount }: { quick?: boolean; o
         if (activeSession.current) incoming.revoke();
         setSession(null);
         setStoreHandles(null);
+        setWorkspaces(null);
         setError("");
       }),
     [incoming.revoke],
@@ -108,26 +156,20 @@ function AppContent({ quick = false, onUseWithoutAccount }: { quick?: boolean; o
   useEffect(() => {
     if (!session || session.deviceState === "pending") return;
     let active = true;
-    let opened: NotesLibraryStore | undefined;
     setLoading(true);
-    void import("./data")
-      .then((module) => module.openNotesStore(session))
-      .then((s) => {
-        opened = s;
-        if (active)
-          setStoreHandles({
-            sync: s,
-            workspace: isDesktop()
-              ? protectOperations(s, [
-                  "create",
-                  "update",
-                  "trash",
-                  "restore",
-                  "erase",
-                ])
-              : s,
-          });
-        else s.close();
+    void openStartingLibrary(session, quick)
+      .then((handles) => {
+        if (!active) {
+          handles.sync.close();
+          return;
+        }
+        openStore.current = handles.sync;
+        setStoreHandles(handles);
+        if (isDesktop() && !quick)
+          void import("./workspaces/catalog")
+            .then((module) => module.listWorkspaces(session))
+            .then((entries) => { if (active) setWorkspaces(entries); })
+            .catch(() => { /* Notes stay usable without the workspace list. */ });
       })
       .catch(() => {
         if (active)
@@ -140,15 +182,81 @@ function AppContent({ quick = false, onUseWithoutAccount }: { quick?: boolean; o
       });
     return () => {
       active = false;
-      opened?.close();
+      openStore.current?.close();
+      openStore.current = null;
       setStoreHandles(null);
+      setWorkspaces(null);
     };
   }, [session, attempt]);
+  const library = storeHandles?.library ?? null;
   useEffect(() => {
     if (!isDesktop()) return;
-    void setCaptureScope(session?.accountId ?? null, session?.deviceId ?? null).catch(() => {});
+    void setCaptureScope(library?.accountId ?? null, library?.deviceId ?? null).catch(() => {});
     return () => { void setCaptureScope(null, null).catch(() => {}); };
-  }, [session?.accountId, session?.deviceId]);
+  }, [library?.accountId, library?.deviceId]);
+  async function switchWorkspace(owner: AccountSession, id: string) {
+    if (id === library?.accountId) return;
+    const requireFinished = () => {
+      const state = checkClose();
+      if (state !== "allowed")
+        throw new Error(state === "working"
+          ? "Notes is still working. Wait for it to finish before leaving."
+          : "Finish or discard your unsaved changes before leaving.");
+    };
+    if (switching.current) throw new Error("Notes is already changing workspace.");
+    requireFinished();
+    switching.current = true;
+    const version = lockVersion();
+    let releaseOwner = async () => {};
+    try {
+      releaseOwner = await requireQuickClosed();
+      const next = await openLibrary(owner, id);
+      try {
+        if (lockVersion() !== version || activeSession.current !== owner)
+          throw new Error("Notes was locked. Open it again before changing workspace.");
+        requireFinished();
+        // Quick note reads this ID, so an unsaved choice could split the two windows.
+        if (!rememberWorkspace(owner.accountId, id))
+          throw new Error("The workspace couldn’t be changed. Try again.");
+      } catch (error) {
+        next.sync.close();
+        throw error;
+      }
+      const previous = openStore.current;
+      incoming.revoke();
+      openStore.current = next.sync;
+      setStoreHandles(next);
+      previous?.close();
+    } finally {
+      switching.current = false;
+      await releaseOwner().catch(() => setActionError("Quick note is paused because workspace coordination failed. Reopen Notes before trying it again."));
+    }
+  }
+  function workspaceControls(owner: AccountSession, current: AccountSession): WorkspaceControls | undefined {
+    if (!workspaces) return undefined;
+    // The change is already saved here, so a failed read must not report it as failed.
+    const refresh = async (saved: (entries: readonly WorkspaceEntry[]) => readonly WorkspaceEntry[]) => {
+      const { listWorkspaces } = await import("./workspaces/catalog");
+      const entries = await listWorkspaces(owner).catch(() => null);
+      if (activeSession.current === owner) setWorkspaces((shown) => entries ?? (shown && saved(shown)));
+    };
+    return {
+      currentId: current.accountId,
+      items: workspaces,
+      switchTo: (id) => switchWorkspace(owner, id),
+      async create(name) {
+        const { createWorkspace } = await import("./workspaces/catalog");
+        const entry = await createWorkspace(owner, name);
+        await refresh((entries) => [...entries, entry]);
+        await switchWorkspace(owner, entry.id);
+      },
+      async rename(id, name) {
+        const { renameWorkspace } = await import("./workspaces/catalog");
+        await renameWorkspace(owner, id, name);
+        await refresh((entries) => entries.map((entry) => entry.id === id ? { id, name: name.trim() } : entry));
+      },
+    };
+  }
   async function signOut(propagateFailure = false) {
     let releaseOwner = async () => {};
     try {
@@ -257,15 +365,15 @@ function AppContent({ quick = false, onUseWithoutAccount }: { quick?: boolean; o
         />
       </>
     );
-  if (!store) return publicNotice;
-  if (quick) return <QuickNoteWindow key={session.accountId} store={store} />;
+  if (!store || !library) return publicNotice;
+  if (quick) return <QuickNoteWindow key={library.accountId} store={store} />;
   const workspace = (
     <div className="notes-entry-layout">
       {incomingNotice}
       {actionError && <p role="alert" className="banner">{actionError}</p>}
       <Suspense fallback={<Loading />}>
         <Workspace
-          key={session.accountId}
+          key={library.accountId}
           store={store}
           library={store.library}
           sourceOwner={store}
@@ -273,14 +381,16 @@ function AppContent({ quick = false, onUseWithoutAccount }: { quick?: boolean; o
           onNoteLinkScopeRevoked={incoming.revoke}
           incomingNoteIntentActive={incoming.hasPending || incoming.state !== null}
           formatNoteLink={incoming.format}
-          session={session}
+          session={library}
+          owner={session}
+          workspaces={workspaceControls(session, library)}
           onSignOut={() => signOut(true)}
           onUseLocal={useLocal}
         />
       </Suspense>
     </div>
   );
-  return import.meta.env.VITE_ECOSYSTEM_SYNC === "1" && !local && service
+  return import.meta.env.VITE_ECOSYSTEM_SYNC === "1" && !local && service && library.accountId === session.accountId
     ? <EcosystemProvider store={storeHandles?.sync ?? store} service={service} identity={session}>{workspace}</EcosystemProvider>
     : workspace;
 }
