@@ -1,5 +1,7 @@
 export type DeviceRecord = {
   email: string;
+  /** Extra workspaces only: the account or local library ID that owns this record. */
+  owner?: string;
   accountId: string;
   deviceId: string;
   wrapKey: CryptoKey;

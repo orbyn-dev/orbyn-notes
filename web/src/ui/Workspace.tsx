@@ -57,6 +57,7 @@ import { UnsupportedMarkdownExportError } from "../transfer";
 import { useDesktop } from "../desktop/DesktopShell";
 import { saveDesktopFile } from "../desktop/files";
 import { isLocalSession } from "../data/local";
+import type { WorkspaceControls } from "../workspaces/controls";
 import {
   checkClose,
   trackOperation,
@@ -137,6 +138,7 @@ export function drawerFocusables(root: HTMLElement | null): HTMLElement[] {
 export function Workspace({
   store,
   session,
+  owner = session,
   onSignOut,
   onUseLocal,
   library,
@@ -157,7 +159,12 @@ export function Workspace({
   store: NotesStore;
   library?: NotesLibrary;
   sourceOwner?: NotesLibraryStore;
+  /** The open workspace: stores, links and search are scoped to it. */
   session: AccountSession;
+  /** The account or local library that owns the workspace. */
+  owner?: AccountSession;
+  /** For the profile menu. Nothing shows this yet. */
+  workspaces?: WorkspaceControls;
   onSignOut: () => Promise<void>;
   onUseLocal?: () => void;
 }) {
@@ -200,12 +207,12 @@ export function Workspace({
   const createGeneration = useRef(0);
   const createInFlight = useRef<number | null>(null);
   const createFocusTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const localSession = isLocalSession(session);
+  const localSession = isLocalSession(owner);
   const ecosystem = useEcosystemEnabled();
   // App's stable gate covers startup; an already active provider also owns this mode.
   // Neither signal is an upload receipt, and local workspaces never enroll.
-  const syncTest = !localSession && (accountSyncTest || ecosystem);
-  const accountLabel = localSession ? "Local workspace" : session.email;
+  const syncTest = !localSession && session.accountId === owner.accountId && (accountSyncTest || ecosystem);
+  const accountLabel = localSession ? "Local workspace" : owner.email;
   const accountInitial = useMemo(() => {
     const first = new Intl.Segmenter(undefined, { granularity: "grapheme" })
       .segment(accountLabel.trim())
@@ -3131,7 +3138,7 @@ export function Workspace({
       )}
       {setupOpen && (
         <FirstRunSetup
-          email={session.email}
+          email={owner.email}
           environment={desktop ? "desktop" : "browser"}
           readOnly={readOnly}
           importState={setupImportState}
@@ -3246,7 +3253,7 @@ export function Workspace({
             onStudyGuardReady={(guard) => {
               settingsStudyGuard.current = guard;
             }}
-            email={session.email}
+            email={owner.email}
             preferences={prefs}
             onUseLocal={onUseLocal ? () => { if (canNavigate()) onUseLocal(); } : undefined}
             onSignOut={() => {
