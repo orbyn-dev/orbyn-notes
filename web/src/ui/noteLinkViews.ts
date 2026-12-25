@@ -4,6 +4,8 @@ export type EditorNoteLinks = {
   service: NoteLinkService;
   noteId: string;
   onOpen: (target: NoteTarget) => void;
+  /** Shows this note on the Graph page. */
+  onOpenGraph?: (noteId: string) => void;
   interactive?: boolean;
 };
 export function createNoteLinkViews(

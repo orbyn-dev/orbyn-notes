@@ -6,7 +6,7 @@ export function readPreference(key: string): string | null {
     return null;
   }
 }
-function writePreference(key: string, value: string) {
+export function writePreference(key: string, value: string) {
   try {
     localStorage.setItem(key, value);
   } catch {
