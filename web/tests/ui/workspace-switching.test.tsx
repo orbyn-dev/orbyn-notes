@@ -311,8 +311,10 @@ it("runs the sync test only in the first workspace", async () => {
   vi.stubEnv("VITE_ECOSYSTEM_SYNC", "1");
   const controls = await start();
   expect(screen.getByTestId("sync")).toBeVisible();
+  expect(fixture.props).toMatchObject({ accountSyncTest: true });
   await act(() => controls.switchTo("second"));
   expect(screen.queryByTestId("sync")).toBeNull();
+  expect(fixture.props).toMatchObject({ accountSyncTest: false });
 });
 it("opens Quick note in the last workspace and never in another one", async () => {
   fixture.quick = true;

@@ -33,6 +33,7 @@ import { useDesktop } from "../desktop/DesktopShell";
 import { isLocalSession } from "../data/local";
 
 type SettingsProps = {
+  accountSyncTest?: boolean;
   sampleWorkspace?: boolean;
   desktopSurface?: boolean;
   sidebarExpanded?: boolean;
@@ -62,6 +63,7 @@ export function SettingsView(props: SettingsProps) {
   } = props;
   const desktopContext = useDesktop();
   const desktop = props.desktopSurface ?? !!desktopContext;
+  const syncTest = !!props.accountSyncTest && !props.sampleWorkspace && !isLocalSession({ email });
   const sidebarPinned = props.sidebarExpanded ?? desktopContext?.sidebarPinned ?? desktopContext?.sidebarExpanded ?? true;
   const [find, setFind] = useState("");
   const [pointerInside, setPointerInside] = useState(false);
@@ -176,7 +178,7 @@ export function SettingsView(props: SettingsProps) {
             [
               ["general", "General", Settings, false],
               ["editor", "Editor", Type, false],
-              ["sync", "Sync", RefreshCw, true],
+              ["sync", "Sync", RefreshCw, !syncTest],
               ["study", "Study", GraduationCap, false],
               ["journal", "Journal", BookOpen, false],
               ["apps", "Connected apps", Plug, true],
@@ -240,6 +242,7 @@ export function SettingsView(props: SettingsProps) {
 // design: notes/settings-data
 function SettingsPaneContent({
   sampleWorkspace = false,
+  accountSyncTest = false,
   desktopSurface,
   email,
   preferences,
@@ -268,6 +271,8 @@ function SettingsPaneContent({
   const desktopContext = useDesktop();
   const desktop = desktopSurface ?? !!desktopContext;
   const local = isLocalSession({ email });
+  const syncTest = accountSyncTest && !sampleWorkspace && !local;
+  const guidance = storageCopy(isDesktop(), syncTest ? "account-sync-test" : "local-only");
   const editor = useEditorPreferences();
   const registerGuard = useCallback(
     (value: SettingsLeaveGuard | null) => register(pane, value),
@@ -483,10 +488,10 @@ function SettingsPaneContent({
         ) : section === "sync" || section === "apps" ? (
           <div className="settings-row">
             <div>
-              <b>Planned</b>
+              <b>{section === "sync" && syncTest ? "Account sync test" : "Planned"}</b>
               <small>
                 {section === "sync"
-                  ? sampleWorkspace ? "Sample changes last until you leave or reload. Sync is unavailable." : "Notes stay on this device in this beta."
+                  ? syncTest ? "Notes and Planner task links can sync with your account. Journal, Study, Clips, pins and version history stay local. This sync test is not a backup." : sampleWorkspace ? "Sample changes last until you leave or reload. Sync is unavailable." : "Notes stay on this device in this beta."
                   : "Connections to other apps and browser extensions aren’t available in this beta."}
               </small>
             </div>
@@ -536,7 +541,7 @@ function SettingsPaneContent({
               <div>
                 <b>Export all notes</b>
                 <small>
-                  {storageCopy(isDesktop()).exportWarning}
+                  {guidance.exportWarning}
                 </small>
               </div>
               <button onClick={onExport}>Export all notes</button>

@@ -31,6 +31,20 @@ const desktopCopy: typeof browserCopy = {
   openingError: "Notes needs working app storage and encryption. Nothing was opened or changed. Try reopening Notes and check that this app can store data on this device.",
 };
 
-export function storageCopy(desktop: boolean) {
-  return desktop ? desktopCopy : browserCopy;
+export type StorageMode = "local-only" | "account-sync-test";
+
+export function storageCopy(desktop: boolean, mode: StorageMode = "local-only") {
+  const copy = desktop ? desktopCopy : browserCopy;
+  if (mode === "local-only") return copy;
+  const place = desktop ? "this app on this device" : "this browser";
+  return {
+    ...copy,
+    entry: `${copy.entry} Account sync test.`,
+    account: "Your Orbyn account · account sync test.",
+    warning: "Development sync test. After sign-in and device approval, existing and new notes may sync with your account. Journal, Study, Clips, pins and version history stay local. Export a copy before testing.",
+    encryptedHelp: `Notes save encrypted in ${place} and can sync with your account in this test. Export a copy before clearing ${desktop ? "app" : "browser"} data.`,
+    offline: `You’re offline. Notes still save in ${place}. Account sync is unavailable while offline.`,
+    signOut: `Signing out pauses account sync on this device. Your encrypted notes stay in ${place}. Copies already uploaded remain with your account. Export a copy before clearing ${desktop ? "app" : "browser"} data.`,
+    exportWarning: `Export a copy before clearing ${desktop ? "app" : "browser"} data. Journal, Study, Clips, pins and version history stay local. This sync test is not a backup.`,
+  };
 }

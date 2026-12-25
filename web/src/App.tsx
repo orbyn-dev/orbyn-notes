@@ -371,6 +371,8 @@ function AppContent({ quick = false, onUseWithoutAccount }: { quick?: boolean; o
     );
   if (!store || !library) return publicNotice;
   if (quick) return <QuickNoteWindow key={library.accountId} store={store} />;
+  const accountSyncTest = import.meta.env.VITE_ECOSYSTEM_SYNC === "1" &&
+    !local && service !== null && library.accountId === session.accountId;
   const workspace = (
     <div className="notes-entry-layout">
       {incomingNotice}
@@ -388,13 +390,14 @@ function AppContent({ quick = false, onUseWithoutAccount }: { quick?: boolean; o
           session={library}
           owner={session}
           workspaces={workspaceControls(session, library)}
+          accountSyncTest={accountSyncTest}
           onSignOut={() => signOut(true)}
           onUseLocal={useLocal}
         />
       </Suspense>
     </div>
   );
-  return import.meta.env.VITE_ECOSYSTEM_SYNC === "1" && !local && service && library.accountId === session.accountId
+  return accountSyncTest && service
     ? <EcosystemProvider store={storeHandles?.sync ?? store} service={service} identity={session}>{workspace}</EcosystemProvider>
     : workspace;
 }

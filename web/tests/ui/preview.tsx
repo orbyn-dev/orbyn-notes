@@ -153,9 +153,10 @@ createRoot(document.getElementById("root")!).render(
         padding: "2px 6px",
       }}
     >
-      TEST FIXTURE · In-memory data · No encryption claim
+      TEST FIXTURE · In-memory data · No encryption claim · No account or sync
     </div>
     <Workspace
+      accountSyncTest={new URLSearchParams(location.search).get("sync-copy") === "1"}
       store={store}
       session={{
         accountId: "test",

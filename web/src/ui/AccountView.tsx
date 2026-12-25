@@ -14,6 +14,7 @@ export function AccountView({
   onUseLocal?: () => void;
   onUseWithoutAccount?: () => void;
 }) {
+  const copy = storageCopy(isDesktop(), import.meta.env.VITE_ECOSYSTEM_SYNC === "1" ? "account-sync-test" : "local-only");
   const [step, setStep] = useState<
     "entry" | "invite" | "register" | "verify" | "signin" | "second"
   >("entry");
@@ -100,14 +101,14 @@ export function AccountView({
         </h1>
         <p>
           {step === "entry"
-            ? storageCopy(isDesktop()).entry
+            ? copy.entry
             : step === "verify"
               ? `Enter the 8-character code sent to ${email}.`
               : step === "invite"
                 ? "New accounts need an invite code."
                 : step === "second"
                   ? "Enter your authenticator code."
-                  : storageCopy(isDesktop()).account}
+                  : copy.account}
         </p>
         {step === "entry" ? (
           <div className="stack">
@@ -270,7 +271,7 @@ export function AccountView({
           <button type="button" disabled={busy} onClick={onUseLocal ?? onUseWithoutAccount}>Use without an account</button>
         )}
         <p className="local-copy">
-          {storageCopy(isDesktop()).warning}
+          {copy.warning}
         </p>
       </section>
     </main>
@@ -285,14 +286,16 @@ export function PendingDevice({
   onSession: (s: AccountSession) => void;
   onSignOut: () => void;
 }) {
+  const accountSyncTest = import.meta.env.VITE_ECOSYSTEM_SYNC === "1";
+  const copy = storageCopy(isDesktop(), accountSyncTest ? "account-sync-test" : "local-only");
   const [sas, setSas] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   return (
     <main className="account-page">
       <section className="account-card">
-        <h1>{storageCopy(isDesktop()).approvalHeading}</h1>
-        <p>{storageCopy(isDesktop()).approvalHelp}</p>
+        <h1>{copy.approvalHeading}</h1>
+        <p>{copy.approvalHelp}</p>
         {sas && <p className="sas">{sas}</p>}
         {error && <p role="alert">{error}</p>}
         <div className="stack">
@@ -336,6 +339,7 @@ export function PendingDevice({
           )}
           <button onClick={onSignOut}>Sign out</button>
         </div>
+        {accountSyncTest && <p className="local-copy">{copy.warning}</p>}
       </section>
     </main>
   );
