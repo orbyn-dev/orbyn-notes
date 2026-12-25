@@ -35,6 +35,15 @@ describe("icons", () => {
     expect(svg).toHaveAttribute("width", "15");
   });
 
+  it("keeps the earlier aliases", () => {
+    expect(icons.Link).toBe(icons.Link2);
+    expect(icons.ArrowLeft).toBe(icons.ChevronLeft);
+    const link = render(<icons.Link2 />).container.querySelector("svg");
+    expect(link).toHaveClass("lucide-link");
+    const back = render(<icons.ArrowLeft />).container.querySelector("svg");
+    expect(back).toHaveClass("lucide-chevron-left");
+  });
+
   it("keeps lucide-react inside icons.tsx", () => {
     expect(containing("lucide-react")).toEqual(["src/ui/icons.tsx"]);
   });

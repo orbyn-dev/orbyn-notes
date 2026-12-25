@@ -1,5 +1,4 @@
 import {
-  ArrowLeft as ArrowLeftGlyph,
   Bold as BoldGlyph,
   BookOpen as BookOpenGlyph,
   Bookmark as BookmarkGlyph,
@@ -26,7 +25,6 @@ import {
   Layers as LayersGlyph,
   LayoutGrid as LayoutGridGlyph,
   Link as LinkGlyph,
-  Link2 as Link2Glyph,
   List as ListGlyph,
   ListOrdered as ListOrderedGlyph,
   ListTodo as ListTodoGlyph,
@@ -99,7 +97,7 @@ export const ChevronDown = icon("down", ChevronDownGlyph);
 export const Pin = icon("pin", PinGlyph);
 export const Paperclip = icon("clip", PaperclipGlyph);
 export const Search = icon("search", SearchGlyph);
-export const Link2 = icon("link", Link2Glyph);
+export const Link2 = icon("link", LinkGlyph);
 export const Download = icon("download", DownloadGlyph);
 export const RefreshCw = icon("refresh", RefreshCwGlyph);
 export const Plug = icon("plug", PlugGlyph);
@@ -111,7 +109,7 @@ export const Sun = icon("sun", SunGlyph);
 export const Trash2 = icon("trash", Trash2Glyph);
 export const Check = icon("check2", CheckGlyph);
 export const Cards = icon("cards", GalleryVerticalEndGlyph);
-export const ArrowLeft = icon("left", ArrowLeftGlyph);
+export const ArrowLeft = ChevronLeft;
 export const CalendarDays = icon("cal", CalendarDaysGlyph);
 export const Menu = icon("sidebar", PanelLeftGlyph);
 export const Note = icon("note", FileTextGlyph);
@@ -128,7 +126,7 @@ export const List = icon("list", ListGlyph);
 export const ListOrdered = icon("list-ordered", ListOrderedGlyph);
 export const ListTodo = icon("list-todo", ListTodoGlyph);
 export const Quote = icon("quote", QuoteGlyph);
-export const Link = icon("link", LinkGlyph);
+export const Link = Link2;
 export const Undo2 = icon("undo2", Undo2Glyph);
 export const Redo2 = icon("redo2", Redo2Glyph);
 export const MoreHorizontal = icon("more-horizontal", EllipsisGlyph);
