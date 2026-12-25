@@ -23,6 +23,7 @@
     "src/collections/**/*.ts",
     "src/data/**/*.ts",
     "src/account/**/*.ts",
+    "src/accountSync/**/*.ts",
     "src/transfer/**/*.ts",
     "tests/data/**/*.ts",
     "tests/account/**/*.ts",
