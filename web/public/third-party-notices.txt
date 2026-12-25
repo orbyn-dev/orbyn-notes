@@ -1,6 +1,10 @@
 Orbyn Notes web beta - third-party dependency notices
 Generated from the installed package-lock dependency versions.
 
+Orbyn Engine: MIT OR Apache-2.0
+See engine/LICENSE-MIT and engine/LICENSE-APACHE for the licence texts, and
+engine/engine-pin.json for the engine revision and local patch provenance.
+
 @floating-ui/core 1.8.0
 License: MIT
 Source: https://github.com/floating-ui/floating-ui.git

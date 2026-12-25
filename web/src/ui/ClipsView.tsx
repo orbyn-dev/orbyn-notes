@@ -1037,8 +1037,13 @@ export function ClipsView({
                 ? "Nothing unread"
                 : filter === "later"
                   ? "Nothing in Read later"
-                  : "No clips yet"}
+                  : items.length > 0 && active.length === 0
+                    ? "No active clips"
+                    : "No clips yet"}
           </h2>
+          {filter === "all" && items.length > 0 && active.length === 0 && (
+            <p>Your saved clips are in Archived.</p>
+          )}
           {filter === "unread" && laterCount > 0 && (
             <>
               <p>{laterCount} {laterCount === 1 ? "clip" : "clips"} in Read later.</p>
