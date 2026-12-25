@@ -392,3 +392,21 @@ export const Bookmark = icon("bookmark", <path d="M7 4.5h10v15.5l-5-4-5 4z" />);
 export const Laptop = icon("laptop", <><rect x="5" y="5" width="14" height="10" rx="1.5" /><path d="M3 18.5h18" /></>);
 export const User = icon("user", <><circle cx="12" cy="8.5" r="3.5" /><path d="M5 20c1-3.5 3.8-5.5 7-5.5s6 2 7 5.5" /></>);
 export const LayoutGrid = icon("layout-grid", <><rect x="4" y="4" width="6.5" height="6.5" rx="1.5" /><rect x="13.5" y="4" width="6.5" height="6.5" rx="1.5" /><rect x="4" y="13.5" width="6.5" height="6.5" rx="1.5" /><rect x="13.5" y="13.5" width="6.5" height="6.5" rx="1.5" /></>);
+// Orbyn design glyphs, notes-designs 9c593bbe: i-graph and the Fit graph control.
+export const Graph = icon(
+  "graph",
+  <>
+    <circle cx="6" cy="7" r="2.5" />
+    <circle cx="18" cy="9.5" r="2.5" />
+    <circle cx="9.5" cy="18" r="2.5" />
+    <path d="M8.5 7.5l7 1.5M6.8 9.4l1.9 6.2M16.2 11.3l-4.9 5" />
+  </>,
+);
+export const Alert = icon(
+  "alert",
+  <path d="M12 4l9 15.5H3zM12 10v4M12 17h.01" />,
+);
+export const FitGraph = icon(
+  "fit-graph",
+  <path d="M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4" />,
+);
