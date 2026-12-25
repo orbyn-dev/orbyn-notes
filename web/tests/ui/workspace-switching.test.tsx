@@ -320,3 +320,15 @@ it("opens Quick note in the last workspace and never in another one", async () =
   expect(fixture.events).toEqual([]);
   expect(localStorage.getItem(KEY)).toBe("second");
 });
+it("keeps Quick note locked when it cannot read the workspace choice", async () => {
+  fixture.quick = true;
+  localStorage.setItem(KEY, "second");
+  const read = Storage.prototype.getItem;
+  vi.spyOn(Storage.prototype, "getItem").mockImplementation(function (this: Storage, key) {
+    if (key === KEY) throw new Error("denied");
+    return read.call(this, key);
+  });
+  render(<App />);
+  await screen.findByText("Quick note locked");
+  expect(fixture.events).toEqual([]);
+});
