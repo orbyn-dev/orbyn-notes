@@ -12,7 +12,7 @@ import {
   readRecord,
 } from "../../src/data/database";
 import type { SignupRecord, DeviceRecord } from "../../src/data/database";
-import { lock } from "../../src/account/session";
+import { admitWorkspace, lock } from "../../src/account/session";
 const base = "http://127.0.0.1:9999";
 const response = {
   token: "synthetic-token-not-production",
@@ -306,6 +306,20 @@ describe("session-bound sync transport", () => {
     await expect(
       service.syncRequest(identity, "/v1/accounts/delete"),
     ).rejects.toMatchObject({ code: "invalid_request" });
+    expect(fetch).not.toHaveBeenCalled();
+    service.close();
+  });
+  it("never sends a request for an extra workspace the owner opened", async () => {
+    const { service, identity, fetch } = await ready();
+    const workspace = {
+      ...identity,
+      accountId: crypto.randomUUID(),
+      deviceId: crypto.randomUUID(),
+    };
+    admitWorkspace(identity, workspace);
+    await expect(
+      service.syncRequest(workspace, "/v1/devices"),
+    ).rejects.toMatchObject({ code: "locked" });
     expect(fetch).not.toHaveBeenCalled();
     service.close();
   });
