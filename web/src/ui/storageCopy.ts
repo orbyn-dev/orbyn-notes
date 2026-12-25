@@ -25,8 +25,9 @@ const desktopCopy: typeof browserCopy = {
   encryptedHelp: "Notes stay encrypted in this app on this device. This beta does not sync.",
   offline: "You’re offline. Notes still save in this app on this device. This beta does not sync.",
   signOut: "Your encrypted notes stay in this app on this device. Sign in to the same account in this app to open them again. They are not backed up or synced.",
-  eraseTitle: "Erase notes from this app on this device?",
-  eraseLabel: "Erase this app’s data",
+  // The desktop step names the open workspace instead: see workspaces/eraseCopy.ts.
+  eraseTitle: "Erase everything in this workspace?",
+  eraseLabel: "Erase this workspace",
   exportWarning: "Local only. Clearing this app’s data removes your notes. Export a copy first.",
   openingError: "Notes needs working app storage and encryption. Nothing was opened or changed. Try reopening Notes and check that this app can store data on this device.",
 };

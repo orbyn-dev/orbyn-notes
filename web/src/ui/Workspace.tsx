@@ -59,6 +59,7 @@ import { useDesktop } from "../desktop/DesktopShell";
 import { saveDesktopFile } from "../desktop/files";
 import { isLocalSession } from "../data/local";
 import type { WorkspaceControls } from "../workspaces/controls";
+import { eraseCopy } from "../workspaces/eraseCopy";
 import {
   checkClose,
   trackOperation,
@@ -3470,19 +3471,19 @@ export function Workspace({
       )}
       {erase && (
         <Dialog
-          title={storageCopy(!!desktop).eraseTitle}
+          title={desktop ? eraseCopy(workspaces).title : storageCopy(false).eraseTitle}
           onClose={() => {
             if (!busy && !libraryAction.busy && !libraryAction.error)
               setErase(false);
           }}
         >
           <p>
-            This permanently removes this account’s notes and Trash, tags, pins
+            This permanently removes this {desktop ? "workspace" : "account"}’s notes and Trash, tags, pins
             and version history, Study decks, cards and reviews, saved Clips,
             and protected Journal entries, habits and recovery drafts from this
-            device. {syncTest ? "Copies already uploaded to your account remain there. Permanent erase is unavailable in this sync test. " : "There is no synced copy. "}This can’t be undone. Your account
-            stays signed in.
+            device. {syncTest ? "Copies already uploaded to your account remain there. Permanent erase is unavailable in this sync test. " : "There is no synced copy. "}This can’t be undone.{desktop && localSession ? "" : " Your account stays signed in."}
           </p>
+          {desktop && <p>{eraseCopy(workspaces).stays}</p>}
           <p>
             Notes Markdown export does not include Study, Journal, Clips, tag
             colors, pins or version history. Export Journal, Study and Clips
