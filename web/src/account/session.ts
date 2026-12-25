@@ -87,6 +87,12 @@ export function admitWorkspace(
   if (workspace.accountId !== owner.accountId)
     admitted.set(workspace.accountId, workspace.deviceId);
 }
+/** For account sync, which extra workspaces must never use. */
+export function requireOwner(accountId: string, deviceId: string): void {
+  requireSession(accountId, deviceId);
+  if (active?.accountId !== accountId)
+    throw new AccountError("locked", "This workspace does not sync.");
+}
 export function requireSession(accountId: string, deviceId: string): void {
   if (
     active?.deviceState !== "trusted" ||

@@ -1,5 +1,5 @@
 import { AccountResponseError, type AccountServiceHandle } from "../account";
-import { requireSession } from "../account/session";
+import { requireOwner } from "../account/session";
 import { isLocalSession } from "../data/local";
 import { AccountError } from "../domain/contracts";
 import type { AccountSession } from "../domain/contracts";
@@ -122,7 +122,7 @@ export class EcosystemSync {
   }
   private guard() {
     if (this.closed) throw new Error("Sync stopped.");
-    requireSession(this.identity.accountId, this.identity.deviceId);
+    requireOwner(this.identity.accountId, this.identity.deviceId);
   }
   private request = async <T>(
     path: string,
