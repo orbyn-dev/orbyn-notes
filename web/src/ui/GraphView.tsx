@@ -156,6 +156,7 @@ export function GraphView({
     [goTo, setGoTo] = useState<{ noteId: string; serial: number } | null>(null),
     [settling, setSettling] = useState(false);
   const step = useRef(-1);
+  const searchSerial = useRef(0);
   useEffect(() => {
     memory.resume = null;
   }, [memory]);
@@ -236,7 +237,7 @@ export function GraphView({
             event.preventDefault();
             step.current = (step.current + 1) % found.length;
             const { noteId } = model!.notes[found[step.current]!]!;
-            setGoTo((value) => ({ noteId, serial: (value?.serial ?? 0) + 1 }));
+            setGoTo({ noteId, serial: ++searchSerial.current });
           } else if (event.key === "Escape" && (query || finding)) {
             event.preventDefault();
             event.stopPropagation();
