@@ -340,3 +340,15 @@ it.each([
   expect(screen.getByRole("heading", { name: title })).toBeVisible();
   expect(screen.getByRole("button", { name: action })).toBeVisible();
 });
+it("keeps Quick note locked when it cannot read the workspace choice", async () => {
+  fixture.quick = true;
+  localStorage.setItem(KEY, "second");
+  const read = Storage.prototype.getItem;
+  vi.spyOn(Storage.prototype, "getItem").mockImplementation(function (this: Storage, key) {
+    if (key === KEY) throw new Error("denied");
+    return read.call(this, key);
+  });
+  render(<App />);
+  await screen.findByText("Quick note locked");
+  expect(fixture.events).toEqual([]);
+});
