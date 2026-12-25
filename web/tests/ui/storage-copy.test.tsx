@@ -29,7 +29,7 @@ it.each([false, true])("uses runtime storage guidance in Data and export without
   expect(await screen.findByText(desktop
     ? "Local only. Clearing this app’s data removes your notes. Export a copy first."
     : "Local only. Clearing browser data removes your notes. Export a copy first.")).toBeVisible();
-  expect(screen.getByRole("button", { name: desktop ? "Erase this app’s data" : "Erase this browser" })).toBeVisible();
+  expect(screen.getByRole("button", { name: desktop ? "Erase this workspace" : "Erase this browser" })).toBeVisible();
   expect(erase).not.toHaveBeenCalled();
 });
 
