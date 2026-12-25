@@ -1,17 +1,18 @@
 // @vitest-environment node
-import { IDBObjectStore } from "fake-indexeddb";
+import { IDBFactory, IDBObjectStore } from "fake-indexeddb";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { lock } from "../../../src/account/session";
-import { withSync } from "../../../src/accountSync/record";
+import { withAccountEngine, withSync } from "../../../src/accountSync/record";
 import {
+  forgetTrustCheck,
   NotTrustedError,
   pinTrusted,
   verifyAccountDevices,
 } from "../../../src/accountSync/trust";
 import { contentZone } from "../../../src/accountSync/zones";
-import { readRecord, type DeviceRecord } from "../../../src/data/database";
+import { mutateRecord, readRecord, type DeviceRecord } from "../../../src/data/database";
 import type { NewKeyEnvelope } from "../../../src/generated/contracts/NewKeyEnvelope";
-import { DeviceKeys } from "../../../src/generated/wasm/orbyn_wasm.js";
+import { DeviceKeys, SyncEngine } from "../../../src/generated/wasm/orbyn_wasm.js";
 import { createRig, loadWasm, type Rig, type RigDevice } from "./rig";
 
 const WORKSPACE = "33333333-3333-4333-8333-333333333333";
@@ -76,7 +77,7 @@ describe("account device trust", () => {
     await verify(rig, a);
     await rig.remove(b, c);
     await rig.as(a, async () => {
-      // Notes closes right after the library's engine was saved.
+      // Notes closes right after the library's engine was saved: nothing else may still need saving.
       const put = IDBObjectStore.prototype.put;
       let saved = false;
       const spy = vi
@@ -86,13 +87,83 @@ describe("account device trust", () => {
           saved = key === a.session.email;
           return put.call(this, value, key);
         });
-      await expect(
-        verifyAccountDevices(a.session, structuredClone(rig.list)),
-      ).rejects.toThrow("Notes closed.");
+      await verifyAccountDevices(a.session, structuredClone(rig.list));
       spy.mockRestore();
       expect(saved).toBe(true);
     });
     expect((await verify(rig, a, before)).ids).toEqual(idsOf(a, b));
+  });
+
+  it("does not trust a removed device again when two windows check at once", async () => {
+    const rig = await createRig(3);
+    const [a, b, c] = rig.devices as [RigDevice, RigDevice, RigDevice];
+    const before = structuredClone(rig.list);
+    await rig.remove(b, c);
+    const after = structuredClone(rig.list);
+    // The older check may finish its saves at any point around the newer one.
+    for (let pause = 1; pause <= 4; pause++) {
+      const storage = new IDBFactory();
+      const window = { ...a, storage };
+      const home = await rig.as(a, () =>
+        readRecord<DeviceRecord>("devices", a.session.email),
+      );
+      await rig.as(window, async () => {
+        await mutateRecord("devices", a.session.email, () => home);
+        // Every step unlocks the account's keys first: let the newer check run there.
+        const sign = crypto.subtle.sign.bind(crypto.subtle);
+        let steps = 0;
+        let nested = false;
+        const spy = vi
+          .spyOn(crypto.subtle, "sign")
+          .mockImplementation(async (...args: Parameters<typeof sign>) => {
+            if (!nested && ++steps === pause) {
+              nested = true;
+              await verifyAccountDevices(a.session, after);
+              nested = false;
+            }
+            return sign(...args);
+          });
+        await verifyAccountDevices(a.session, before);
+        spy.mockRestore();
+        if (steps < pause) await verifyAccountDevices(a.session, after);
+        const replayed = await verifyAccountDevices(a.session, before);
+        expect(replayed.ids, `paused at step ${pause}`).toEqual(idsOf(a, b));
+      });
+    }
+  });
+
+  it("does not reuse an answer after the library engine was told to forget it", async () => {
+    const rig = await createRig(3);
+    const [a, b, c] = rig.devices as [RigDevice, RigDevice, RigDevice];
+    const before = structuredClone(rig.list);
+    await verify(rig, a);
+    await rig.remove(b, c);
+    // The older sync test learns of the removal without this function.
+    await rig.as(a, () => forgetTrustCheck(a.session));
+    await rig.home(a, (engine) => engine.verifyDevices(JSON.stringify(rig.list)));
+    expect((await verify(rig, a, before)).ids).toEqual(idsOf(a, b));
+  });
+
+  it("saves a removal that only makes sense later", async () => {
+    const rig = await createRig(3);
+    const [a, b, c] = rig.devices as [RigDevice, RigDevice, RigDevice];
+    const old = structuredClone(rig.list);
+    // `late` removes C, but A does not know `late` yet.
+    const late = (await createRig(1)).devices[0]!;
+    const keys = DeviceKeys.create();
+    const lateDevice = { ...late.device, signing_key: keys.signingKey(), agreement_key: keys.agreementKey() };
+    const engine = SyncEngine.create(keys, a.session.accountId, lateDevice.id);
+    const signed = JSON.parse(engine.signRemoval(JSON.stringify(c.device)));
+    rig.list.devices = [a.device, b.device, lateDevice];
+    rig.list.removals = [
+      { device_id: c.device.id, signing_key: c.device.signing_key, agreement_key: c.device.agreement_key, removed_by: lateDevice.id, ...signed },
+    ];
+    await verify(rig, a);
+    await rig.home(a, (e) =>
+      e.pinDevice(lateDevice.id, lateDevice.signing_key, lateDevice.agreement_key),
+    );
+    expect((await verify(rig, a)).ids).toEqual([...idsOf(a, b), lateDevice.id].sort());
+    expect((await verify(rig, a, old)).ids).toEqual(idsOf(a, b));
   });
 
   it("does not rewrite the library for an answer it already checked", async () => {
@@ -140,6 +211,28 @@ describe("account device trust", () => {
     await expect(verify(alone, fresh)).rejects.toBeInstanceOf(NotTrustedError);
     alone.list.devices = [fresh.device];
     expect((await verify(alone, fresh)).ids).toEqual(idsOf(fresh));
+  });
+
+  it("saves nothing when Notes locks just before the save", async () => {
+    const rig = await createRig(2);
+    const [a] = rig.devices as [RigDevice];
+    const before = await generation(rig, a);
+    await rig.as(a, async () => {
+      let reads = 0;
+      const get = IDBObjectStore.prototype.get;
+      const spy = vi
+        .spyOn(IDBObjectStore.prototype, "get")
+        .mockImplementation(function (this: IDBObjectStore, key) {
+          if (++reads === 2) lock();
+          return get.call(this, key);
+        });
+      await expect(
+        withAccountEngine(a.session, () => null, () => ({})),
+      ).rejects.toMatchObject({ code: "locked" });
+      expect(reads).toBe(2);
+      spy.mockRestore();
+    });
+    expect(await generation(rig, a)).toBe(before);
   });
 
   it("saves nothing when Notes locks meanwhile", async () => {

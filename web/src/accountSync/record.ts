@@ -65,7 +65,7 @@ async function unlocked<T>(
     secret.fill(0);
   }
 }
-function isHome(record: DeviceRecord, owner: AccountSession): boolean {
+export function isHome(record: DeviceRecord, owner: AccountSession): boolean {
   return (
     record.accountId === owner.accountId && record.deviceId === owner.deviceId
   );
@@ -138,11 +138,15 @@ export function withSync<T>(
  * Runs against the account's own engine, kept with the first library. It is the
  * only one that saw approvals, so it alone decides trust. Never started again:
  * a snapshot that can't be opened here is the person's notes.
+ *
+ * With `save`, the engine and the record changes it returns are saved in one
+ * step. For trust only: a caller that stages records must first check that the
+ * library is writable, as `workspaces/catalog.ts` does.
  */
 export function withAccountEngine<T>(
   owner: AccountSession,
   run: (engine: SyncEngine) => T,
-  mode: "read" | "write",
+  save?: (result: T) => Pick<DeviceRecord, "trustCheck">,
 ): Promise<T> {
   return unlocked(owner, async ({ keys, secret, guard }) => {
     let result!: T;
@@ -154,19 +158,19 @@ export function withAccountEngine<T>(
         : SyncEngine.create(keys, owner.accountId, owner.deviceId);
       try {
         result = run(engine);
-        return mode === "read"
-          ? record
-          : {
+        return save
+          ? {
               ...record,
+              ...save(result),
               snapshot: engine.snapshot(secret),
               generation: record.generation + 1,
-            };
+            }
+          : record;
       } finally {
         engine.free();
       }
     };
-    if (mode === "write")
-      await mutateRecord<DeviceRecord>("devices", owner.email, apply);
+    if (save) await mutateRecord<DeviceRecord>("devices", owner.email, apply);
     else apply(await readRecord<DeviceRecord>("devices", owner.email));
     return result;
   });

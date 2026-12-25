@@ -1,3 +1,12 @@
+export type TrustCheck = {
+  /** Of the server's whole answer. */
+  hash: string;
+  deviceId: string;
+  /** Verified devices, sorted. */
+  ids: string[];
+  /** Every device the answer called trusted was verified. */
+  complete: boolean;
+};
 export type DeviceRecord = {
   email: string;
   /** Extra workspaces only: the account or local library ID that owns this record. */
@@ -9,6 +18,8 @@ export type DeviceRecord = {
   snapshot?: Uint8Array;
   generation: number;
   verifiedTrust?: boolean;
+  /** Account sync's last device check, saved in the same step as the trust it describes. */
+  trustCheck?: TrustCheck;
   approvalCheckpointId?: string;
   confirmedApprovalId?: string;
 };

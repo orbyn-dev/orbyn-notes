@@ -1,4 +1,5 @@
 // @vitest-environment node
+import { IDBObjectStore } from "fake-indexeddb";
 import { afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { establish, lock } from "../../../src/account/session";
 import { syncRecordKey, withSync, type SyncRecord } from "../../../src/accountSync/record";
@@ -12,7 +13,7 @@ import {
   type DeviceRecord,
 } from "../../../src/data/database";
 import { openLocalSession } from "../../../src/data/local";
-import { DeviceKeys, type SyncEngine } from "../../../src/generated/wasm/orbyn_wasm.js";
+import { DeviceKeys, SyncEngine } from "../../../src/generated/wasm/orbyn_wasm.js";
 import { createRig, loadWasm, type RigDevice } from "./rig";
 
 const WORKSPACE = "33333333-3333-4333-8333-333333333333";
@@ -169,7 +170,7 @@ describe("sync records", () => {
     });
   });
 
-  it("keep a record that some other failure stopped it from reading", async () => {
+  it("keep a record that names another owner", async () => {
     const rig = await createRig(1);
     const [a] = rig.devices as [RigDevice];
     await rig.as(a, async () => {
@@ -181,6 +182,43 @@ describe("sync records", () => {
         withSync(a.session, "account", put("two", "New"), "write"),
       ).rejects.toMatchObject({ code: "sync_unavailable" });
       expect(await readRecord("devices", key)).toEqual(before);
+    });
+  });
+
+  it("keep a record the engine refuses for a reason other than damage", async () => {
+    const rig = await createRig(1);
+    const [a] = rig.devices as [RigDevice];
+    await rig.as(a, async () => {
+      await withSync(a.session, "account", put("one", "Work"), "write");
+      const before = await stored(a);
+      const spy = vi.spyOn(SyncEngine, "restore").mockImplementation(() => {
+        throw new Error("unsupported: saved by a newer version");
+      });
+      await expect(
+        withSync(a.session, "account", put("two", "New"), "write"),
+      ).rejects.toThrow("unsupported");
+      spy.mockRestore();
+      expect(await stored(a)).toEqual(before);
+    });
+  });
+
+  it("save nothing when Notes locks just before the save", async () => {
+    const rig = await createRig(1);
+    const [a] = rig.devices as [RigDevice];
+    await rig.as(a, async () => {
+      const key = syncRecordKey(a.session.accountId, "account");
+      const get = IDBObjectStore.prototype.get;
+      const spy = vi
+        .spyOn(IDBObjectStore.prototype, "get")
+        .mockImplementation(function (this: IDBObjectStore, wanted) {
+          if (wanted === key) lock();
+          return get.call(this, wanted);
+        });
+      await expect(
+        withSync(a.session, "account", put("one", "Work"), "write"),
+      ).rejects.toMatchObject({ code: "locked" });
+      spy.mockRestore();
+      expect(await stored(a)).toBeUndefined();
     });
   });
 

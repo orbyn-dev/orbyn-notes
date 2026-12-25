@@ -1,8 +1,16 @@
+import { requireOwner } from "../account/session";
+import {
+  mutateRecord,
+  readRecord,
+  UNCHANGED_RECORD,
+  type DeviceRecord,
+  type TrustCheck,
+} from "../data/database";
 import type { SyncEngine } from "../data/engine";
 import type { AccountSession } from "../domain/contracts";
 import type { Device } from "../generated/contracts/Device";
 import type { DeviceList } from "../generated/contracts/DeviceList";
-import { withAccountEngine, withSync } from "./record";
+import { isHome, withAccountEngine } from "./record";
 
 /** The devices the account's own engine vouches for. */
 export type Trusted = {
@@ -19,29 +27,6 @@ export class NotTrustedError extends Error {
   }
 }
 
-const LOCAL_ZONE = "notes-sync-local-v1";
-const RECORD = "devices";
-const RECORD_TYPE = "notes_sync_devices";
-/** The last answer checked. `ids` is reused only while every listed device was trusted. */
-type Checked = { hash: string; ids: string[]; complete: boolean };
-
-function readChecked(engine: SyncEngine): Checked | null {
-  const raw = engine.record(LOCAL_ZONE, RECORD);
-  return raw
-    ? ((JSON.parse(raw).fields?.checked?.value as Checked | null) ?? null)
-    : null;
-}
-function saveChecked(engine: SyncEngine, value: Checked | null): void {
-  engine.createZoneKey(LOCAL_ZONE);
-  engine.stage(
-    LOCAL_ZONE,
-    RECORD_TYPE,
-    RECORD,
-    JSON.stringify({
-      checked: { value, stamp: JSON.parse(engine.tick(Date.now())) },
-    }),
-  );
-}
 async function hashOf(text: string): Promise<string> {
   const digest = await crypto.subtle.digest(
     "SHA-256",
@@ -50,6 +35,26 @@ async function hashOf(text: string): Promise<string> {
   return [...new Uint8Array(digest)]
     .map((byte) => byte.toString(16).padStart(2, "0"))
     .join("");
+}
+
+async function lastCheck(owner: AccountSession): Promise<TrustCheck | undefined> {
+  requireOwner(owner.accountId, owner.deviceId);
+  const record = await readRecord<DeviceRecord>("devices", owner.email);
+  requireOwner(owner.accountId, owner.deviceId);
+  return record &&
+    isHome(record, owner) &&
+    record.trustCheck?.deviceId === owner.deviceId
+    ? record.trustCheck
+    : undefined;
+}
+/** For code that changes the account engine's trust without `verifyAccountDevices`. Call it first. */
+export function forgetTrustCheck(owner: AccountSession): Promise<void> {
+  return mutateRecord<DeviceRecord>("devices", owner.email, (record) => {
+    requireOwner(owner.accountId, owner.deviceId);
+    if (!record?.trustCheck) return UNCHANGED_RECORD;
+    const { trustCheck: _checked, ...rest } = record;
+    return rest;
+  });
 }
 
 /**
@@ -63,31 +68,27 @@ export async function verifyAccountDevices(
   const text = JSON.stringify(answer);
   const hash = await hashOf(text);
   const listed = answer.devices.filter(({ state }) => state === "trusted");
-  const last = await withSync(owner, "account", readChecked, "read");
-  const known = last?.hash === hash;
-  let ids = last?.ids ?? [];
-  if (!known || !last.complete) {
-    // Cleared first: if Notes closes after the next save, an older answer must be checked again.
-    if (last && !known)
-      await withSync(owner, "account", (e) => saveChecked(e, null), "write");
-    // Saving rewrites the whole library snapshot, so an answer seen before is only read.
-    ids = await withAccountEngine(
-      owner,
-      (engine) => (JSON.parse(engine.verifyDevices(text)) as string[]).sort(),
-      known ? "read" : "write",
-    );
-    if (!known)
-      await withSync(
-        owner,
-        "account",
-        (engine) =>
-          saveChecked(engine, {
-            hash,
-            ids,
-            complete: listed.every(({ id }) => ids.includes(id)),
-          }),
-        "write",
-      );
+  const verify = (engine: SyncEngine) =>
+    (JSON.parse(engine.verifyDevices(text)) as string[]).sort();
+  // The result and the trust behind it are saved in one step. Separately, a slower window
+  // could put back an older answer's result after another one learned of a removal.
+  const verifyAndSave = () =>
+    withAccountEngine(owner, verify, (ids) => ({
+      trustCheck: {
+        hash,
+        deviceId: owner.deviceId,
+        ids,
+        complete: listed.every(({ id }) => ids.includes(id)),
+      },
+    }));
+  const last = await lastCheck(owner);
+  let ids: string[];
+  if (last?.hash !== hash) ids = await verifyAndSave();
+  else if (last.complete) ids = last.ids;
+  else {
+    // Saving rewrites the whole library snapshot, so it is done only for a new result.
+    ids = await withAccountEngine(owner, verify);
+    if (ids.join() !== last.ids.join()) ids = await verifyAndSave();
   }
   const devices = listed.filter(({ id }) => ids.includes(id));
   if (
