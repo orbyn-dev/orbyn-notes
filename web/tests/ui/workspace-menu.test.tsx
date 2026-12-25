@@ -1,3 +1,4 @@
+import { lock } from "../../src/account/session";
 import { useLayoutEffect, useState } from "react";
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
@@ -119,6 +120,8 @@ it("switches, closes, returns focus and announces the workspace", async () => {
   expect(screen.queryByRole("menu")).toBeNull();
   expect(trigger("Mobile app")).toHaveFocus();
   expect(screen.getByText("Switched to Mobile app")).toHaveAttribute("role", "status");
+  act(() => lock(false));
+  expect(screen.queryByText(/^Switched to/)).toBeNull();
 });
 it("closes without switching when the open workspace is chosen", async () => {
   await openMenu();
@@ -166,6 +169,8 @@ it("reports a failed switch after the menu was closed", async () => {
   fireEvent.keyDown(document.activeElement!, { key: "Escape" });
   await act(async () => fail(new Error("damaged")));
   expect(screen.getByText(/Couldn’t open Mobile app/)).toBeVisible();
+  act(() => lock(false));
+  expect(screen.queryByText(/Couldn’t open Mobile app/)).toBeNull();
 });
 it("creates a workspace and opens it", async () => {
   await openMenu();
@@ -220,4 +225,14 @@ it("closes the name field before the menu, and leaves its keys alone", async () 
   expect(screen.getByRole("menuitem", { name: "New workspace" })).toHaveFocus();
   fireEvent.keyDown(document.activeElement!, { key: "Escape" });
   expect(screen.queryByRole("menu")).toBeNull();
+});
+it("ignores a delayed switch failure after lock", async () => {
+  await openMenu();
+  let fail = (_error: Error) => {};
+  actions.switchTo.mockReturnValue(new Promise((_, reject) => (fail = reject)));
+  fireEvent.click(row("Mobile app"));
+  fireEvent.keyDown(document.activeElement!, { key: "Escape" });
+  act(() => lock(false));
+  await act(async () => fail(new Error("damaged")));
+  expect(screen.queryByText(/Couldn’t open Mobile app/)).toBeNull();
 });
