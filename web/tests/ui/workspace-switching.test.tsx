@@ -18,6 +18,7 @@ const fixture = vi.hoisted(() => ({
   released: vi.fn(async () => {}),
   revoke: vi.fn(),
   created: [] as { id: string; name: string }[],
+  listFails: false,
 }));
 const owner: AccountSession = {
   accountId: "first",
@@ -51,11 +52,14 @@ vi.mock("../../src/data", () => ({
   },
 }));
 vi.mock("../../src/workspaces/catalog", () => ({
-  listWorkspaces: async () => [
-    { id: "first", name: "My notes" },
-    { id: "second", name: "Work" },
-    ...fixture.created,
-  ],
+  listWorkspaces: async () => {
+    if (fixture.listFails) throw new Error("unreadable");
+    return [
+      { id: "first", name: "My notes" },
+      { id: "second", name: "Work" },
+      ...fixture.created,
+    ];
+  },
   createWorkspace: async (_owner: AccountSession, name: string) => {
     const entry = { id: "third", name };
     fixture.created.push(entry);
@@ -117,7 +121,7 @@ vi.mock("../../src/ui/QuickNoteWindow", () => ({
 }));
 import { App } from "../../src/App";
 import { lock } from "../../src/account/session";
-import { protectOperations } from "../../src/desktop/closeGuard";
+import { protectOperations, registerCloseGuard } from "../../src/desktop/closeGuard";
 
 const props = () =>
   fixture.props as {
@@ -142,6 +146,7 @@ beforeEach(() => {
     mounts: 0,
     events: [],
     created: [],
+    listFails: false,
   });
   fixture.fail.clear();
   vi.clearAllMocks();
@@ -177,9 +182,26 @@ it.each(["gone", "second"])(
     localStorage.setItem(KEY, id);
     fixture.fail.add("second");
     await start();
-    expect(localStorage.getItem(KEY)).toBe("first");
+    expect(localStorage.getItem(KEY)).toBeNull();
   },
 );
+it("falls back even when storage is full", async () => {
+  localStorage.setItem(KEY, "gone");
+  vi.spyOn(Storage.prototype, "setItem").mockImplementation(() => {
+    throw new Error("full");
+  });
+  await start();
+  expect(localStorage.getItem(KEY)).toBeNull();
+});
+it("opens nothing when Quick note would still use the other workspace", async () => {
+  localStorage.setItem(KEY, "gone");
+  vi.spyOn(Storage.prototype, "removeItem").mockImplementation(() => {
+    throw new Error("denied");
+  });
+  render(<App />);
+  await screen.findByRole("heading", { name: "Notes can’t open yet" });
+  expect(fixture.events).toEqual(["open first", "close first"]);
+});
 it("keeps the browser on its one library", async () => {
   fixture.desktop = false;
   localStorage.setItem(KEY, "second");
@@ -204,6 +226,16 @@ it("creates a workspace and switches to it", async () => {
   await act(() => controls.create("Client"));
   expect(screen.getByText("Open: third")).toBeVisible();
   expect(props().workspaces!.items.map((row) => row.name)).toContain("Client");
+});
+it("keeps a saved name when the list cannot be read again", async () => {
+  const controls = await start();
+  fixture.listFails = true;
+  await act(async () => {
+    await controls.create("Client");
+  });
+  expect(props().workspaces!.items.at(-1)).toEqual({ id: "third", name: "Client" });
+  await act(() => props().workspaces!.rename("second", " Office "));
+  expect(props().workspaces!.items[1]).toEqual({ id: "second", name: "Office" });
 });
 async function staysPut(controls: WorkspaceControls, message: string) {
   await act(() =>
@@ -240,9 +272,15 @@ it("stays put while a save is still running", async () => {
     ["save"],
   );
   const saving = store.save();
-  await staysPut(controls, "unsaved changes");
+  await staysPut(controls, "still working");
   finish();
   await saving;
+});
+it("stays put while a draft is unsaved", async () => {
+  const controls = await start();
+  const release = registerCloseGuard(() => false);
+  await staysPut(controls, "unsaved changes");
+  release();
 });
 it("opens nothing when Notes locks during a switch", async () => {
   const controls = await start();

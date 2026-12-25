@@ -10,7 +10,9 @@ export function lastWorkspace(ownerId: string): string | null {
 }
 export function rememberWorkspace(ownerId: string, id: string): boolean {
   try {
-    localStorage.setItem(KEY + ownerId, id);
+    // No entry means the first workspace, and removing one works when storage is full.
+    if (id === ownerId) localStorage.removeItem(KEY + ownerId);
+    else localStorage.setItem(KEY + ownerId, id);
     return true;
   } catch {
     return false;
