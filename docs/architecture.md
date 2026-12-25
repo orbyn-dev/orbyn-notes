@@ -171,6 +171,17 @@ Only reorder receipts receive the bounded allowance for all catalog tag IDs;
 other unknown fields, actions and invalid values still fail closed. Opening an
 existing library does not rewrite its encrypted snapshot.
 
+Separate workspaces are storage only for now; no screen opens or lists them yet.
+Each extra workspace has its own `devices` record, keys and snapshot under
+`orbyn-notes:workspace:<uuid>`, owned by one account ID or the local library ID.
+Its library identity uses the workspace ID as `accountId`, so stores, channels,
+links, search and Journal encryption stay apart without a second identity type.
+The existing library is the first workspace and is not migrated. The list of names
+is encrypted in that library's snapshot, in zone `notes-workspaces-v1`; erasing the
+library keeps it. `openWorkspace` checks the owner and admits the workspace for the
+active trusted session only. Any lock or change of owner revokes it. Workspaces do
+not sync.
+
 The account-scoped `CollectionsStore` owns `notes-collections-v1/workspace`. Study,
 the sealed Journal envelope and Clips share its epoch/revision CAS and one writer.
 Collection schema3 supports anchored Study sources alongside legacy sources;

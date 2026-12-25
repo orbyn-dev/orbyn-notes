@@ -1,8 +1,10 @@
-import type { AccountSession } from "../domain/contracts";
+import type { AccountIdentity, AccountSession } from "../domain/contracts";
 import { AccountError } from "../domain/contracts";
 let active: AccountSession | null = null;
 let version = 0;
 let locking = false;
+// Extra workspaces the active session opened: workspace ID to its device ID.
+const admitted = new Map<string, string>();
 const listeners = new Set<() => void>();
 const completedListeners = new Set<() => void>();
 const channel =
@@ -41,6 +43,7 @@ export function lockVersion(): number {
 export function lock(broadcast = true): void {
   version++;
   active = null;
+  admitted.clear();
   for (const listener of listeners) listener();
   if (!locking) {
     for (const listener of completedListeners) listener();
@@ -70,12 +73,33 @@ export function onLock(listener: () => void): () => void {
   listeners.add(listener);
   return () => listeners.delete(listener);
 }
+/** Lets the active trusted owner use one extra workspace until the next lock. */
+export function admitWorkspace(
+  owner: AccountIdentity,
+  workspace: AccountIdentity,
+): void {
+  if (
+    active?.accountId !== owner.accountId ||
+    active.deviceId !== owner.deviceId ||
+    active.deviceState !== "trusted"
+  )
+    throw new AccountError("locked", "Open Notes again to use this workspace.");
+  if (workspace.accountId !== owner.accountId)
+    admitted.set(workspace.accountId, workspace.deviceId);
+}
+/** For account sync, which extra workspaces must never use. */
+export function requireOwner(accountId: string, deviceId: string): void {
+  requireSession(accountId, deviceId);
+  if (active?.accountId !== accountId)
+    throw new AccountError("locked", "This workspace does not sync.");
+}
 export function requireSession(accountId: string, deviceId: string): void {
   if (
-    !active ||
-    active.accountId !== accountId ||
-    active.deviceId !== deviceId ||
-    active.deviceState !== "trusted"
+    active?.deviceState !== "trusted" ||
+    !(
+      (active.accountId === accountId && active.deviceId === deviceId) ||
+      admitted.get(accountId) === deviceId
+    )
   )
     throw new AccountError(
       "locked",
