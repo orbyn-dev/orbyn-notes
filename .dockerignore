@@ -3,7 +3,8 @@
 node_modules
 web/node_modules
 web/dist
-web/src-tauri
+web/src-tauri/**
+!web/src-tauri/tauri.conf.json
 target
 coverage
 test-results
