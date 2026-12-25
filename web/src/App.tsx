@@ -56,7 +56,11 @@ async function openStartingLibrary(owner: AccountSession, quick: boolean): Promi
     } catch (error) {
       if (quick) throw error;
       const first = await openLibrary(owner, owner.accountId);
-      rememberWorkspace(owner.accountId, owner.accountId);
+      // Quick note would still open the other workspace, so do not split the two windows.
+      if (!rememberWorkspace(owner.accountId, owner.accountId)) {
+        first.sync.close();
+        throw error;
+      }
       return first;
     }
   }
@@ -193,8 +197,11 @@ function AppContent({ quick = false, onUseWithoutAccount }: { quick?: boolean; o
   async function switchWorkspace(owner: AccountSession, id: string) {
     if (id === library?.accountId) return;
     const requireFinished = () => {
-      if (checkClose() !== "allowed")
-        throw new SwitchBlocked("Finish or discard your unsaved changes before leaving.");
+      const state = checkClose();
+      if (state !== "allowed")
+        throw new SwitchBlocked(state === "working"
+          ? "Notes is still working. Wait for it to finish before leaving."
+          : "Finish or discard your unsaved changes before leaving.");
     };
     if (switching.current) throw new Error("Notes is already changing workspace.");
     requireFinished();
@@ -231,10 +238,11 @@ function AppContent({ quick = false, onUseWithoutAccount }: { quick?: boolean; o
   }
   function workspaceControls(owner: AccountSession, current: AccountSession): WorkspaceControls | null | undefined {
     if (!workspaces) return workspaces;
-    const refresh = async () => {
+    // The change is already saved here, so a failed read must not report it as failed.
+    const refresh = async (saved: (entries: readonly WorkspaceEntry[]) => readonly WorkspaceEntry[]) => {
       const { listWorkspaces } = await import("./workspaces/catalog");
-      const entries = await listWorkspaces(owner);
-      if (activeSession.current === owner) setWorkspaces(entries);
+      const entries = await listWorkspaces(owner).catch(() => null);
+      if (activeSession.current === owner) setWorkspaces((shown) => entries ?? (shown && saved(shown)));
     };
     return {
       currentId: current.accountId,
@@ -243,13 +251,13 @@ function AppContent({ quick = false, onUseWithoutAccount }: { quick?: boolean; o
       async create(name) {
         const { createWorkspace } = await import("./workspaces/catalog");
         const entry = await createWorkspace(owner, name);
-        await refresh();
+        await refresh((entries) => [...entries, entry]);
         return entry;
       },
       async rename(id, name) {
         const { renameWorkspace } = await import("./workspaces/catalog");
         await renameWorkspace(owner, id, name);
-        await refresh();
+        await refresh((entries) => entries.map((entry) => entry.id === id ? { id, name: name.trim() } : entry));
       },
     };
   }

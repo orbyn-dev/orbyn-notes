@@ -3,6 +3,7 @@ import {
   admitWorkspace,
   establish,
   lock,
+  requireOwner,
   requireSession,
 } from "../../src/account/session";
 const session = (n: number) => ({
@@ -25,6 +26,16 @@ it("accepts only the admitted workspace and device, beside the owner", () => {
   expect(() => requireSession(workspace.accountId, owner.deviceId)).toThrow();
   expect(() => requireSession(owner.accountId, workspace.deviceId)).toThrow();
   expect(() => requireSession(owner.accountId, owner.deviceId)).not.toThrow();
+});
+it("keeps an admitted workspace out of account sync", () => {
+  establish(owner);
+  admitWorkspace(owner, workspace);
+  expect(() => requireOwner(workspace.accountId, workspace.deviceId)).toThrow(
+    expect.objectContaining({ code: "locked" }),
+  );
+  expect(() => requireOwner(owner.accountId, owner.deviceId)).not.toThrow();
+  lock();
+  expect(() => requireOwner(owner.accountId, owner.deviceId)).toThrow();
 });
 it("revokes admission on lock, even when the same owner returns", () => {
   establish(owner);
