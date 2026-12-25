@@ -8,6 +8,7 @@ export type DeviceRecord = {
   generation: number;
   verifiedTrust?: boolean;
   approvalCheckpointId?: string;
+  confirmedApprovalId?: string;
 };
 export type SignupRecord = {
   email: string;

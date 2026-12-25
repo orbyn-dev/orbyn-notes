@@ -1,3 +1,4 @@
+import { isApple } from "./shortcuts";
 import {
   useCallback,
   useEffect,
@@ -288,7 +289,7 @@ export function NoteEditor({
     formatDraftRef.current = pending;
     setFormatDraftPending(pending);
   }, []);
-  const modifier = /Mac|iPhone|iPad/.test(navigator.platform) ? "⌘" : "Ctrl+";
+  const modifier = isApple() ? "⌘" : "Ctrl+";
   useLayoutEffect(
     () =>
       registerCloseGuard(() => {
@@ -664,13 +665,6 @@ export function NoteEditor({
           </EditorTooltip>
         </span>
       )}
-      <span className="note-header-action">
-        <EditorTooltip label="Share" syntax="Planned">
-          <button type="button" aria-label="Share · Planned" disabled>
-            <Share2 size={15} aria-hidden="true" />
-          </button>
-        </EditorTooltip>
-      </span>
       <Menu
         key={note.id}
         label="Note menu"

@@ -1,6 +1,6 @@
 # Study settings design verification
 
-Issue #71 follows the `settings-study` frame, design revision
+Issue #71 follows the `settings-study` frame in [orbyn-designs](https://github.com/orbyn-dev/orbyn-designs), design revision
 `04977bac78f788f54ddadbe6d47d68960c4e470d`, Notes artifact blob
 `706a8d07e5ccfb77850f4a490ab38e0c90a31a04` (unchanged from the issue's
 original design revision).
@@ -33,8 +33,8 @@ explicitly because the older persistence driver defaults to port 5179.
 The new driver optionally accepts `NOTES_DESIGN_REFERENCE`, a locally supplied
 current design HTML source. With it, computed source label, helper, border,
 field colors and dimensions are compared directly in each theme. Without it,
-only the pinned geometry/typography assertions run. Do not check the private
-artifact into this repository.
+only the pinned geometry/typography assertions run. Do not check external design
+artifacts into this repository.
 
 The design driver checks Light, Dark and Dim at actual CSS viewport widths
 1160, 640, 390 and 320px, contiguous row bounds, designed order, keyboard

@@ -66,6 +66,7 @@ function library(): NotesLibrary {
     createTag: vi.fn(),
     renameTag: vi.fn(),
     recolorTag: vi.fn(),
+    setTagPinned: vi.fn(),
     mergeTag: vi.fn(),
     deleteTag: vi.fn(),
     history: vi.fn(async () => [version]),

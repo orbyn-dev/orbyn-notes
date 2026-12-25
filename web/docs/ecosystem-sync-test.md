@@ -1,7 +1,9 @@
 # Notes ↔ Planner local sync test
 
 This is an opt-in development build, not a production release. The normal build
-and the account-free workspace retain their existing behavior.
+and the account-free workspace retain their existing behavior. See
+[orbyn-doc](https://github.com/orbyn-dev/orbyn-doc) for product-line setup and
+cross-app architecture.
 
 ## Run
 

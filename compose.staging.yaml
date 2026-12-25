@@ -1,0 +1,49 @@
+# Standalone staging deployment for Orbyn Notes (notes-staging.orbyn.dev).
+# Copy .env.staging.example to .env.staging, then run:
+#   docker compose -f compose.staging.yaml --env-file .env.staging up -d --build
+# To also run the optional Cloudflare Tunnel sidecar:
+#   docker compose -f compose.staging.yaml --env-file .env.staging --profile tunnel up -d --build
+name: orbyn-notes-staging
+
+services:
+  notes:
+    image: orbyn-notes-web:staging
+    build:
+      context: .
+      dockerfile: web/Dockerfile
+      args:
+        VITE_ENGINE_URL: ${VITE_ENGINE_URL:-https://api-staging.orbyn.dev}
+        GIT_SHA: ${NOTES_GIT_SHA:-dev}
+    restart: unless-stopped
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    tmpfs:
+      - /tmp
+    ports:
+      - "127.0.0.1:${NOTES_PORT:-18085}:8080"
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:8080/healthz"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+
+  cloudflared:
+    profiles:
+      - tunnel
+    image: ${CLOUDFLARED_IMAGE:-cloudflare/cloudflared:latest}
+    restart: unless-stopped
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    read_only: true
+    command: ["tunnel", "--no-autoupdate", "run"]
+    environment:
+      TUNNEL_TOKEN: ${CLOUDFLARE_TUNNEL_TOKEN:-}
+      TUNNEL_METRICS: 127.0.0.1:2000
+    depends_on:
+      notes:
+        condition: service_healthy

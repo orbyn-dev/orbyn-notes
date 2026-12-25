@@ -73,9 +73,11 @@ it("returns focus to Import Markdown after the dialog closes", async () => {
   expect(screen.getByRole("button", { name: "Import Markdown" })).toHaveFocus();
 });
 
-it("moves focus to the list heading when an empty-state import finishes", async () => {
+it("retains focus on Import Markdown when importing into an empty library", async () => {
   const { container } = render(<Workspace store={storeWith([])} session={session} onSignOut={async () => {}} />);
-  const trigger = await screen.findByRole("button", { name: "Import notes" });
+  await screen.findByRole("heading", { name: "No notes yet" });
+  expect(container.querySelectorAll(".library-empty button")).toHaveLength(1);
+  const trigger = await screen.findByRole("button", { name: "Import Markdown" });
   trigger.focus();
   fireEvent.click(trigger);
   (document.activeElement as HTMLElement | null)?.blur();
@@ -84,6 +86,6 @@ it("moves focus to the list heading when an empty-state import finishes", async 
   const dialog = await screen.findByRole("dialog", { name: "Import Markdown" });
   fireEvent.click(dialog.querySelector<HTMLButtonElement>("button.primary")!);
   await screen.findByText("Imported 1 note");
-  await waitFor(() => expect(screen.queryByRole("button", { name: "Import notes" })).toBeNull());
-  await waitFor(() => expect(document.activeElement?.tagName).toBe("H1"));
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Import Markdown" })).toBeNull());
+  expect(trigger).toHaveFocus();
 });

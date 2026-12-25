@@ -1,6 +1,6 @@
 # Clips filter chips (#66)
 
-Design reference: revision `9b69f7bfb2e84dd2ed22223adfa34833fb085045`,
+Design reference ([orbyn-designs](https://github.com/orbyn-dev/orbyn-designs)): revision `9b69f7bfb2e84dd2ed22223adfa34833fb085045`,
 Notes blob `706a8d07e5ccfb77850f4a490ab38e0c90a31a04`, frame `read-later`,
 shared `.filters` / `.pill` rules. No design source was copied.
 

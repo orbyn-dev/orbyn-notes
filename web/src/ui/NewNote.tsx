@@ -538,10 +538,6 @@ export function NewNote({
                   </button>
                 ))}
               </div>
-              <p className="new-note-foot">
-                Starters show only while the note is empty. Choosing one fills
-                the page; Undo brings the blank page back.
-              </p>
             </div>
           )}
         </div>
