@@ -147,6 +147,10 @@ describe("Pass 582 surface, semantic colour, typography and shell geometry token
     expect(searchRule).toContain("min-height: 28px;");
     expect(searchRule).toContain("height: 28px;");
     expect(searchRule).toContain("border-radius: 6px;");
+    // Every button centres its content; centred, the hidden label pushes the plus out of the 56px rail.
+    expect(
+      ruleDeclarations(desktopNavCss, '[data-desktop="true"] .desktop-new-note'),
+    ).toContain("justify-content: flex-start;");
     const groupRule = ruleDeclarations(appCss, ".group");
     expect(groupRule).toContain("font-size: 11.5px;");
     expect(groupRule).toContain("font-weight: 600;");

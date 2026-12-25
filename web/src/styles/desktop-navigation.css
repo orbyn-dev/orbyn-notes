@@ -42,7 +42,7 @@
 [data-desktop="true"] .sidebar nav { position: relative; min-height: 0; overflow-y: auto; overflow-x: hidden; }
 [data-desktop="true"] .sidebar nav[data-sidebar-selection-ready="true"] .nav.active { background: transparent; }
 [data-desktop="true"] .desktop-new-note kbd { font-family: "JetBrains Mono", monospace; font-size: 11px; font-variant-ligatures: none; }
-[data-desktop="true"] .desktop-new-note { flex: none; display: flex; align-items: center; gap: 10px; width: 100%; height: 32px; padding: 0 10px; margin-bottom: 12px; border-radius: 8px; background: var(--btn); color: var(--btnt); font-weight: 500; white-space: nowrap; overflow: hidden; }
+[data-desktop="true"] .desktop-new-note { flex: none; display: flex; align-items: center; justify-content: flex-start; gap: 10px; width: 100%; height: 32px; padding: 0 10px; margin-bottom: 12px; border-radius: 8px; background: var(--btn); color: var(--btnt); font-weight: 500; white-space: nowrap; overflow: hidden; }
 [data-desktop="true"] .desktop-new-note kbd { margin-left: auto; opacity: .7; }
 [data-desktop="true"] .sidebar[data-expanded="false"] .desktop-new-note :is(span, kbd) { opacity: 0; }
 
