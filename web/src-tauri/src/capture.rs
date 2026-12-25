@@ -381,7 +381,7 @@ pub fn setup(app: &tauri::AppHandle) -> Result<(), Box<dyn std::error::Error>> {
             .lock()
             .map_err(|_| "Capture state unavailable")?
             .shortcut_error = Some(
-            "Ctrl+Shift+N is unavailable. Open Quick note from the Notes menu or tray instead."
+            "Ctrl+Shift+N is unavailable. Open Quick note from the profile menu or tray instead."
                 .into(),
         );
     }

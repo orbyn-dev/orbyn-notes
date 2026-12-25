@@ -620,15 +620,15 @@ it("initializes persisted reader preferences when Clips opens before the editor 
   localStorage.removeItem("notes.editor.v1");
 });
 it.each([
-  ["Read later", "Nothing in Read later", "Mark a clip Read later to keep it here."],
-  ["Archived", "No archived clips", "Clips you archive appear here."],
-])("words the empty %s filter on its own with no Save a link action", async (label, heading, body) => {
+  ["Read later", "Nothing in Read later", /Mark a clip Read later/],
+  ["Archived", "No archived clips", /Clips you archive/],
+])("words the empty %s filter concisely with no Save a link action", async (label, heading, trimmedCopy) => {
   const f = fixture([{ ...clip, readAt: new Date().toISOString() }]);
   render(<ClipsView store={f.api} />);
   await screen.findByRole("button", { name: /^Unread/ });
   fireEvent.click(screen.getByRole("button", { name: new RegExp(`^${label}`) }));
   expect(screen.getByRole("heading", { name: heading })).toBeInTheDocument();
-  expect(screen.getByText(body)).toBeInTheDocument();
+  expect(screen.queryByText(trimmedCopy)).not.toBeInTheDocument();
   expect(screen.queryByText(/Orbyn does not fetch/)).not.toBeInTheDocument();
   expect(screen.getAllByRole("button", { name: "Save a link" })).toHaveLength(1);
 });

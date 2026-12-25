@@ -113,6 +113,7 @@ function library(overrides: Partial<NotesLibrary> = {}): NotesLibrary {
     createTag: vi.fn(async () => result),
     renameTag: vi.fn(async () => result),
     recolorTag: vi.fn(async () => result),
+    setTagPinned: vi.fn(),
     mergeTag: vi.fn(async () => result),
     deleteTag: vi.fn(async () => result),
     history: vi.fn(async () => []),
@@ -186,6 +187,7 @@ it("keeps an unused stored tag available for filtering", async () => {
   const nav = await screen.findByRole("complementary", { name: "Notes navigation" });
   const tag = await within(nav).findByRole("button", { name: "Trip, 0 notes" });
   expect(within(nav).getByText("Tags", { selector: ".group" })).toBeInTheDocument();
+  expect(within(nav).getByRole("button", { name: "Manage tags" }).compareDocumentPosition(tag) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
   fireEvent.click(tag);
   expect(tag).toHaveAttribute("aria-current", "page");
 });

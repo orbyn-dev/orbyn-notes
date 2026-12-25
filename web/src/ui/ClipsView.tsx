@@ -1041,23 +1041,14 @@ export function ClipsView({
                     ? "No active clips"
                     : "No clips yet"}
           </h2>
-          {filter === "unread" ? (
-            laterCount > 0 && (
-              <>
-                <p>{laterCount} {laterCount === 1 ? "clip" : "clips"} in Read later.</p>
-                <button onClick={() => { setFilter("later"); laterFilter.current?.focus(); }}>Open Read later</button>
-              </>
-            )
-          ) : (
-            <p>
-              {filter === "archived"
-                ? "Clips you archive appear here."
-                : filter === "later"
-                  ? "Mark a clip Read later to keep it here."
-                  : items.length > 0 && active.length === 0
-                    ? "Your saved clips are in Archived."
-                    : "Save a link and any text you want to keep. Orbyn does not fetch the page in this version."}
-            </p>
+          {filter === "all" && items.length > 0 && active.length === 0 && (
+            <p>Your saved clips are in Archived.</p>
+          )}
+          {filter === "unread" && laterCount > 0 && (
+            <>
+              <p>{laterCount} {laterCount === 1 ? "clip" : "clips"} in Read later.</p>
+              <button onClick={() => { setFilter("later"); laterFilter.current?.focus(); }}>Open Read later</button>
+            </>
           )}
           {filter === "all" && (
             <button onClick={openForm} disabled={busy || !!operation.current}>

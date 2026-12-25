@@ -32,7 +32,7 @@ requires CSP and storage-compatibility review rather than a CORS workaround.
   both windows and cancels rather than dropping unsaved work. Quit before replacing
   an executable; single-instance activation otherwise focuses the old process.
 
-Reference: Notes artifact b66f1d8, new-note/new-note-states/new-note-starter,
+Reference: [orbyn-designs](https://github.com/orbyn-dev/orbyn-designs) Notes artifact b66f1d8, new-note/new-note-states/new-note-starter,
 quick-note/quick-note-states/new-note-phone. Planner links remain Planned.
 Undo of an already saved starter clears that same note but retains its record.
 

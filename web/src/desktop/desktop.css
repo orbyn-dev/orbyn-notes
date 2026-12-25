@@ -1,5 +1,5 @@
 .desktop-shell {
-  --desktop-titlebar-height: 42px;
+  --desktop-titlebar-height: 44px;
   position: relative;
   height: 100dvh;
   display: flex;
@@ -9,24 +9,45 @@
 }
 .desktop-titlebar {
   position: absolute; inset: 0 0 auto 0; height: var(--desktop-titlebar-height);
-  display: flex; align-items: center; padding-left: 10px; user-select: none;
+  display: flex; align-items: center; padding-left: 9px; user-select: none;
   background: var(--bg); border-bottom: 1px solid var(--line); z-index: 20;
 }
 .desktop-titlebar button { display: inline-flex; align-items: center; justify-content: center; border: 0; background: transparent; color: var(--t1); padding: 0; }
-.desktop-titlebar .desktop-chrome { height: 28px; min-height: 28px; min-width: 29px; gap: 6px; padding: 0 7px; border-radius: 4px; font-size: 12px; white-space: nowrap; }
+.desktop-titlebar .desktop-chrome { height: 30px; min-height: 30px; min-width: 30px; gap: 6px; padding: 0 7px; border-radius: 7px; font-size: 12px; white-space: nowrap; }
 .desktop-titlebar .desktop-chrome:hover:not(:disabled), .desktop-menu[aria-expanded="true"] { background: var(--raise, var(--sel)); }
-.desktop-titlebar .desktop-chrome:disabled { color: var(--t3); cursor: default; }
+.desktop-titlebar .desktop-chrome:disabled { color: var(--t3); opacity: .6; cursor: default; }
 .desktop-titlebar button:focus-visible { outline-offset: -2px; }
-.desktop-navigation { display: flex; align-items: center; gap: 3px; height: 100%; min-width: 0; max-width: calc(50% - 72px); }
-.desktop-divider { width: 1px; height: 15px; margin: 0 6px; background: var(--line); flex: none; }
-.desktop-breadcrumb { display: flex; align-items: center; gap: 8px; margin-left: 4px; font-size: 12px; min-width: 0; }
-.desktop-breadcrumb .desktop-slash { color: var(--t3); }
-.desktop-breadcrumb strong { font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.desktop-app-name { position: absolute; left: 50%; top: 0; bottom: 0; transform: translateX(-50%); display: flex; align-items: center; gap: 7px; font-size: 12px; font-weight: 500; color: var(--t2); white-space: nowrap; pointer-events: none; }
-.desktop-app-name svg { width: 16px; height: 16px; flex: none; }
-.desktop-menu-anchor { position: relative; margin-left: auto; margin-right: 6px; }
-.desktop-titlebar .desktop-app-menu { position: absolute; right: 0; top: calc(100% + 4px); min-width: 160px; }
-.desktop-titlebar .desktop-app-menu button { justify-content: flex-start; min-height: 30px; height: 30px; padding: 0 9px; }
+.desktop-navigation { display: flex; align-items: center; gap: 2px; height: 100%; min-width: 0; }
+ .desktop-areas { display: flex; align-items: center; gap: 2px; margin-left: 12px; }
+.desktop-titlebar .desktop-area { height: 30px; padding: 0 12px; gap: 8px; border-radius: 8px; color: var(--t3); font-size: 13px; white-space: nowrap; }
+.desktop-titlebar .desktop-area[aria-current="page"] { background: var(--sel); color: var(--t1); font-weight: 500; }
+.desktop-titlebar .desktop-area:hover { background: var(--raise); }
+.desktop-area small { color: var(--t3); font-size: 11.5px; font-weight: 400; font-variant-numeric: tabular-nums; }
+.desktop-logo { position: absolute; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 9px; pointer-events: none; white-space: nowrap; font-size: 14.5px; font-weight: 600; color: var(--t1); }
+.desktop-profile-controls { margin-left: auto; display: flex; align-items: center; gap: 2px; }
+.desktop-profile-anchor { position: relative; }
+.desktop-titlebar .desktop-profile-button { height: 30px; gap: 6px; padding: 0 8px 0 4px; border-radius: 8px; }
+.profile-avatar { display: inline-flex; flex: none; align-items: center; justify-content: center; width: 22px; height: 22px; border-radius: 6px; background: var(--sel); color: var(--t1); }
+.profile-avatar.account { border-radius: 50%; background: #60a5fa; color: #0b0b0b; }
+[data-theme="light"] .profile-avatar.account { border-radius: 50%; background: #3b82f6; }
+.desktop-titlebar .desktop-profile-menu { position: absolute; right: 0; top: calc(100% + 13px); box-sizing: border-box; width: 284px; max-width: min(284px, calc(100vw - 16px)); padding: 6px; }
+.desktop-titlebar .desktop-profile-menu button { width: 100%; height: 32px; justify-content: flex-start; gap: 10px; padding: 0 9px; font-size: 13px; }
+.desktop-profile-menu kbd, .desktop-profile-menu button > span:last-child { margin-left: auto; }
+.profile-identity { display: flex; align-items: center; gap: 10px; padding: 8px; min-width: 0; }
+.profile-identity .profile-avatar { width: 36px; height: 36px; }
+.profile-identity div { min-width: 0; display: flex; flex-direction: column; }
+.profile-identity strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 13px; }
+.profile-identity small, .profile-theme-label { color: var(--t3); font-size: 11.5px; }
+.profile-theme-label { color: var(--t1); font-size: 13px; }
+.profile-theme-row { display: flex; align-items: center; justify-content: space-between; padding: 5px 4px 5px 9px; gap: 8px; }
+.profile-theme-options { display: flex; background: var(--raise); border-radius: 8px; padding: 2px; }
+.desktop-titlebar .profile-theme-options button { width: auto; height: 24px; padding: 0 7px; color: var(--t3); font-size: 12px; border-radius: 6px; }
+.desktop-titlebar .profile-theme-options button[aria-checked="true"] { background: var(--sel); color: var(--t1); }
+.desktop-profile-menu kbd { font-family: "JetBrains Mono", monospace; font-size: 11px; font-variant-ligatures: none; color: var(--t3); }
+.profile-divider { height: 1px; margin: 5px 0; background: var(--line); }
+@media (max-width: 1109px) { .desktop-area:not([aria-current="page"]) > span, .profile-kind { display: none; } .desktop-titlebar .desktop-area { padding: 0 9px; } }
+@media (max-width: 760px) { .desktop-logo { display: none; } }
+@media (forced-colors: active) { .desktop-area[aria-current="page"], .profile-avatar { outline: 1px solid; } }
 .desktop-caption-controls { display: flex; align-self: stretch; flex-shrink: 0; }
 .desktop-caption-controls button { width: 46px; border-radius: 0; }
 .desktop-caption-controls button:hover { background: var(--sel); }
@@ -64,4 +85,6 @@
 .desktop-shell:not([data-settings-open="true"]):has(.desktop-editor-toolbar:not(:empty)) .desktop-sheet-content { margin-top: calc(var(--desktop-titlebar-height) + 44px); }
 .desktop-shell:has(.desktop-editor-toolbar:not(:empty)) .desktop-editor-toolbar { left: var(--desktop-sidebar-width); }
 .desktop-shell[data-sidebar-visible="false"]:has(.desktop-editor-toolbar:not(:empty)) .desktop-editor-toolbar { left: 0; }
-@media (max-width: 700px) { .desktop-app-name { display: none; } .desktop-navigation { max-width: none; } }
+
+
+.desktop-profile-menu kbd[data-apple="true"] { font-family: Geist, sans-serif; font-size: 12px; }

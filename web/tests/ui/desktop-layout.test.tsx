@@ -24,7 +24,7 @@ beforeEach(() => {
     dispose: vi.fn(),
   });
 });
-it("shows branding and disabled navigation on account entry", async () => {
+it("shows titlebar branding and disables navigation on account entry", async () => {
   render(
     <DesktopShell>
       <main>Account entry</main>
@@ -33,6 +33,7 @@ it("shows branding and disabled navigation on account entry", async () => {
   await screen.findByText("Account entry");
   const toolbar = screen.getByRole("banner", { name: "Window toolbar" });
   expect(toolbar).toHaveTextContent("Orbyn Notes");
+  expect(toolbar.querySelector(".desktop-app-name")).toBeNull();
   expect(screen.getByRole("button", { name: /sidebar/ })).toBeDisabled();
   expect(screen.getByRole("button", { name: "Back" })).toBeDisabled();
   expect(screen.getByRole("button", { name: "Minimize window" })).toBeEnabled();
@@ -198,7 +199,7 @@ it("routes titlebar actions and closes the menu with Escape", async () => {
   function Content() {
     const desktop = useDesktop();
     useLayoutEffect(() => {
-      desktop?.setChrome({ title: "Library", canBack: true, canForward: false, back, forward: vi.fn(), newNote, openSettings });
+      desktop?.setChrome({ area: "notes", studyDue: null, openArea: vi.fn(), profile: { kind: "local", label: "Local workspace", initial: "L", status: "Beta \u00b7 On this device only", theme: "system", setTheme: vi.fn(), signOut: vi.fn() }, title: "Library", canBack: true, canForward: false, back, forward: vi.fn(), newNote, openSettings });
       return () => desktop?.setChrome(null);
     }, [desktop?.setChrome]);
     return <main>Workspace content</main>;
@@ -208,10 +209,10 @@ it("routes titlebar actions and closes the menu with Escape", async () => {
   expect(document.querySelector(".desktop-shell")).toHaveAttribute("data-current-view", "Library");
   fireEvent.click(screen.getByRole("button", { name: "Back" }));
   expect(back).toHaveBeenCalledOnce();
-  const trigger = screen.getByRole("button", { name: "App menu" });
+  const trigger = screen.getByRole("button", { name: "Profile menu" });
   fireEvent.click(trigger);
-  fireEvent.click(screen.getByRole("menuitem", { name: "New note" }));
-  expect(newNote).toHaveBeenCalledOnce();
+  fireEvent.click(screen.getByRole("menuitem", { name: /Settings/ }));
+  expect(openSettings).toHaveBeenCalledOnce();
   fireEvent.click(trigger);
   fireEvent.keyDown(document, { key: "Escape" });
   expect(screen.queryByRole("menu")).not.toBeInTheDocument();
@@ -222,7 +223,7 @@ it("hides a retained editor toolbar while Settings is current", async () => {
   function Content() {
     const desktop = useDesktop();
     useLayoutEffect(() => {
-      desktop?.setChrome({ title: "Settings", settingsOpen: true, canBack: false, canForward: false, back: vi.fn(), forward: vi.fn(), newNote: vi.fn(), openSettings: vi.fn() });
+      desktop?.setChrome({ area: "notes", studyDue: null, openArea: vi.fn(), profile: { kind: "local", label: "Local workspace", initial: "L", status: "Beta \u00b7 On this device only", theme: "system", setTheme: vi.fn(), signOut: vi.fn() }, title: "Settings", settingsOpen: true, canBack: false, canForward: false, back: vi.fn(), forward: vi.fn(), newNote: vi.fn(), openSettings: vi.fn() });
       return () => desktop?.setChrome(null);
     }, [desktop?.setChrome]);
     return <main>{desktop?.toolbar && createPortal(<button>Retained editor action</button>, desktop.toolbar)}</main>;
@@ -237,7 +238,7 @@ it("keeps editor actions visible for a note named Settings", async () => {
   function Content() {
     const desktop = useDesktop();
     useLayoutEffect(() => {
-      desktop?.setChrome({ title: "Settings", settingsOpen: false, canBack: false, canForward: false,
+      desktop?.setChrome({ area: "notes", studyDue: null, openArea: vi.fn(), profile: { kind: "local", label: "Local workspace", initial: "L", status: "Beta \u00b7 On this device only", theme: "system", setTheme: vi.fn(), signOut: vi.fn() }, title: "Settings", settingsOpen: false, canBack: false, canForward: false,
         back: vi.fn(), forward: vi.fn(), newNote: vi.fn(), openSettings: vi.fn() });
       return () => desktop?.setChrome(null);
     }, [desktop?.setChrome]);

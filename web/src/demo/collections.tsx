@@ -182,7 +182,6 @@ export function SampleStudy({
             <div className="sample-empty">
               <Check size={24} />
               <h2>Practice complete</h2>
-              <p>You’ve reached the end of this sample deck.</p>
               <button className="primary" onClick={() => onDeck(deck.id)}>
                 Practise again
               </button>
@@ -196,7 +195,6 @@ export function SampleStudy({
         <>
           <div className="sample-section-intro">
             <h2>Your decks</h2>
-            <p className="sample-muted">Try a few practice cards.</p>
           </div>
           <div className="sample-decks">
             {sampleDecks.map((item) => (

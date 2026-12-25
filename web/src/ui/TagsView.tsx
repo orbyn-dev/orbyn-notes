@@ -9,6 +9,7 @@ import type {
 import { registerCloseGuard } from "../desktop/closeGuard";
 import { useRouteHeading, type HeadingPresentation } from "./routeHeadingMotion";
 import { Dialog } from "./primitives";
+import { useDesktop } from "../desktop/DesktopShell";
 import { Menu } from "./Menu";
 import { Hash, Layers, Pencil, Plus, Trash2 } from "./icons";
 import { LibraryActionFeedback, useLibraryAction } from "./libraryAction";
@@ -70,6 +71,7 @@ export function TagsView({
   );
   const dirty = useRef(false);
   const action = useLibraryAction();
+  const desktop = useDesktop();
   const readOnlyRef = useRef(readOnly);
   readOnlyRef.current = readOnly;
   const feedbackAction = {
@@ -204,9 +206,15 @@ export function TagsView({
                 <div role="cell">
                   <Menu
                     label={`Tag menu for ${tag.name}`}
-                    actions={(
-                      ["rename", "color", "merge", "delete"] as const
-                    ).map((kind) => ({
+                    actions={[...(desktop ? [{
+                      label: tag.pinned ? "Unpin from sidebar" : "Pin to sidebar",
+                      icon: <Hash size={13} />,
+                      disabled: readOnly || action.busy || !!action.error,
+                      onSelect: () => action.start(
+                        (id) => library.setTagPinned(tag.id, !tag.pinned, { ...snapshot.token }, id),
+                        onResult,
+                      ),
+                    }] : []), ...(["rename", "color", "merge", "delete"] as const).map((kind) => ({
                       label: {
                         rename: "Rename",
                         color: "Change colour",
@@ -227,7 +235,7 @@ export function TagsView({
                         !!action.error ||
                         (kind === "merge" && active.length < 2),
                       onSelect: () => open(kind, tag),
-                    }))}
+                    }))]}
                   />
                 </div>
               </div>
@@ -235,7 +243,7 @@ export function TagsView({
           })}
         </div>
         {active.length === 0 && (
-          <p className="empty">No tags yet. Create a tag to organize your notes.</p>
+          <p className="empty">No tags yet</p>
         )}
         <p className="tags-delete-note">
           Deleting a tag removes it from its notes. The notes stay.

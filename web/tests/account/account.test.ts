@@ -148,7 +148,7 @@ describe("account adapter using real WASM device keys", () => {
         )
         .mockResolvedValueOnce(
           Response.json({
-            device: { id: response.device_id, state: "pending" },
+            device: { id: response.device_id, state: "pending", current: true },
             approval: null,
           }),
         ),
