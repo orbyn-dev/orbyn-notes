@@ -20,7 +20,7 @@ const reference = {
   titleSize: "13.5px",
   snippetSize: "12.5px",
   statusSize: "12px",
-  iconSize: 13,
+  iconSize: 14,
 };
 const text =
   "Synthetic history entry with a long passage. ".repeat(9) +

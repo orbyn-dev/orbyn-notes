@@ -34,6 +34,7 @@ import { isDesktop } from "../desktop/window";
 import { saveDesktopFile } from "../desktop/files";
 import { Dialog } from "./primitives";
 import { RichEditor, type EditorLinkControl } from "./RichEditor";
+import { ChevronLeft, ChevronRight, LockKeyhole, Sun } from "./icons";
 import { Menu } from "./Menu";
 import { plainText } from "./model";
 import { journalHabitDetails } from "./journalHabitDetails";
@@ -319,19 +320,7 @@ function Credentials({
   return (
     <div className="journal-lock">
       <span className="journal-lock-icon" aria-hidden="true">
-        <svg
-          width="18"
-          height="18"
-          viewBox="0 0 24 24"
-          fill="none"
-          stroke="currentColor"
-          strokeWidth="1.6"
-          strokeLinecap="round"
-          strokeLinejoin="round"
-        >
-          <rect x="5" y="10.5" width="14" height="9.5" rx="2" />
-          <path d="M8 10.5V8a4 4 0 0 1 8 0v2.5" />
-        </svg>
+        <LockKeyhole size={18} />
       </span>
       <h1 ref={headingRef}>{creating ? "Set a Journal passphrase" : "Journal is locked"}</h1>
       <p>
@@ -833,19 +822,7 @@ function JournalWorkspace({
                     onClick={() => selectDay(day.date)}
                   >
                     <span className="journal-history-icon" aria-hidden="true">
-                      <svg
-                        width="13"
-                        height="13"
-                        viewBox="0 0 24 24"
-                        fill="none"
-                        stroke="currentColor"
-                        strokeWidth="1.6"
-                        strokeLinecap="round"
-                        strokeLinejoin="round"
-                      >
-                        <circle cx="12" cy="12" r="3.8" />
-                        <path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4L7 17M17 7l1.4-1.4" />
-                      </svg>
+                      <Sun size={14} />
                     </span>
                     <b>{dayTitle(day.date)}</b>
                     <span className="journal-history-snippet">
@@ -1156,14 +1133,14 @@ function Calendar({
           disabled={year === 1000 && month === 1}
           onClick={() => onMove(-1)}
         >
-          ‹
+          <ChevronLeft size={16} />
         </button>
         <button
           aria-label="Next month"
           disabled={year === 9999 && month === 12}
           onClick={() => onMove(1)}
         >
-          ›
+          <ChevronRight size={16} />
         </button>
       </header>
       <div className="journal-weekdays" aria-hidden="true">

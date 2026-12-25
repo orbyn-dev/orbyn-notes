@@ -28,6 +28,7 @@ import {
   Bookmark,
   List,
   LayoutGrid,
+  CloudOff,
 } from "./icons";
 import type { AccountSession, Note, NotesStore } from "../domain/contracts";
 import { storageCopy } from "./storageCopy";
@@ -2356,7 +2357,7 @@ export function Workspace({
                   setDrawer(false);
                 }}
               >
-                {desktop ? <Hash size={16} strokeWidth={1.5} /> : <Tags size={15} />}
+                {desktop ? <Hash size={16} /> : <Tags size={15} />}
                 <span className="nav-label">{desktop ? "All tags" : "Manage tags"}</span>
                 {desktop && <span>{tags.length}</span>}
               </button>}
@@ -2416,7 +2417,7 @@ export function Workspace({
                   setDrawer(false);
                 }}
               >
-                {desktop ? <Hash size={16} strokeWidth={1.5} /> : <Tags size={15} />}
+                {desktop ? <Hash size={16} /> : <Tags size={15} />}
                 <span className="nav-label">{desktop ? "All tags" : "Manage tags"}</span>
                 {desktop && <span>{tags.length}</span>}
               </button>}
@@ -2444,7 +2445,7 @@ export function Workspace({
             <span>{notes.filter((n) => n.trashedAt).length}</span>
           </button>}
           {!desktop && <p role="status" title={offline ? guidance.offline : guidance.encryptedHelp}>
-            {offline && !syncTest ? <><svg aria-hidden="true" width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round"><path d="M4 4l16 16M8 7.5A5.5 5.5 0 0 1 17.4 10 4 4 0 0 1 19.6 17M15 18H7.5a4 4 0 0 1-1.2-7.8" /></svg> Offline · Local only</> : syncTest ? "◉ Beta · Account sync test" : "◉ Beta · Local only"}
+            {offline && !syncTest ? <><CloudOff size={14} /> Offline · Local only</> : syncTest ? "◉ Beta · Account sync test" : "◉ Beta · Local only"}
           </p>}
           <button
             className="nav"
