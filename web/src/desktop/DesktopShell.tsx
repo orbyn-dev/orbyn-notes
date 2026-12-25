@@ -1,16 +1,20 @@
 import { createContext, useContext, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject, type CSSProperties } from "react";
-import { PanelLeft, Minus, Square, RestoreWindow, X, ChevronLeft, ChevronRight, ChevronDown } from "../ui/icons";
+import { PanelLeft, Minus, Square, RestoreWindow, X, ChevronLeft, ChevronRight, Search, Note, BookOpen, GraduationCap, Bookmark } from "../ui/icons";
+import { NotesMark } from "../ui/NotesMark";
+import type { Theme } from "../ui/primitives";
+import { ProfileMenu } from "./ProfileMenu";
 import { checkClose, lockClosing } from "./closeGuard";
 import { freezeWindow } from "./freeze";
 import { connectWindow, isDesktop, type DesktopWindow } from "./window";
 import "./desktop.css";
-import { NotesMark } from "../ui/NotesMark";
-import { installQuitGuard, openQuickNote } from "./capture";
+import { installQuitGuard } from "./capture";
 import { invoke } from "@tauri-apps/api/core";
 
 export type DesktopLayout = { sidebarWidth: number; sidebarVisible: boolean };
 
-export type DesktopChrome = { title: string; settingsOpen?: boolean; canBack: boolean; canForward: boolean; back: () => void; forward: () => void; openSettings: () => void; newNote: () => void };
+export type DesktopArea = "notes" | "journal" | "study" | "clips";
+export type DesktopProfile = { kind: "local" | "account"; label: string; initial: string; status: string; theme: Theme; setTheme: (theme: Theme) => void; signOut: () => void };
+export type DesktopChrome = { area: DesktopArea | null; studyDue: number | null; openArea: (area: DesktopArea) => void; openSearch?: () => void; profile: DesktopProfile; title: string; settingsOpen?: boolean; canBack: boolean; canForward: boolean; back: () => void; forward: () => void; openSettings: () => void; newNote: () => void };
 
 type Navigation = { expanded: boolean; pinned?: boolean; toggle: () => void };
 type DesktopContextValue = {
@@ -19,6 +23,8 @@ type DesktopContextValue = {
   sidebarPinned: boolean;
   setChrome: (chrome: DesktopChrome | null) => void;
   navigationRef: RefObject<HTMLButtonElement | null>;
+  profileRef: RefObject<HTMLButtonElement | null>;
+  focusArea: (area: DesktopArea) => void;
   setNavigation: (navigation: Navigation | null) => void;
   setLayout: (layout: DesktopLayout | null) => void;
 };
@@ -56,9 +62,8 @@ function NativeShell({ children }: { children: ReactNode }) {
   const [maximized, setMaximized] = useState(false);
   const [layout, setLayout] = useState<DesktopLayout | null>(null);
   const [chrome, setChrome] = useState<DesktopChrome | null>(null);
-  const [menuOpen, setMenuOpen] = useState(false);
-  const menuRef = useRef<HTMLDivElement>(null);
-  const menuButton = useRef<HTMLButtonElement>(null);
+  const profileRef = useRef<HTMLButtonElement>(null);
+  const areaRef = useRef<HTMLElement>(null);
   const [navigation, setNavigation] = useState<Navigation | null>(null);
   const [toolbar, setToolbar] = useState<HTMLDivElement | null>(null);
   const navigationRef = useRef<HTMLButtonElement>(null);
@@ -130,19 +135,10 @@ function NativeShell({ children }: { children: ReactNode }) {
       releaseClose.current = null;
     };
   }, [attempt]);
-  useEffect(() => {
-    if (!menuOpen) return;
-    const outside = (event: PointerEvent) => { if (!menuRef.current?.contains(event.target as Node)) setMenuOpen(false); };
-    const key = (event: KeyboardEvent) => { if (event.key === "Escape") { setMenuOpen(false); menuButton.current?.focus(); } };
-    menuRef.current?.querySelector<HTMLButtonElement>('[role="menuitem"]')?.focus();
-    document.addEventListener("pointerdown", outside);
-    document.addEventListener("keydown", key);
-    return () => { document.removeEventListener("pointerdown", outside); document.removeEventListener("keydown", key); };
-  }, [menuOpen]);
   function run(action: (window: DesktopWindow) => Promise<void>) {
     if (bridge.current) void action(bridge.current).catch(failure);
   }
-  return <DesktopContext.Provider value={{ toolbar, navigationRef, setNavigation, setLayout, setChrome, sidebarExpanded: navigation?.expanded ?? false, sidebarPinned: navigation?.pinned ?? navigation?.expanded ?? false }}>
+  return <DesktopContext.Provider value={{ toolbar, navigationRef, profileRef, focusArea: area => areaRef.current?.querySelector<HTMLButtonElement>(`[data-area="${area}"]`)?.focus(), setNavigation, setLayout, setChrome, sidebarExpanded: navigation?.expanded ?? false, sidebarPinned: navigation?.pinned ?? navigation?.expanded ?? false }}>
     <div className="desktop-shell" ref={root} data-layout={layout ? "workspace" : "single-pane"}
       data-sidebar-visible={!!layout?.sidebarVisible} data-current-view={chrome?.title} data-settings-open={!!chrome?.settingsOpen}
       style={{ "--desktop-sidebar-width": `${layout?.sidebarWidth ?? 224}px` } as CSSProperties}>
@@ -157,30 +153,18 @@ function NativeShell({ children }: { children: ReactNode }) {
         <div className="desktop-navigation">
           <button ref={navigationRef} className="desktop-chrome desktop-sidebar-toggle" disabled={!ready || !navigation}
             aria-label={(navigation?.pinned ?? navigation?.expanded) ? "Hide sidebar" : "Show sidebar"} aria-expanded={navigation?.expanded ?? false}
-            aria-controls="notes-sidebar" onClick={navigation?.toggle}><PanelLeft size={16} strokeWidth={1.4} /></button>
-          <span className="desktop-divider" aria-hidden="true" />
-          <button className="desktop-chrome" aria-label="Back" disabled={!ready || !chrome?.canBack} onClick={chrome?.back}><ChevronLeft size={16} strokeWidth={1.4} /></button>
-          <button className="desktop-chrome" aria-label="Forward" disabled={!ready || !chrome?.canForward} onClick={chrome?.forward}><ChevronRight size={16} strokeWidth={1.4} /></button>
-          <div className="desktop-breadcrumb" aria-label="Location"><span>Workspace</span>{chrome && <><span className="desktop-slash" aria-hidden="true">/</span><strong>{chrome.title}</strong></>}</div>
+            aria-controls="notes-sidebar" onClick={navigation?.toggle}><PanelLeft size={16} strokeWidth={1.5} /></button>
+          <button className="desktop-chrome" aria-label="Back" disabled={!ready || !chrome?.canBack} onClick={chrome?.back}><ChevronLeft size={16} strokeWidth={1.5} /></button>
+          <button className="desktop-chrome" aria-label="Forward" disabled={!ready || !chrome?.canForward} onClick={chrome?.forward}><ChevronRight size={16} strokeWidth={1.5} /></button>
+          {chrome && <nav ref={areaRef} className="desktop-areas" aria-label="Notes areas">
+            {([ ["notes", "Notes", Note], ["journal", "Journal", BookOpen], ["study", "Study", GraduationCap], ["clips", "Clips", Bookmark] ] as const).map(([area, label, Icon]) => <button key={area} data-area={area} className="desktop-area" aria-label={area === "study" && chrome.studyDue ? `Study, ${chrome.studyDue} ${chrome.studyDue === 1 ? "card" : "cards"} due` : label} aria-current={chrome.area === area ? "page" : undefined} onClick={() => chrome.openArea(area)}><Icon size={16} strokeWidth={1.5} /><span>{label}</span>{area === "study" && !!chrome.studyDue && <small>{chrome.studyDue > 99 ? "99+" : chrome.studyDue}</small>}</button>)}
+          </nav>}
         </div>
-        <div className="desktop-app-name" aria-label="Orbyn Notes">
-          <NotesMark size={16} /><span>Orbyn Notes</span>
-        </div>
-        <div className="desktop-menu-anchor" ref={menuRef}>
-          <button ref={menuButton} className="desktop-chrome desktop-menu" aria-label="App menu" aria-haspopup="menu" aria-expanded={menuOpen} disabled={!ready || !chrome} onClick={() => setMenuOpen(value => !value)}>Menu <ChevronDown size={11} /></button>
-          {menuOpen && <div className="action-menu desktop-app-menu" role="menu" aria-label="App menu" onKeyDown={event => {
-            if (!["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)) return;
-            event.preventDefault();
-            const items = Array.from(event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="menuitem"]'));
-            const index = items.indexOf(document.activeElement as HTMLButtonElement);
-            items[event.key === "Home" ? 0 : event.key === "End" ? items.length - 1 : event.key === "ArrowDown" ? (index + 1) % items.length : (index - 1 + items.length) % items.length]?.focus();
-          }}>
-            <button role="menuitem" onClick={() => { setMenuOpen(false); chrome?.newNote(); }}>New note</button>
-            <button role="menuitem" onClick={() => { setMenuOpen(false); void openQuickNote().catch(() => setNotice("Quick note could not open. Try again.")); }}>Quick note <kbd>Ctrl Shift N</kbd></button>
-            <button role="menuitem" onClick={() => { setMenuOpen(false); chrome?.openSettings(); }}>Settings</button>
-            <button role="menuitem" onClick={() => { setMenuOpen(false); void invoke("capture_quit").catch(() => setNotice("Notes could not quit. Try again.")); }}>Quit Notes</button>
-          </div>}
-        </div>
+        <div className="desktop-logo" aria-hidden="true"><NotesMark size={20} /><span>Orbyn Notes</span></div>
+        {chrome && <div className="desktop-profile-controls">
+          {chrome.openSearch && <button className="desktop-chrome" aria-label="Search" onClick={chrome.openSearch}><Search size={16} strokeWidth={1.5} /></button>}
+          <ProfileMenu profile={chrome.profile} buttonRef={profileRef} openSettings={chrome.openSettings} onNotice={setNotice} />
+        </div>}
         <div className="desktop-caption-controls">
           <button data-preserves-editor-draft="true" aria-label="Minimize window" title="Minimize" disabled={!ready} onClick={() => run(window => window.minimize())}><Minus size={12} /></button>
           <button data-preserves-editor-draft="true" aria-label={maximized ? "Restore window" : "Maximize window"} title={maximized ? "Restore" : "Maximize"} disabled={!ready} onClick={() => run(window => window.toggleMaximize())}>{maximized ? <RestoreWindow size={11} /> : <Square size={10} />}</button>

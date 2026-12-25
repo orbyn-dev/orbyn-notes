@@ -1214,6 +1214,25 @@ export async function openNotesStore(
         },
       );
     },
+    setTagPinned: async (id, pinned, expectedInput, operationId) => {
+      uuid(id);
+      if (typeof pinned !== "boolean")
+        throw new Error("library_invalid: Invalid pin state.");
+      const expected = token(expectedInput);
+      return command(
+        "tag-pin",
+        [id, pinned, expected],
+        operationId,
+        expected,
+        (ctx) => {
+          const tag = activeTag(writable(ctx), id);
+          tag.pinned = pinned;
+          tag.revision++;
+          tag.updatedAt = new Date().toISOString();
+          return { type: "tag", tagId: id };
+        },
+      );
+    },
     mergeTag: async (source, target, expectedInput, operationId) => {
       uuid(source);
       uuid(target);

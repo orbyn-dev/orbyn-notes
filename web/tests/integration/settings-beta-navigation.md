@@ -1,6 +1,6 @@
 # Settings beta navigation verification
 
-Issue #73 builds on the reviewed Settings shell in #75. Design revision `04977bac78f788f54ddadbe6d47d68960c4e470d`, Notes blob `706a8d07e5ccfb77850f4a490ab38e0c90a31a04`; frames `settings-general`, `settings-sync`, `settings-journal`, `settings-apps`, `settings-data`.
+Issue #73 builds on the reviewed Settings shell in #75. Design revision `04977bac78f788f54ddadbe6d47d68960c4e470d` in [orbyn-designs](https://github.com/orbyn-dev/orbyn-designs), Notes blob `706a8d07e5ccfb77850f4a490ab38e0c90a31a04`; frames `settings-general`, `settings-sync`, `settings-journal`, `settings-apps`, `settings-data`.
 
 ## Scope and protected contracts
 

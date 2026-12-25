@@ -63,8 +63,11 @@ function setup(active = true) {
   );
   return { store, back, history, exportNote, trash };
 }
-it("renders the note breadcrumb and icon actions, and keeps unavailable actions Planned", () => {
+it("renders the note breadcrumb and at most 3 right-side controls, keeping unavailable actions Planned", () => {
   const { history } = setup();
+  const header = document.querySelector(".note-editor-header")!;
+  expect(header.querySelectorAll(".note-header-action, .menu-anchor").length).toBeLessThanOrEqual(3);
+  expect(within(header as HTMLElement).queryByRole("button", { name: "Share · Planned" })).not.toBeInTheDocument();
   expect(
     within(screen.getByRole("navigation", { name: "Note location" })).getByText(
       "Lisbon trip, May",

@@ -4,6 +4,8 @@ The web beta implementation is local and has not been released.
 
 Orbyn Notes will follow Orbyn Planner's shape: one web UI (React, Vite and TypeScript) shipped as a web app and as Tauri 2 apps for desktop and phone, on the device core from [orbyn-engine](https://github.com/orbyn-dev/orbyn-engine). Notes are records in their own zones, encrypted on the device before upload and synced through the engine. Each device keeps the whole library and works offline.
 
+For product-line setup and cross-app architecture, see [orbyn-doc](https://github.com/orbyn-dev/orbyn-doc). UI work follows the open-source [orbyn-designs](https://github.com/orbyn-dev/orbyn-designs) library.
+
 Rules that change go in this file with the change.
 
 ## Single-browser web beta
@@ -114,11 +116,20 @@ still requires successful OPAQUE authentication and a trusted server response,
 and never replaces an existing local device record. Established-device approval
 requires the engine's verified ceremony. A sealed approval checkpoint is committed
 before acknowledging its one-use code, so a failed subsequent write can retry.
+Engine enrollment by itself leaves a new browser pending in Notes. It can join a
+signed comparison even when Engine already reports the device as enrolled.
+Only a matching current-device receipt unlocks paired access. Check the
+approval ID and both device keys, and compare the signature and approver
+recorded by new checkpoints. A completed receipt is marked separately from
+the sealed checkpoint so an interrupted sign-in cannot grant offline access.
+Earlier checkpoints without the marker recheck their receipt on sign-in.
 Approval retries validate the sealed checkpoint in the latest device snapshot
 and preserve that snapshot, including later edits and erase epochs. A first
 checkpoint write requires the captured device generation and no existing
-snapshot. Merging a new approval into existing local data is unsupported by the
-current engine interface; this path fails closed without replacing saved data.
+snapshot. If an unacknowledged checkpoint expires, a new signed ceremony
+can replace it using the latest sealed snapshot. The marker, generation and
+snapshot bytes must still match when saving. A confirmed checkpoint or a
+concurrent edit blocks replacement without discarding the saved data.
 Cancelling an approval completes the local lock when the server confirms it is
 already expired (`410 approval_expired`); other cancellation failures remain errors.
 
@@ -373,26 +384,19 @@ Notes `sidebar-dragging` and Components `window-title-row`.
 
 ## Native title-row surfaces
 
-The native 42px caption row contains sidebar visibility, guarded Back/Forward,
-workspace breadcrumb, centered Notes identity, Menu and native caption controls.
+The native 44px caption row contains sidebar visibility, guarded Back/Forward,
+area navigation, centred Notes identity, search, profile and native caption controls.
 Editor actions remain in a separate row. The sidebar can be pinned open or used
-as a hover/focus rail; Settings uses the same navigation surface with a single-row
-search field. Session-local history retains navigation IDs/filter state, never documents or
-cross-account history, and does not remount editor actors. Existing Study, note-save and privacy guards own admission.
-Reference: approved Planner-style desktop adaptation and Notes artifact b66f1d8;
-existing layout-desktop/layout-narrow behavior is retained.
-
+as a 56px hover/focus rail. Session-local history retains navigation IDs and filters,
+never documents or cross-account history; existing navigation guards own admission.
 
 ## Sidebar account header
 
-The sidebar shows the actual account email beside a 24px initial avatar, followed
-by the existing New note action. The initial uses the first Unicode grapheme of
-the email; it is decorative and the full email remains accessible when visually
-ellipsized. There is no profile photo, account menu or invented display name.
-The single 29px row and 28px create button follow Notes `layout-desktop` from
-design revision f610ced1da443b04699137333c1309925092fffa (Notes blob unchanged
-from 95bd47e). Avatar C1 is #3b82f6 in Light and #60a5fa in Dark/Dim. Beta and
-Local only remain explicit in the sidebar footer.
+The browser sidebar shows the account email and New note action. On desktop,
+the profile menu shows the local workspace or account email, theme choices and
+workspace actions. Its initial uses the first Unicode grapheme; the full email
+remains accessible when visually ellipsized. The desktop sidebar retains the
+resizable notes library and pinned tags.
 
 Every New note entry point shares one synchronous in-flight gate and tracked
 write. Failure preserves the current route. A successful current-owner result

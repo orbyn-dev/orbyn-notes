@@ -376,6 +376,7 @@
 }
 .study-grades kbd {
   font-family: "JetBrains Mono", monospace;
+  font-variant-ligatures: none;
   font-size: 10.5px;
   color: var(--t3);
   background: var(--raise);

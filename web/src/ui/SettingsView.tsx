@@ -11,11 +11,11 @@ import {
 import "../styles/settings-motion.css";
 import {
   Download,
-  Layers,
+  BookOpen,
+  GraduationCap,
   Settings,
   Type,
   RefreshCw,
-  Sun,
   Plug,
   ChevronLeft,
   Search,
@@ -46,6 +46,8 @@ type SettingsProps = {
   onSignOut: () => void;
   onUseLocal?: () => void;
   onExport: () => void;
+  onImport?: () => void;
+  importDisabled?: boolean;
   onErase: () => void;
   onOpenJournal?: () => void;
   onDone: () => void;
@@ -177,8 +179,8 @@ export function SettingsView(props: SettingsProps) {
               ["general", "General", Settings, false],
               ["editor", "Editor", Type, false],
               ["sync", "Sync", RefreshCw, !syncTest],
-              ["study", "Study", Layers, false],
-              ["journal", "Journal", Sun, false],
+              ["study", "Study", GraduationCap, false],
+              ["journal", "Journal", BookOpen, false],
               ["apps", "Connected apps", Plug, true],
               ["data", "Data and export", Download, false],
             ] as const
@@ -247,6 +249,8 @@ function SettingsPaneContent({
   onSignOut,
   onUseLocal,
   onExport,
+  onImport,
+  importDisabled,
   onErase,
   onOpenJournal,
   onSetup,
@@ -532,6 +536,7 @@ function SettingsPaneContent({
           <div className="settings-row"><div><b>Data and export unavailable</b><small>Sample changes last until you leave or reload and can’t be exported.</small></div></div>
         ) : (
           <>
+            {desktop && onImport && <div className="settings-row"><div><b>Import Markdown</b></div><button disabled={importDisabled} onClick={() => leave(onImport)}>Import Markdown</button></div>}
             <div className="settings-row">
               <div>
                 <b>Export all notes</b>

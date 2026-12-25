@@ -1,6 +1,6 @@
 # Contributing
 
-Orbyn Notes is being built. Start with an issue labelled `good first issue` or `help wanted`, and say in it that you are taking it.
+Orbyn Notes is being built. See [orbyn-doc](https://github.com/orbyn-dev/orbyn-doc) for product-line setup and cross-app architecture, and [docs/architecture.md](docs/architecture.md) for Notes-specific rules. Start with an issue labelled `good first issue` or `help wanted`, and say in it that you are taking it.
 
 ## Contributor agreement
 
@@ -8,7 +8,7 @@ The code is source-available under PolyForm Strict, so every outside contributio
 
 ## Designs
 
-Every screen follows the internal Orbyn designs exactly: values, copy, three themes (Light, Dark, Dim) and motion. An issue that needs a design links to the frames you can see. If something you need is not designed, ask in the issue; do not invent it.
+Every screen follows the open-source [orbyn-designs](https://github.com/orbyn-dev/orbyn-designs) library exactly: values, copy, three themes (Light, Dark, Dim) and motion. If something you need is not designed, ask in the issue; do not invent it.
 
 ## Titles
 

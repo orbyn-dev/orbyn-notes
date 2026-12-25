@@ -269,7 +269,6 @@ export function SearchView(props: SearchViewProps) {
         {empty && (
           <div className="search-empty">
             <h2>No results for “{ready.raw}”</h2>
-            <p>Nothing in your notes, clips or cards. Try fewer words.</p>
             <button onClick={props.onClear}>Clear search</button>
           </div>
         )}

@@ -108,14 +108,8 @@ try {
     page.getByRole("heading", { name: "No notes yet", exact: true }),
   ).toBeVisible();
   await expect(
-    page.getByText(
-      "Write your first note, or bring in what you already have.",
-      { exact: true },
-    ),
-  ).toBeVisible();
-  await expect(
-    page.getByText("Notes are encrypted on this device.", { exact: true }),
-  ).toBeVisible();
+    page.locator(".library-empty").getByRole("button"),
+  ).toHaveCount(1);
   await page.screenshot({ path: output + "/empty-library-dim.png" });
   const hint = await page.evaluate(() => localStorage.getItem("notes.setup"));
   if (hint !== '{"version":1,"dismissed":true}')

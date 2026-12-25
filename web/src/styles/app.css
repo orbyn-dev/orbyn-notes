@@ -19,8 +19,9 @@
   --btn: #111;
   --btnt: #fff;
   --amber: #c2710a;
+  --amber-text: #8f5004;
   --amber-bg: rgba(245, 158, 11, 0.07);
-  --red: #d42a2a;
+  --red: #c22020;
   --red-bg: rgba(239, 68, 68, 0.07);
   /* Keep the design's white surfaces when browsers automatically darken pages. */
   color-scheme: only light;
@@ -39,6 +40,7 @@
   --btn: #fff;
   --btnt: #000;
   --amber: #fbbf24;
+  --amber-text: #fbbf24;
   --amber-bg: rgba(245, 158, 11, 0.08);
   --red: #f05252;
   --red-bg: rgba(239, 68, 68, 0.1);
@@ -57,10 +59,11 @@
   --t4: rgba(255, 255, 255, 0.48);
   --btn: #f2f2f2;
   --btnt: #101010;
-  --amber: hsl(40 78% 63%);
-  --amber-bg: hsl(40 72% 50% / 0.1);
-  --red: hsl(4 82% 67%);
-  --red-bg: hsl(4 72% 54% / 0.14);
+  --amber: #fbbf24;
+  --amber-text: #fbbf24;
+  --amber-bg: rgba(245, 158, 11, 0.08);
+  --red: #f05252;
+  --red-bg: rgba(239, 68, 68, 0.1);
   color-scheme: dark;
 }
 * {
@@ -272,6 +275,7 @@ small {
 }
 .group {
   font-size: 11.5px;
+  font-weight: 600;
   color: var(--t3);
   padding: 14px 8px 5px;
   margin: 0;
@@ -537,6 +541,11 @@ small {
   font-size: var(--notes-editor-size, 14px);
   overflow-wrap: anywhere;
 }
+.tiptap code,
+.tiptap pre {
+  font-family: "JetBrains Mono", ui-monospace, monospace;
+  font-variant-ligatures: none;
+}
 .tiptap p {
   margin: 0 0 12px;
 }
@@ -638,6 +647,7 @@ small {
 }
 .sas {
   font-family: "JetBrains Mono", monospace;
+  font-variant-ligatures: none;
   font-size: 24px !important;
 }
 dialog {
@@ -1133,10 +1143,12 @@ dialog p {
   z-index: 8;
   pointer-events: none;
   font:
-    11px/1 ui-monospace,
+    11px/1 "JetBrains Mono",
+    ui-monospace,
     SFMono-Regular,
     Consolas,
     monospace;
+  font-variant-ligatures: none;
   padding: 4px 7px;
   border-radius: 7px;
   background: var(--t1);
@@ -1195,11 +1207,11 @@ dialog p {
   margin-bottom: 4px;
   justify-content: flex-start;
   width: 100%;
-  min-height: 32px;
-  height: 32px;
+  min-height: 28px;
+  height: 28px;
   padding: 0 10px;
   gap: 8px;
-  border-radius: 9px;
+  border-radius: 6px;
   color: var(--t3);
   font-size: 13px;
   font-weight: 400;
@@ -1210,12 +1222,13 @@ dialog p {
 .sidebar .search > kbd {
   margin-left: auto;
   font-family: "JetBrains Mono", ui-monospace, Menlo, Consolas, monospace;
+  font-variant-ligatures: none;
   font-size: 10.5px;
   font-weight: 400;
   line-height: 1.45;
 }
 .sidebar .tag-swatch { width: 8px; height: 8px; border-radius: 3px; margin-right: 0; }
-.sidebar footer { display: flex; flex-direction: column; gap: 6px; padding-top: 0; flex-shrink: 0; }
+.sidebar footer { display: flex; flex-direction: column; gap: 6px; padding-top: 8px; border-top: 1px solid var(--line); flex-shrink: 0; }
 .sidebar footer p { margin: 0; }
 .sidebar-selection-highlight {
   position: absolute;

@@ -1,14 +1,17 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import { fireEvent, render, screen, waitFor, within } from "@testing-library/react";
 import { afterEach, expect, it, vi } from "vitest";
 import { DesktopShell } from "../../src/desktop/DesktopShell";
 import { connectWindow, isDesktop } from "../../src/desktop/window";
 import { registerCloseGuard } from "../../src/desktop/closeGuard";
 import { Workspace } from "../../src/ui/Workspace";
+import type { LibrarySnapshot, NotesLibrary } from "../../src/library/contracts";
 import type { NotesStore } from "../../src/domain/contracts";
 vi.mock("../../src/desktop/window", () => ({ isDesktop: vi.fn(), connectWindow: vi.fn() }));
 afterEach(() => { vi.restoreAllMocks(); vi.unstubAllGlobals(); });
 it("peeks the rail and navigates Settings with guarded history", async () => {
   localStorage.clear();
+  HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
+  HTMLDialogElement.prototype.close = function () { this.removeAttribute("open"); };
   vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
   vi.mocked(isDesktop).mockReturnValue(true);
   vi.mocked(connectWindow).mockResolvedValue({ minimize: vi.fn(async () => {}), toggleMaximize: vi.fn(async () => {}), isMaximized: async () => false, close: vi.fn(async () => {}), startDragging: vi.fn(async () => {}), showSystemMenu: vi.fn(async () => {}), finishClose: vi.fn(async () => {}), dispose: vi.fn() });
@@ -25,8 +28,8 @@ it("peeks the rail and navigates Settings with guarded history", async () => {
   fireEvent.pointerLeave(sidebar, { pointerType: "mouse" });
   expect(sidebar).toHaveAttribute("data-expanded", "false");
   expect(screen.getByLabelText("Notes navigation")).toBe(sidebar);
-  fireEvent.click(screen.getByRole("button", { name: "App menu" }));
-  fireEvent.click(screen.getByRole("menuitem", { name: "Settings" }));
+  fireEvent.click(screen.getByRole("button", { name: "Profile menu" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: /^Settings/ }));
   await screen.findByRole("region", { name: "Settings screen" });
   expect(screen.queryByRole("dialog", { name: "Settings" })).not.toBeInTheDocument();
   const back = screen.getByRole("button", { name: "Back" });
@@ -39,4 +42,90 @@ it("peeks the rail and navigates Settings with guarded history", async () => {
   await waitFor(() => expect(screen.queryByRole("region", { name: "Settings screen" })).not.toBeInTheDocument());
   fireEvent.click(screen.getByRole("button", { name: "Forward" }));
   expect(await screen.findByRole("region", { name: "Settings screen" })).toBeInTheDocument();
+  const block = registerCloseGuard(() => false);
+  fireEvent.click(within(screen.getByRole("navigation", { name: "Notes areas" })).getByRole("button", { name: "Journal" }));
+  expect(screen.getByRole("region", { name: "Settings screen" })).toHaveTextContent("Finish or discard");
+  block();
+  fireEvent.click(within(screen.getByRole("navigation", { name: "Notes areas" })).getByRole("button", { name: "Journal" }));
+  await waitFor(() => expect(screen.queryByRole("region", { name: "Settings screen" })).not.toBeInTheDocument());
+  await waitFor(() => expect(within(screen.getByRole("navigation", { name: "Notes areas" })).getByRole("button", { name: "Journal" })).toHaveFocus());
+  const profile = screen.getByRole("button", { name: "Profile menu" });
+  const draft = registerCloseGuard(() => false);
+  fireEvent.click(profile);
+  fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
+  expect(screen.queryByRole("dialog", { name: "Sign out of Notes?" })).not.toBeInTheDocument();
+  expect(profile).toHaveFocus();
+  draft();
+  fireEvent.click(profile);
+  fireEvent.click(screen.getByRole("menuitem", { name: "Sign out" }));
+  const dialog = await screen.findByRole("dialog", { name: "Sign out of Notes?" });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Cancel" }));
+  await waitFor(() => expect(profile).toHaveFocus());
+});
+
+
+it.each(["mouse", "keyboard"])("restores pinned tag focus on %s dismissal and failure, then focuses All tags on success", async (route) => {
+  localStorage.clear();
+  vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+  vi.mocked(isDesktop).mockReturnValue(true);
+  vi.mocked(connectWindow).mockResolvedValue({ minimize: vi.fn(async () => {}), toggleMaximize: vi.fn(async () => {}), isMaximized: async () => false, close: vi.fn(async () => {}), startDragging: vi.fn(async () => {}), showSystemMenu: vi.fn(async () => {}), finishClose: vi.fn(async () => {}), dispose: vi.fn() });
+  const store = { list: async () => [], get: async () => null, subscribe: () => () => {}, persistence: () => ({ status: "ready" }), close: vi.fn() } as unknown as NotesStore;
+  const snapshot: LibrarySnapshot = { token: { epoch: "epoch", revision: 1 }, notes: [], tags: [{ id: "tag-1", name: "Trip", state: "active", pinned: true, color: null, revision: 1, createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-01T00:00:00Z", mergedInto: null }], metadata: [], preferences: { sort: "edited" } };
+  const unpinned = { ...snapshot, tags: snapshot.tags.map(tag => ({ ...tag, pinned: false })) };
+  const setTagPinned = vi.fn().mockRejectedValueOnce(new Error("Pin failed")).mockResolvedValue({ snapshot: unpinned, note: null, tag: null, undo: null, removedCount: 0, replayed: false });
+  const library = { read: vi.fn(async () => ({ mode: "ready", snapshot })), setTagPinned } as unknown as NotesLibrary;
+  render(<DesktopShell><Workspace store={store} library={library} session={{ accountId: "synthetic", deviceId: "synthetic", email: "test@example.invalid", deviceState: "trusted" }} onSignOut={async () => {}} /></DesktopShell>);
+  const tag = await screen.findByRole("button", { name: "Trip, 0 notes" });
+  const open = () => route === "mouse" ? fireEvent.contextMenu(tag, { clientX: 5, clientY: 5 }) : fireEvent.keyDown(tag, { key: "F10", shiftKey: true });
+  open(); fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" }); expect(tag).toHaveFocus();
+  open(); fireEvent.click(screen.getByRole("menuitem", { name: "Unpin from sidebar" }));
+  expect(tag).toHaveFocus(); await screen.findByText("Pin failed");
+  open(); expect(screen.getByRole("menuitem", { name: "Unpin from sidebar" })).toBeDisabled();
+  fireEvent.keyDown(screen.getByRole("menu"), { key: "Escape" });
+  fireEvent.click(screen.getByRole("button", { name: "Keep draft and clear action" }));
+  open(); fireEvent.click(screen.getByRole("menuitem", { name: "Unpin from sidebar" }));
+  await waitFor(() => expect(screen.getByRole("button", { name: /All tags/ })).toHaveFocus());
+  expect(setTagPinned).toHaveBeenCalledTimes(2);
+});
+
+it("opens a new note with Ctrl N while the profile menu is open", async () => {
+  localStorage.clear();
+  vi.spyOn(navigator, "platform", "get").mockReturnValue("Win32");
+  vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+  vi.mocked(isDesktop).mockReturnValue(true);
+  vi.mocked(connectWindow).mockResolvedValue({ minimize: vi.fn(async () => {}), toggleMaximize: vi.fn(async () => {}), isMaximized: async () => false, close: vi.fn(async () => {}), startDragging: vi.fn(async () => {}), showSystemMenu: vi.fn(async () => {}), finishClose: vi.fn(async () => {}), dispose: vi.fn() });
+  const store = { list: async () => [], get: async () => null, subscribe: () => () => {}, persistence: () => ({ status: "ready" }), close: vi.fn() } as unknown as NotesStore;
+  render(<DesktopShell><Workspace store={store} session={{ accountId: "synthetic", deviceId: "synthetic", email: "test@example.invalid", deviceState: "trusted" }} onSignOut={async () => {}} /></DesktopShell>);
+  fireEvent.click(await screen.findByRole("button", { name: "Profile menu" }));
+  expect(screen.getByRole("menu")).toBeInTheDocument();
+  fireEvent.keyDown(document, { key: "n", ctrlKey: true });
+  await waitFor(() => expect(screen.queryByRole("menu")).not.toBeInTheDocument());
+  expect(await screen.findByRole("region", { name: "New note" })).toBeInTheDocument();
+});
+
+it.each(["success", "cancel", "failure"])("opens Settings import and handles %s", async (outcome) => {
+  localStorage.clear();
+  HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
+  HTMLDialogElement.prototype.close = function () { this.removeAttribute("open"); };
+  vi.stubGlobal("matchMedia", () => ({ matches: true, addEventListener: vi.fn(), removeEventListener: vi.fn() }));
+  vi.mocked(isDesktop).mockReturnValue(true);
+  vi.mocked(connectWindow).mockResolvedValue({ minimize: vi.fn(async () => {}), toggleMaximize: vi.fn(async () => {}), isMaximized: async () => false, close: vi.fn(async () => {}), startDragging: vi.fn(async () => {}), showSystemMenu: vi.fn(async () => {}), finishClose: vi.fn(async () => {}), dispose: vi.fn() });
+  const notes: any[] = [];
+  const create = vi.fn(async (input) => { if (outcome === "failure") throw Error("Import failed"); const note = { ...input, id: "imported", revision: 1, createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-01T00:00:00Z", trashedAt: null }; notes.push(note); return note; });
+  const store = { list: async () => [...notes], get: async () => null, create, subscribe: () => () => {}, persistence: () => ({ status: "ready" }), close: vi.fn() } as unknown as NotesStore;
+  const { container } = render(<DesktopShell><Workspace store={store} session={{ accountId: "synthetic", deviceId: "synthetic", email: "test@example.invalid", deviceState: "trusted" }} onSignOut={async () => {}} /></DesktopShell>);
+  fireEvent.click(await screen.findByRole("button", { name: "Profile menu" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: /^Settings/ }));
+  fireEvent.click(await screen.findByRole("button", { name: "Data and export" }));
+  const picker = container.querySelector<HTMLInputElement>('input[type="file"]')!;
+  const choose = vi.spyOn(picker, "click").mockImplementation(() => {});
+  fireEvent.click(await screen.findByRole("button", { name: "Import Markdown" }));
+  expect(choose).toHaveBeenCalledOnce();
+  if (outcome === "cancel") { fireEvent(picker, new Event("cancel")); expect(create).not.toHaveBeenCalled(); return; }
+  fireEvent.change(picker, { target: { files: [{ name: "first.md", size: 10, text: async () => "# first\nbody" }] } });
+  const dialog = await screen.findByRole("dialog", { name: "Import Markdown" });
+  fireEvent.click(within(dialog).getByRole("button", { name: "Import remaining" }));
+  if (outcome === "failure") { expect(await screen.findByText(/Import failed/)).toBeInTheDocument(); return; }
+  await waitFor(() => expect(screen.queryByRole("dialog", { name: "Import Markdown" })).not.toBeInTheDocument());
+  await waitFor(() => expect(screen.getByRole("heading", { name: "All notes" })).toHaveFocus());
 });
