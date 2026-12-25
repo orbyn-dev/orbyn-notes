@@ -62,10 +62,13 @@ import {
 import { __iconData as fileTextData } from "lucide-react/icons/file-text";
 import type { SVGProps } from "react";
 
-type IconProps = Omit<SVGProps<SVGSVGElement>, "children"> & { size?: number };
+type IconProps = Omit<
+  SVGProps<SVGSVGElement>,
+  "children" | "strokeWidth" | "fill" | "stroke" | "width" | "height"
+> & { size?: number };
 
 // Lucide drawings (ISC; see public/third-party-notices.txt) under Notes' own names.
-// Stroke is set after the caller's props so every icon keeps the same line weight.
+// Stroke is set after the caller's props and style so every icon keeps one line weight.
 function icon(name: string, Glyph: LucideIcon) {
   return function OrbynIcon({ size = 15, ...props }: IconProps) {
     return (
@@ -74,7 +77,7 @@ function icon(name: string, Glyph: LucideIcon) {
         focusable="false"
         {...props}
         data-icon={name}
-        style={{ flexShrink: 0, ...props.style }}
+        style={{ flexShrink: 0, ...props.style, strokeWidth: 1.5 }}
         size={size}
         strokeWidth={1.5}
       />
