@@ -171,7 +171,7 @@ Only reorder receipts receive the bounded allowance for all catalog tag IDs;
 other unknown fields, actions and invalid values still fail closed. Opening an
 existing library does not rewrite its encrypted snapshot.
 
-The desktop app can open separate workspaces, but no menu lists them yet.
+The desktop app can open separate workspaces from its profile menu.
 Each extra workspace has its own `devices` record, keys and snapshot under
 `orbyn-notes:workspace:<uuid>`, owned by one account ID or the local library ID.
 Its library identity uses the workspace ID as `accountId`, so stores, channels,
