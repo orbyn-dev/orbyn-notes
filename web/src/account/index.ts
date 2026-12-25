@@ -38,7 +38,7 @@ import {
   cancelLock,
   isLocking,
   onCompletedLock,
-  requireSession,
+  requireOwner,
 } from "./session";
 import { solveSignupProof } from "./proof";
 export const subscribeLock = onCompletedLock;
@@ -709,7 +709,7 @@ export function createAccountService(options?: {
       body?: unknown,
       method: "GET" | "POST" | "PUT" = "GET",
     ): Promise<T> => {
-      requireSession(identity.accountId, identity.deviceId);
+      requireOwner(identity.accountId, identity.deviceId);
       if (closed || busy || isLocking())
         throw new AccountError(
           "request_busy",
@@ -725,7 +725,7 @@ export function createAccountService(options?: {
       const before = lockVersion();
       operationEpoch = epoch;
       const result = await request<T>(path, body, method, true);
-      requireSession(identity.accountId, identity.deviceId);
+      requireOwner(identity.accountId, identity.deviceId);
       if (before !== lockVersion())
         throw new AccountError("cancelled", "The account changed during sync.");
       return result;
