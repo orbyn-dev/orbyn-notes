@@ -92,6 +92,7 @@ function service() {
     })),
     outgoing: vi.fn(),
     backlinks: vi.fn(),
+    graph: vi.fn(),
     linkedNoteIds: vi.fn(),
     verifyGraph: vi.fn(),
     cancelVerification: vi.fn(),

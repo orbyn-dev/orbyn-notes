@@ -272,6 +272,7 @@ describe("Pass 582 less-text empty states", () => {
       resolve: vi.fn(),
       backlinks: vi.fn(async () => ({ status: "ready" as const, token: emptySnapshot.token, items: [] })),
       outgoing: vi.fn(async () => ({ status: "ready" as const, token: emptySnapshot.token, items: [] })),
+      graph: vi.fn(),
       linkedNoteIds: vi.fn(async () => ({ status: "ready" as const, token: emptySnapshot.token, items: [] })),
       verifyGraph: vi.fn(async () => ({ status: "ready" as const, token: emptySnapshot.token })),
       cancelVerification: vi.fn(),
