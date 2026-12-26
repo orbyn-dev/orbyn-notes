@@ -7,6 +7,8 @@ import { serve } from "./protocol.ts";
 const exe = process.env.ORBYN_NOTES_EXE;
 if (!exe || !isAbsolute(exe)) throw new Error("Set an absolute ORBYN_NOTES_EXE path");
 const app = spawn(exe, ["--notes-mcp"], {
+  // Keep the Windows GUI outside the Node kill-on-exit job when the host disconnects.
+  detached: process.platform === "win32",
   stdio: ["pipe", "pipe", "ignore"],
   env: { ...process.env, ORBYN_NOTES_MCP_SESSION: "1" },
 });
