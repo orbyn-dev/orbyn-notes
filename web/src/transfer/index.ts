@@ -373,6 +373,18 @@ function inlineExtent(
   }
   return { bytes, newlines };
 }
+/** An ordered list starts at its own number, zero included. A stored attribute
+ * is untyped, so only a number or a non-empty string that reads as a finite
+ * number is a start; anything else starts the list at one instead of reaching
+ * the marker as NaN or Infinity. */
+function orderedListStart(value: unknown): number {
+  if (typeof value === "number") return Number.isFinite(value) ? value : 1;
+  if (typeof value === "string" && value.trim() !== "") {
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : 1;
+  }
+  return 1;
+}
 /** An upper output bound is computed before any escaped/fenced output exists.
  * Newline counts stay separate: indentation does not multiply line counts. */
 function blockExtent(
@@ -410,7 +422,7 @@ function blockExtent(
         /** Mirrors the renderer: marker on line one, content column after. */
         const marker =
           node.type === "orderedList"
-            ? `${(Number(node.attrs?.start) || 1) + i}. `.length
+            ? `${orderedListStart(node.attrs?.start) + i}. `.length
             : node.type === "taskList"
               ? 6
               : 2;
@@ -667,7 +679,7 @@ function renderBlocks(
               /** First-line marker; `[x] ` is content, not item indentation. */
               const marker =
                 n.type === "orderedList"
-                  ? `${(Number(n.attrs?.start) || 1) + index}. `
+                  ? `${orderedListStart(n.attrs?.start) + index}. `
                   : n.type === "taskList"
                     ? `- [${item.attrs?.checked ? "x" : " "}] `
                     : "- ";
