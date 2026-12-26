@@ -203,6 +203,42 @@ it("keeps context menus and tooltips in their owning modal and disables editing 
   expect(changes).not.toHaveBeenCalled();
 });
 
+// Markdown source editing drives its own textarea selection, not the editor one.
+async function markdownSource(value: string) {
+  render(<Controls onChange={vi.fn()} />);
+  await screen.findByRole("textbox", { name: "Note content" });
+  fireEvent.click(screen.getByRole("button", { name: "Markdown" }));
+  const source = screen.getByRole("textbox", {
+    name: "Markdown source",
+  }) as HTMLTextAreaElement;
+  fireEvent.change(source, { target: { value } });
+  return source;
+}
+
+it("keeps bold when Markdown italics are applied to bold text", async () => {
+  const source = await markdownSource("**demo**");
+  source.setSelectionRange(2, 6);
+  fireEvent.click(screen.getByRole("button", { name: "Italic" }));
+  await waitFor(() => expect(source).toHaveValue("***demo***"));
+  fireEvent.click(screen.getByRole("button", { name: "Italic" }));
+  await waitFor(() => expect(source).toHaveValue("**demo**"));
+});
+
+it.each([
+  ["Italic", "*demo*", "demo"],
+  ["Bold", "**demo**", "demo"],
+  ["Italic", "demo", "*demo*"],
+])(
+  "toggles only its own Markdown markers: %s on %s",
+  async (button, value, expected) => {
+    const source = await markdownSource(value);
+    const start = value.indexOf("demo");
+    source.setSelectionRange(start, start + "demo".length);
+    fireEvent.click(screen.getByRole("button", { name: button }));
+    await waitFor(() => expect(source).toHaveValue(expected));
+  },
+);
+
 it("keeps the formatting toolbar as one roving tab stop", async () => {
   render(<Controls onChange={vi.fn()} />);
   await screen.findByRole("textbox", { name: "Note content" });
