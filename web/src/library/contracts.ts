@@ -206,6 +206,8 @@ export interface NotesLibrary {
 }
 export interface NotesLibraryStore extends NotesStore {
   library: NotesLibrary;
+  create(input: Parameters<NotesStore["create"]>[0], creationId?: string,
+    requireLive?: { epoch: string; noteIds: readonly string[] }): Promise<Note>;
 }
 export class LibraryReadOnlyError extends Error {
   readonly code = "library_read_only";

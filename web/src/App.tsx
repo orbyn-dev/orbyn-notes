@@ -84,6 +84,7 @@ function AppContent({ quick = false, onUseWithoutAccount }: { quick?: boolean; o
   const [storeHandles, setStoreHandles] = useState<StoreHandles | null>(null);
   const openStore = useRef<NotesLibraryStore | null>(null);
   const switching = useRef(false);
+  const mcpStarted = useRef(false);
   const [workspaces, setWorkspaces] = useState<readonly WorkspaceEntry[] | null | undefined>(() => isDesktop() ? null : undefined);
   const store = storeHandles?.workspace ?? null;
   const [loading, setLoading] = useState(true);
@@ -165,6 +166,12 @@ function AppContent({ quick = false, onUseWithoutAccount }: { quick?: boolean; o
         }
         openStore.current = handles.sync;
         setStoreHandles(handles);
+        if (isDesktop() && !quick && local && !mcpStarted.current) {
+          mcpStarted.current = true;
+          void import("./desktop/mcp").then(({ serveDesktopNotes }) =>
+            serveDesktopNotes(handles.workspace, () => active && openStore.current === handles.sync),
+          ).catch(() => { /* A disconnected MCP client cannot block startup. */ });
+        }
         if (isDesktop() && !quick)
           void import("./workspaces/catalog")
             .then((module) => module.listWorkspaces(session))
