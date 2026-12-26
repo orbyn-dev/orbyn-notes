@@ -69,7 +69,7 @@ async function start() {
       },
     });
     createRoot(document.getElementById("root")!).render(
-      <JournalView vault={vault} />,
+      <JournalView credentialName="Journal (test)" vault={vault} />,
     );
   } else
     createRoot(document.getElementById("root")!).render(

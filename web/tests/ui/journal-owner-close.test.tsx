@@ -94,7 +94,7 @@ for (const terminal of ["closed", "revoked"] as const) {
   for (const hasJournal of [false, true]) {
     it(`removes populated ${hasJournal ? "locked" : "enrollment"} credentials within the ${terminal} notifier turn`, () => {
       const owner = lifecycle(hasJournal);
-      render(<JournalView vault={owner.vault} />);
+      render(<JournalView credentialName="Journal (test)" vault={owner.vault} />);
       populate(hasJournal);
       expect(passwords().every((input) => input.value === secret)).toBe(true);
       let samples = 0;
@@ -113,7 +113,7 @@ for (const terminal of ["closed", "revoked"] as const) {
 
     it(`removes ${hasJournal ? "unlock" : "create"}-in-progress fields synchronously on ${terminal} and ignores late completion`, async () => {
       const owner = lifecycle(hasJournal);
-      render(<JournalView vault={owner.vault} />);
+      render(<JournalView credentialName="Journal (test)" vault={owner.vault} />);
       populate(hasJournal);
       fireEvent.click(
         screen.getByRole("button", {
@@ -146,10 +146,10 @@ for (const terminal of ["closed", "revoked"] as const) {
 it("ignores a captured old-owner notifier after replacement without reading its closed status", () => {
   const previous = lifecycle(),
     next = lifecycle(true);
-  const view = render(<JournalView vault={previous.vault} />);
+  const view = render(<JournalView credentialName="Journal (test)" vault={previous.vault} />);
   populate(false);
   const late = previous.notifiers[0]!;
-  view.rerender(<JournalView vault={next.vault} />);
+  view.rerender(<JournalView credentialName="Journal (test)" vault={next.vault} />);
   populate(true);
   vi.mocked(previous.vault.status).mockImplementation(() => {
     throw Error("Old owner must not be read");
@@ -165,7 +165,7 @@ it("ignores a captured old-owner notifier after replacement without reading its 
 
 it("ignores a captured notifier after unmount without calling the dead owner", () => {
   const owner = lifecycle();
-  const view = render(<JournalView vault={owner.vault} />);
+  const view = render(<JournalView credentialName="Journal (test)" vault={owner.vault} />);
   populate(false);
   const late = owner.notifiers[0]!;
   view.unmount();

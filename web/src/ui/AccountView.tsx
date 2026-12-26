@@ -162,7 +162,9 @@ export function AccountView({
                     <input
                       autoFocus
                       type="email"
-                      autoComplete="email"
+                      id={`account-${step}-email`}
+                      name="email"
+                      autoComplete="username"
                       required
                       value={email}
                       onChange={(e) => setEmail(e.target.value)}
@@ -172,6 +174,8 @@ export function AccountView({
                     Password
                     <input
                       type="password"
+                      id={`account-${step}-password`}
+                      name="password"
                       autoComplete={
                         step === "register"
                           ? "new-password"

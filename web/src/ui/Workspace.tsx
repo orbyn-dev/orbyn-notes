@@ -2662,6 +2662,7 @@ export function Workspace({
                   <CollectionsHost
                     heading={headingFor(view)}
                     session={session}
+                    workspaces={workspaces?.items}
                     onReopen={
                       sourceOwner
                         ? () => {

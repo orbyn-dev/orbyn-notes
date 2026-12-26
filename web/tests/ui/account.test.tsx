@@ -45,6 +45,18 @@ describe("account views", () => {
     );
     expect(field).toHaveAttribute("placeholder", "XXXX-XXXX-XXXX-XXXX");
   });
+  it("tells password managers which fields hold the account login", async () => {
+    render(<AccountView service={service()} onSession={vi.fn()} />);
+    fireEvent.click(screen.getByText("Sign in"));
+    const email = screen.getByLabelText("Email");
+    expect(email).toHaveAttribute("autocomplete", "username");
+    expect(email).toHaveAttribute("name", "email");
+    expect(email).toHaveAttribute("id", "account-signin-email");
+    const password = screen.getByLabelText("Password");
+    expect(password).toHaveAttribute("autocomplete", "current-password");
+    expect(password).toHaveAttribute("name", "password");
+    expect(password).toHaveAttribute("id", "account-signin-password");
+  });
   it("retains credentials and shows a retryable sign-in failure", async () => {
     const account = service();
     vi.mocked(account.signIn).mockRejectedValue(
