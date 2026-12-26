@@ -1,5 +1,6 @@
 import type { NodeViewRenderer, NodeViewRendererProps } from "@tiptap/core";
 import type { NoteLinkService, NoteTarget } from "../links/contracts";
+import { createNoteIconElement } from "./icons";
 export type EditorNoteLinks = {
   service: NoteLinkService;
   noteId: string;
@@ -25,20 +26,7 @@ export function createNoteLinkViews(
     const button = document.createElement("button");
     button.type = "button";
     button.className = "note-reference-chip";
-    const icon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-    icon.setAttribute("viewBox", "0 0 24 24");
-    icon.setAttribute("aria-hidden", "true");
-    icon.setAttribute("fill", "none");
-    icon.setAttribute("stroke", "currentColor");
-    icon.setAttribute("stroke-width", "1.5");
-    for (const d of ["M6 4h9l3 3v13H6z", "M9 11h6M9 14.5h4"]) {
-      const path = document.createElementNS(
-        "http://www.w3.org/2000/svg",
-        "path",
-      );
-      path.setAttribute("d", d);
-      icon.append(path);
-    }
+    const icon = createNoteIconElement();
     const labelNode = document.createElement("span");
     button.append(icon, labelNode);
     dom.append(button);

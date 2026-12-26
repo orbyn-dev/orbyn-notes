@@ -52,4 +52,3 @@
 [data-desktop="true"] .desktop-new-note kbd[data-apple="true"] { font-family: Geist, sans-serif; font-size: 12px; }
 
 [data-desktop="true"] .sidebar .nav.active { font-weight: 500; }
-[data-desktop="true"] .sidebar .nav > svg, [data-desktop="true"] .desktop-new-note > svg { stroke-width: 1.5; }
