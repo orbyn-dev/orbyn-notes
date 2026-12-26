@@ -5,6 +5,7 @@ use tauri::{Emitter, Manager, WebviewWindow, WindowEvent};
 
 mod capture;
 mod external_url;
+mod mcp;
 mod native_note_link;
 mod save_export;
 
@@ -168,6 +169,7 @@ fn main() {
         .plugin(tauri_plugin_single_instance::init(|app, args, _cwd| {
             native_note_link::activate(app, args);
         }))
+        .manage(mcp::Session::launch())
         .manage(Mutex::new(CloseRequests::default()))
         .manage(save_export::ExportState::default())
         .manage(Mutex::new(capture::CaptureState::default()))
@@ -183,6 +185,7 @@ fn main() {
             capture::capture_shortcut_status,
             capture::capture_quit_reply,
             capture::capture_quit,
+            mcp::mcp_next,
             finish_close,
             save_export::choose_export,
             save_export::write_export,
