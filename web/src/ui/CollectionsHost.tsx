@@ -12,6 +12,8 @@ import { trackOperation } from "../desktop/closeGuard";
 import type { HeadingPresentation } from "./routeHeadingMotion";
 import { StudyView } from "./StudyView";
 import { JournalView } from "./JournalView";
+import { journalCredentialName } from "./journalCredentialName";
+import type { WorkspaceEntry } from "../workspaces/catalog";
 import { ClipsView } from "./ClipsView";
 import type { ClipsStore } from "../clips/contracts";
 import { isDesktop } from "../desktop/window";
@@ -43,8 +45,11 @@ export function CollectionsHost({
   onDeleteSourceEntries,
   covered = false,
   onReopen,
+  workspaces,
 }: {
   heading?: HeadingPresentation;
+  /** Names this workspace to password managers. */
+  workspaces?: readonly WorkspaceEntry[];
   onReopen?: () => void;
   covered?: boolean;
   openClip?: ClipSearchOpenRequest | null;
@@ -268,6 +273,7 @@ export function CollectionsHost({
       <JournalView
         heading={heading}
         vault={vault}
+        credentialName={journalCredentialName(session.accountId, workspaces)}
         onReopen={() => setVaultAttempt((value) => value + 1)}
       />
     );

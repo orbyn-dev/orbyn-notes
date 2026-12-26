@@ -549,6 +549,34 @@ describe("protected Journal UI", () => {
         expect(fixture.data().habits[0]!.name).toBe("Original habit");
     },
   );
+  it.each(["new", "locked"] as const)(
+    "names the workspace login for password managers when %s",
+    (kind) => {
+      const { container } = render(
+        <JournalView
+          vault={testVault(kind).vault}
+          credentialName="Journal · Personal (a1b2)"
+        />,
+      );
+      const form = container.querySelector("form")!;
+      const username = form.querySelector<HTMLInputElement>(
+        'input[autocomplete="username"]',
+      )!;
+      expect(username).toHaveValue("Journal · Personal (a1b2)");
+      expect(username.readOnly).toBe(true);
+      expect(username.tabIndex).toBe(-1);
+      // It precedes the passphrase and stays out of the accessibility tree.
+      expect(form.querySelector("input")).toBe(username);
+      expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+      const field = screen.getByLabelText("Passphrase");
+      expect(field).toHaveFocus();
+      expect(field).toHaveAttribute("name", "journal-passphrase");
+      expect(field).toHaveAttribute(
+        "autocomplete",
+        kind === "new" ? "new-password" : "current-password",
+      );
+    },
+  );
   it("restores the selected historical date and month after a failed-save lock", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date(2026, 10, 11, 12));

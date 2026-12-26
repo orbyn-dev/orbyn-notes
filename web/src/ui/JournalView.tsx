@@ -142,10 +142,13 @@ function useVaultStatus(vault: JournalVault, onHide: () => void) {
 export function JournalView({
   vault,
   heading,
+  credentialName,
   onReopen,
 }: {
   vault: JournalVault;
   heading?: HeadingPresentation;
+  /** The login name password managers save this Journal's passphrase under. */
+  credentialName?: string;
   onReopen?: () => void;
 }) {
   const headingLive = useRef(heading);
@@ -235,6 +238,7 @@ export function JournalView({
       ) : (
         <Credentials
           key={owner}
+          credentialName={credentialName ?? "Journal"}
           vault={vault}
           headingRef={headingRef}
           status={status}
@@ -251,6 +255,7 @@ export function JournalView({
 function Credentials({
   vault,
   headingRef,
+  credentialName,
   status,
   formDirty,
   pending,
@@ -258,6 +263,7 @@ function Credentials({
 }: {
   vault: JournalVault;
   headingRef?: RefCallback<HTMLHeadingElement>;
+  credentialName: string;
   status: JournalVaultStatus;
   formDirty: MutableRefObject<boolean>;
   pending: boolean;
@@ -340,10 +346,25 @@ function Credentials({
             void submit();
           }}
         >
+          {/* For password managers only: without it they file the passphrase
+              under the account login, which shares this origin. */}
+          <input
+            className="journal-sr-only"
+            type="text"
+            id="journal-username"
+            name="username"
+            autoComplete="username"
+            value={credentialName}
+            readOnly
+            tabIndex={-1}
+            aria-hidden="true"
+          />
           <label>
             Passphrase
             <input
               autoFocus
+              id={creating ? "journal-new-passphrase" : "journal-passphrase"}
+              name="journal-passphrase"
               type="password"
               autoComplete={creating ? "new-password" : "current-password"}
               minLength={12}
@@ -361,6 +382,8 @@ function Credentials({
             <label>
               Confirm passphrase
               <input
+                id="journal-confirm-passphrase"
+                name="journal-confirm-passphrase"
                 type="password"
                 autoComplete="new-password"
                 minLength={12}
