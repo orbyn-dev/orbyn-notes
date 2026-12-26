@@ -1,3 +1,4 @@
+import { desktopNoteSession } from "../../src/desktop/mcp";
 import { protectOperations } from "../../src/desktop/closeGuard";
 // @vitest-environment node
 import { beforeAll, beforeEach, afterEach, it, expect, vi } from "vitest";
@@ -1474,4 +1475,48 @@ it("graph returns nothing when the account locks while it loads", async () => {
     status: "rejected",
     reason: { code: "note_link_revoked" },
   });
+});
+
+it("desktop MCP saves native links and keeps other notes outside the session", async () => {
+  const { notes, links, a } = await setup();
+  const session = desktopNoteSession(notes);
+  handles.add(session);
+  const read = (requestId: string) => session.handle({ op: "read", requestId });
+  const trail = { op: "create", requestId: "trail", title: "Trail", text: "Start here.", links: [] };
+  const route = { ...trail, requestId: "route", title: "Route", links: ["trail"] };
+  expect(await read(a.id)).toEqual({ error: "unavailable" });
+  expect(await session.handle({ ...route, links: [a.id] })).toEqual({ error: "unavailable" });
+  expect(await session.handle({ ...trail, id: a.id })).toEqual({ error: "invalid_request" });
+  expect(await session.handle(trail)).toMatchObject({ links: [], backlinks: [] });
+  const saved = await session.handle(route);
+  expect(saved).toMatchObject({ links: ["trail"] });
+  expect(await session.handle(route)).toEqual(saved);
+  expect(await session.handle({ ...route, text: "Changed" })).toEqual({ error: "request_conflict" });
+  expect(await read("trail")).toMatchObject({ backlinks: ["route"] });
+  const graph = await readyGraph(links);
+  expect(graph.notes).toHaveLength(4);
+  expect(graph.links).toHaveLength(1);
+  const target = graph.notes.find(note => note.title === "Trail")!;
+  expect(target.incoming).toBe(1);
+  await notes.trash(target.noteId, 1);
+  expect(await read("trail")).toEqual({ error: "unavailable" });
+  expect(await session.handle(trail)).toEqual({ error: "unavailable" });
+  expect(await session.handle({ ...route, requestId: "late" })).toEqual({ error: "unavailable" });
+  expect(await notes.list()).toHaveLength(4);
+  session.close();
+  expect(await read("route")).toEqual({ error: "unavailable" });
+});
+
+it("checks live targets and epoch again inside the creation transaction", async () => {
+  const { notes, links, a } = await setup();
+  await links.verifyGraph();
+  const { target } = await links.reference(a.id);
+  const input = { title: "Route", document: linked(target), tags: [] };
+  const guard = { epoch: target.libraryEpoch, noteIds: [a.id] };
+  await expect(notes.create(input, undefined, { ...guard, epoch: crypto.randomUUID() }))
+    .rejects.toMatchObject({ code: "note_link_unavailable" });
+  await notes.trash(a.id, a.revision);
+  await expect(notes.create(input, undefined, guard))
+    .rejects.toMatchObject({ code: "note_link_unavailable" });
+  expect(await notes.list()).toHaveLength(2);
 });

@@ -597,3 +597,17 @@ Normalization retains the existing indivisible-work limit. A degenerate cluster
 that cannot fit the 4096-unit conservative scalar reservation fails the search
 operation explicitly before its carry is joined or normalized. It is not truncated
 or reported as a complete non-match, and stored notes remain unchanged.
+
+## Desktop MCP session (planned)
+
+A trusted local host launches the Windows app with `--notes-mcp`, the
+`ORBYN_NOTES_MCP_SESSION=1` environment flag and private stdin/stdout pipes.
+Normal launches and second-instance activations cannot attach. Only the main
+window in local mode can exchange frames. The initial JSON null signals that
+the workspace has opened. Each subsequent line carries one create or read
+request, followed by one reply. EOF ends access and leaves Notes running.
+
+The session maps caller-chosen request IDs to new, random note IDs. Reads expose
+only titles and graph relationships for those creations. Native link targets
+are checked against the library epoch and live records in the write transaction.
+Switching libraries invalidates access. Receipts expire with the session.
