@@ -12,6 +12,7 @@ fn main() {
             "capture_shortcut_status",
             "capture_quit_reply",
             "capture_quit",
+            "mcp_next",
             "finish_close",
             "show_system_menu",
             "open_external_url",
