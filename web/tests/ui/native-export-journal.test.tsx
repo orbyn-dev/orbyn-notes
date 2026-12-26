@@ -301,7 +301,7 @@ async function journalMenu(item: string) {
 
 async function openExport() {
   const f = testVault();
-  render(<JournalView vault={f.vault} />);
+  render(<JournalView credentialName="Journal (test)" vault={f.vault} />);
   fireEvent.change(screen.getByRole("textbox", { name: "Journal entry" }), { target: { value: "Synthetic entry" } });
   await waitFor(() => expect(f.vault.status().dirty).toBe(false));
   await journalMenu("Export Journal");

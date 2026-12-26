@@ -335,7 +335,7 @@ describe("protected Journal UI", () => {
         Array.from({ length: 5 }, (_, i) => offsetDay(today, i - 5)),
       ),
     );
-    render(<JournalView vault={fixture.vault} />);
+    render(<JournalView credentialName="Journal (test)" vault={fixture.vault} />);
     const user = userEvent.setup(),
       button = screen.getByRole("button", { name: "Reading" });
     const through = new Date(`${yesterday}T12:00:00`).toLocaleDateString(
@@ -376,7 +376,7 @@ describe("protected Journal UI", () => {
     useNovemberClock();
     const month = journalToday().slice(0, 7), fixture = testVault();
     await fixture.vault.update(() => history(1, `${month}-02`, () => [`${month}-02`]));
-    const { container } = render(<JournalView vault={fixture.vault} />);
+    const { container } = render(<JournalView credentialName="Journal (test)" vault={fixture.vault} />);
     const cell = Array.from(container.querySelectorAll(".journal-calendar-days button"))
       .find((item) => item.querySelector("em")?.textContent === "2")!;
     const emptyCell = Array.from(container.querySelectorAll(".journal-calendar-days button"))
@@ -394,7 +394,7 @@ describe("protected Journal UI", () => {
       { type: "doc", content: [{ type: "paragraph", content: [{ type: "text", text: "A written day" }] }] },
       null, new Date(),
     ));
-    render(<JournalView vault={fixture.vault} />);
+    render(<JournalView credentialName="Journal (test)" vault={fixture.vault} />);
     fireEvent.click(screen.getByRole("button", { name: "Past entries" }));
     expect(screen.getByRole("button", { name: /A written day/ })).toHaveTextContent(
       `0 of ${total} ${total === 1 ? "habit" : "habits"}`,
@@ -409,7 +409,7 @@ describe("protected Journal UI", () => {
         [i < 4 ? `${month}-02` : "", i < 2 ? `${month}-03` : ""].filter(Boolean),
       ),
     );
-    const { container } = render(<JournalView vault={fixture.vault} />);
+    const { container } = render(<JournalView credentialName="Journal (test)" vault={fixture.vault} />);
     const calendar = container.querySelector(".journal-calendar-days")!;
     const cell = (day: number) =>
       Array.from(calendar.querySelectorAll("button")).find(
@@ -440,7 +440,7 @@ describe("protected Journal UI", () => {
     );
     const { container } = render(
       <StrictMode>
-        <JournalView vault={fixture.vault} />
+        <JournalView credentialName="Journal (test)" vault={fixture.vault} />
       </StrictMode>,
     );
     const button = screen.getByRole("button", { name: "Reading" });
@@ -471,7 +471,7 @@ describe("protected Journal UI", () => {
       },
     );
     const fixture = testVault();
-    render(<JournalView vault={fixture.vault} />);
+    render(<JournalView credentialName="Journal (test)" vault={fixture.vault} />);
     fireEvent.click(screen.getByRole("button", { name: "Add a habit" }));
     fireEvent.change(screen.getByLabelText("Name"), {
       target: { value: "Never checked" },
@@ -501,7 +501,7 @@ describe("protected Journal UI", () => {
     "restores an unsubmitted %s habit form only after correct unlock",
     async (kind) => {
       const fixture = testVault();
-      render(<JournalView vault={fixture.vault} />);
+      render(<JournalView credentialName="Journal (test)" vault={fixture.vault} />);
       if (kind === "edit") {
         fireEvent.click(screen.getByRole("button", { name: "Add a habit" }));
         fireEvent.change(screen.getByLabelText("Name"), {
@@ -549,11 +549,39 @@ describe("protected Journal UI", () => {
         expect(fixture.data().habits[0]!.name).toBe("Original habit");
     },
   );
+  it.each(["new", "locked"] as const)(
+    "names the workspace login for password managers when %s",
+    (kind) => {
+      const { container } = render(
+        <JournalView
+          vault={testVault(kind).vault}
+          credentialName="Journal · Personal (a1b2)"
+        />,
+      );
+      const form = container.querySelector("form")!;
+      const username = form.querySelector<HTMLInputElement>(
+        'input[autocomplete="username"]',
+      )!;
+      expect(username).toHaveValue("Journal · Personal (a1b2)");
+      expect(username.readOnly).toBe(true);
+      expect(username.tabIndex).toBe(-1);
+      // It precedes the passphrase and stays out of the accessibility tree.
+      expect(form.querySelector("input")).toBe(username);
+      expect(screen.queryByRole("textbox")).not.toBeInTheDocument();
+      const field = screen.getByLabelText("Passphrase");
+      expect(field).toHaveFocus();
+      expect(field).toHaveAttribute("name", "journal-passphrase");
+      expect(field).toHaveAttribute(
+        "autocomplete",
+        kind === "new" ? "new-password" : "current-password",
+      );
+    },
+  );
   it("restores the selected historical date and month after a failed-save lock", async () => {
     vi.useFakeTimers({ toFake: ["Date"] });
     vi.setSystemTime(new Date(2026, 10, 11, 12));
     const fixture = testVault();
-    render(<JournalView vault={fixture.vault} />);
+    render(<JournalView credentialName="Journal (test)" vault={fixture.vault} />);
     fireEvent.click(screen.getByRole("button", { name: "Past entries" }));
     fireEvent.click(screen.getByRole("button", { name: "Previous month" }));
     fireEvent.click(
@@ -589,7 +617,7 @@ describe("protected Journal UI", () => {
     const { vault } = testVault("new");
     render(
       <StrictMode>
-        <JournalView vault={vault} />
+        <JournalView credentialName="Journal (test)" vault={vault} />
       </StrictMode>,
     );
     expect(vault.read).not.toHaveBeenCalled();
@@ -622,7 +650,7 @@ describe("protected Journal UI", () => {
 
   it("clears a wrong passphrase and leaves the Journal hidden", async () => {
     const { vault } = testVault("locked");
-    render(<JournalView vault={vault} />);
+    render(<JournalView credentialName="Journal (test)" vault={vault} />);
     fireEvent.change(screen.getByLabelText("Passphrase"), {
       target: { value: "Wrong synthetic phrase" },
     });
@@ -645,7 +673,7 @@ describe("protected Journal UI", () => {
         release = resolve;
       }),
     );
-    render(<JournalView vault={fixture.vault} />);
+    render(<JournalView credentialName="Journal (test)" vault={fixture.vault} />);
     fireEvent.change(screen.getByRole("textbox", { name: "Journal entry" }), {
       target: { value: "Private synthetic entry" },
     });
@@ -675,7 +703,7 @@ describe("protected Journal UI", () => {
 
   it("keeps a failed habit intent and retries without adding a duplicate", async () => {
     const fixture = testVault();
-    render(<JournalView vault={fixture.vault} />);
+    render(<JournalView credentialName="Journal (test)" vault={fixture.vault} />);
     fireEvent.click(screen.getByRole("button", { name: "Add a habit" }));
     const dialog = screen.getByRole("dialog", { name: "Add a habit" });
     fireEvent.change(within(dialog).getByLabelText("Name"), {
@@ -700,7 +728,7 @@ describe("protected Journal UI", () => {
 
   it("preserves writing when the prompt changes and derives month written counts", async () => {
     const fixture = testVault();
-    render(<JournalView vault={fixture.vault} />);
+    render(<JournalView credentialName="Journal (test)" vault={fixture.vault} />);
     fireEvent.change(screen.getByRole("textbox", { name: "Journal entry" }), {
       target: { value: "Today’s synthetic text" },
     });
@@ -722,7 +750,7 @@ describe("protected Journal UI", () => {
 
   it("keeps conflicts read-only and requires confirmation before discarding", async () => {
     const fixture = testVault();
-    render(<JournalView vault={fixture.vault} />);
+    render(<JournalView credentialName="Journal (test)" vault={fixture.vault} />);
     fireEvent.change(screen.getByRole("textbox", { name: "Journal entry" }), {
       target: { value: "Draft to preserve" },
     });
@@ -758,7 +786,7 @@ describe("protected Journal UI", () => {
       },
     );
     const fixture = testVault();
-    render(<JournalView vault={fixture.vault} />);
+    render(<JournalView credentialName="Journal (test)" vault={fixture.vault} />);
     fireEvent.change(screen.getByRole("textbox", { name: "Journal entry" }), {
       target: { value: "Export synthetic entry" },
     });

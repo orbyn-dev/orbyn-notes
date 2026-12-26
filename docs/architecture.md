@@ -295,6 +295,13 @@ No browser restart recovery of these uncommitted forms is promised. JavaScript
 strings cannot be guaranteed to have been physically erased from process memory.
 Exports are deliberate readable files with manual-recovery limits.
 
+The account password and every workspace's Journal passphrase share one origin.
+The account form marks its email as `username`; the Journal form carries a hidden,
+read-only username so password managers can keep the logins apart. It is built from
+the end of the workspace ID, plus the workspace name where the app lists workspaces
+(desktop only). Renaming a workspace, or saving before that list loads, changes the
+username. Saving a login stores this name in the password manager, outside Notes.
+
 Habit streak details are derived inside the unlocked Journal view from real civil
 completion dates. A checked selected day ends its run there; an unchecked day may
 retain the consecutive run ending exactly one day earlier. Creation and archival
