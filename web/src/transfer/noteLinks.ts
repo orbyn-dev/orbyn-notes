@@ -1,5 +1,5 @@
 import type { Note } from "../domain/contracts";
-import { inspectNotes } from "../domain/validation";
+import { inspectNotes, NOTE_TITLE_LIMIT } from "../domain/validation";
 import type {
   LinkToken,
   NoteExportFile,
@@ -122,7 +122,7 @@ export function renderNoteExport(
         resolution.token.epoch !== projection.token.epoch ||
         resolution.token.revision !== projection.token.revision ||
         typeof resolution.title !== "string" ||
-        resolution.title.length > 500 ||
+        resolution.title.length > NOTE_TITLE_LIMIT ||
         !Number.isSafeInteger(resolution.noteRevision) ||
         resolution.noteRevision < 1
       )

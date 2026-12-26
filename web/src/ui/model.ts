@@ -1,5 +1,5 @@
 import type { Note, RichNode } from "../domain/contracts";
-import { safeHref } from "../domain/validation";
+import { NOTE_TITLE_LIMIT, safeHref } from "../domain/validation";
 // Adjacent text nodes stay one run, so a word split by a mark keeps its
 // spelling; blocks, hard breaks and leaves keep the space plain text had.
 function runs(node: RichNode): string[] {
@@ -60,4 +60,15 @@ export function message(error: unknown): string {
   return error instanceof Error
     ? error.message
     : "Something went wrong. Please try again.";
+}
+const COPY_SUFFIX = " (copy)";
+/** A copy carries its suffix, so a title that is already at the note title
+ * limit is cut before the suffix instead of failing validation. */
+export function copyTitle(title: string, suffix = COPY_SUFFIX): string {
+  const base = title || "Untitled note";
+  if (base.length + suffix.length <= NOTE_TITLE_LIMIT) return base + suffix;
+  const cut = base.slice(0, Math.max(0, NOTE_TITLE_LIMIT - suffix.length));
+  // A cut can leave half of a surrogate pair or a trailing space behind.
+  const trimmed = cut.replace(/[\uD800-\uDBFF]$/, "").trimEnd();
+  return `${trimmed || "Untitled note"}${suffix}`;
 }

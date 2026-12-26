@@ -1,6 +1,6 @@
 import { validateLinkRows } from "../links/scanner";
 import type { Note } from "../domain/contracts";
-import { inspectNoteDocument } from "../domain/validation";
+import { inspectNoteDocument, NOTE_TITLE_LIMIT } from "../domain/validation";
 import type {
   LibraryState,
   LibraryCommonState,
@@ -272,7 +272,7 @@ function validateLibraryState(
     noteId(row.noteId);
     integer(row.noteRevision, 1);
     timestamp(row.capturedAt);
-    text(row.title, 500);
+    text(row.title, NOTE_TITLE_LIMIT);
     if (
       versionIds.has(row.id) ||
       !current.has(row.noteId) ||

@@ -33,7 +33,7 @@ import type {
 } from "../study/sourceContracts";
 import type { EditorSourceTarget } from "./RichEditor";
 import { RichEditor } from "./RichEditor";
-import { message, plainText } from "./model";
+import { copyTitle, message, plainText } from "./model";
 import { storageCopy } from "./storageCopy";
 import { Dialog } from "./primitives";
 import { Menu } from "./Menu";
@@ -575,7 +575,7 @@ export function NoteEditor({
       onSaved(
         await store.create({
           ...latest.current,
-          title: `${latest.current.title || "Untitled note"} (copy)`,
+          title: copyTitle(latest.current.title),
         }),
       );
     } catch (failure) {
@@ -856,7 +856,7 @@ export function NoteEditor({
                   try {
                     const copyNote = await store.create({
                       ...latest.current,
-                      title: `${latest.current.title || "Untitled note"} (conflict copy)`,
+                      title: copyTitle(latest.current.title, " (conflict copy)"),
                     });
                     onSaved(copyNote);
                     if (
