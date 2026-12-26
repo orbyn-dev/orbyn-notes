@@ -319,6 +319,18 @@ export function EditorFormatting({
     copied.current = false;
     callbacks.current.onUnsavedChange?.(value);
   }
+  function restoreFocus() {
+    // Markdown view shows the source textarea. The ProseMirror editor is hidden
+    // there, so focusing it would leave the caret on the page body.
+    if (markdown) {
+      const area = textarea.current;
+      if (area) {
+        area.focus();
+        return;
+      }
+    }
+    if (canEdit()) editor.commands.focus();
+  }
   function applySource(value: string, history = true) {
     if (history && value !== sourceText.current) {
       sourcePast.current.push(sourceText.current);
@@ -1097,7 +1109,7 @@ export function EditorFormatting({
                 event.preventDefault();
                 event.stopPropagation();
                 setMenu(null);
-                if (canEdit()) editor.commands.focus();
+                restoreFocus();
               } else if (
                 ["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)
               ) {

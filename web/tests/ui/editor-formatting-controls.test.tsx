@@ -233,3 +233,61 @@ it("keeps the formatting toolbar as one roving tab stop", async () => {
   fireEvent.keyDown(first, { key: "ArrowLeft" });
   expect(document.activeElement).toBe(enabled().at(-1));
 });
+
+it("returns focus to the Markdown source when the text style menu closes", async () => {
+  render(<Controls onChange={vi.fn()} />);
+  await screen.findByRole("textbox", { name: "Note content" });
+  fireEvent.click(screen.getByRole("button", { name: "Markdown" }));
+  const source = screen.getByRole("textbox", { name: "Markdown source" });
+  const style = screen.getByRole("button", { name: "Text style" });
+  fireEvent.click(style);
+  const menu = await screen.findByRole("menu", { name: "Text style" });
+  const first = within(menu).getAllByRole("menuitem")[0]!;
+  expect(first).toHaveFocus();
+  fireEvent.keyDown(first, { key: "Escape" });
+  await waitFor(() =>
+    expect(
+      screen.queryByRole("menu", { name: "Text style" }),
+    ).not.toBeInTheDocument(),
+  );
+  expect(document.activeElement).not.toBe(document.body);
+  expect(document.activeElement).toBe(source);
+});
+
+it("keeps the Rich editor focused when the text style menu closes", async () => {
+  render(<Controls onChange={vi.fn()} />);
+  const content = await screen.findByRole("textbox", { name: "Note content" });
+  const style = screen.getByRole("button", { name: "Text style" });
+  fireEvent.click(style);
+  const menu = await screen.findByRole("menu", { name: "Text style" });
+  const first = within(menu).getAllByRole("menuitem")[0]!;
+  expect(first).toHaveFocus();
+  fireEvent.keyDown(first, { key: "Escape" });
+  await waitFor(() =>
+    expect(
+      screen.queryByRole("menu", { name: "Text style" }),
+    ).not.toBeInTheDocument(),
+  );
+  expect(content).toHaveFocus();
+});
+
+it("keeps the text style menu key handling unchanged", async () => {
+  render(<Controls onChange={vi.fn()} />);
+  const style = screen.getByRole("button", { name: "Text style" });
+  fireEvent.click(style);
+  const menu = await screen.findByRole("menu", { name: "Text style" });
+  const items = within(menu).getAllByRole("menuitem");
+  expect(items[0]).toHaveFocus();
+  fireEvent.keyDown(items[0]!, { key: "ArrowDown" });
+  expect(document.activeElement).toBe(items[1]);
+  fireEvent.keyDown(items[1]!, { key: "End" });
+  expect(document.activeElement).toBe(items.at(-1));
+  fireEvent.keyDown(items.at(-1)!, { key: "Home" });
+  expect(document.activeElement).toBe(items[0]);
+  fireEvent.keyDown(items[0]!, { key: "Tab" });
+  await waitFor(() =>
+    expect(
+      screen.queryByRole("menu", { name: "Text style" }),
+    ).not.toBeInTheDocument(),
+  );
+});
