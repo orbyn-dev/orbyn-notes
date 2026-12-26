@@ -148,7 +148,7 @@ export function JournalView({
   vault: JournalVault;
   heading?: HeadingPresentation;
   /** The login name password managers save this Journal's passphrase under. */
-  credentialName?: string;
+  credentialName: string;
   onReopen?: () => void;
 }) {
   const headingLive = useRef(heading);
@@ -238,7 +238,7 @@ export function JournalView({
       ) : (
         <Credentials
           key={owner}
-          credentialName={credentialName ?? "Journal"}
+          credentialName={credentialName}
           vault={vault}
           headingRef={headingRef}
           status={status}
