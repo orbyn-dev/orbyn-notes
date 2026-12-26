@@ -24,9 +24,13 @@ struct CloseRequest {
 }
 
 fn local_url(url: &tauri::Url) -> bool {
-    let packaged = url.scheme() == "http"
-        && url.host_str() == Some("tauri.localhost")
-        && url.port_or_known_default() == Some(80);
+    let packaged = if cfg!(target_os = "macos") {
+        url.scheme() == "tauri" && url.host_str() == Some("localhost") && url.port().is_none()
+    } else {
+        url.scheme() == "http"
+            && url.host_str() == Some("tauri.localhost")
+            && url.port_or_known_default() == Some(80)
+    };
     let development = cfg!(debug_assertions)
         && url.scheme() == "http"
         && url.host_str() == Some("127.0.0.1")
@@ -42,6 +46,13 @@ mod tests {
     fn navigation_rejects_remote_and_lookalike_origins() {
         for candidate in [
             "https://example.com/",
+            "tauri://localhost.attacker.example/",
+            "tauri://localhost:80/",
+            "tauri://user@localhost/",
+            "tauri://user:pass@localhost/",
+            "tauri://tauri.localhost/",
+            "tauri://127.0.0.1/",
+            "http://localhost/",
             "http://tauri.localhost.attacker.example/",
             "http://tauri.localhost:8089/",
             "https://tauri.localhost/",
@@ -57,9 +68,14 @@ mod tests {
                 "allowed {candidate}"
             );
         }
-        assert!(local_url(
-            &"http://tauri.localhost/index.html".parse().unwrap()
-        ));
+        assert_eq!(
+            local_url(&"tauri://localhost/index.html".parse().unwrap()),
+            cfg!(target_os = "macos"),
+        );
+        assert_eq!(
+            local_url(&"http://tauri.localhost/index.html".parse().unwrap()),
+            !cfg!(target_os = "macos"),
+        );
         assert_eq!(
             local_url(&"http://127.0.0.1:5179/".parse().unwrap()),
             cfg!(debug_assertions),
