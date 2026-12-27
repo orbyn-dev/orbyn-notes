@@ -1461,12 +1461,17 @@ export async function openNotesStore(
       access({
         project: (ctx) => ctx.notes.find((note) => note.id === id) ?? null,
       }),
-    create: async (input, creationId) => {
+    create: async (input, creationId, requireLive) => {
+      const guard = requireLive && structuredClone(requireLive);
       const checked = validateInput(structuredClone(input));
       const id = creationId ?? crypto.randomUUID();
       noteId(id);
       return access({
         change: (ctx) => {
+          // Resolve link preconditions inside the same transaction as the write.
+          if (guard && (writable(ctx).epoch !== guard.epoch ||
+            guard.noteIds.some(target => !ctx.notes.some(n => n.id === target && n.trashedAt === null))))
+            throw new NoteLinkError("note_link_unavailable");
           // A retry after an unknown commit outcome must never create a duplicate.
           const existing = ctx.notes.find((note) => note.id === id);
           if (existing) {
