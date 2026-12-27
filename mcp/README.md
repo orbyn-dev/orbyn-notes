@@ -1,6 +1,6 @@
 # Desktop Notes MCP (planned)
 
-This local stdio server needs Node 24 and a Windows desktop build with the
+This local stdio server needs Node 24.15+ and a Windows or macOS desktop build with the
 MCP bridge. It does not attach to an already running app. Use only with a
 trusted client. Enabling it lets that client save up to 100 notes directly
 in the local workspace without a prompt for each note.
@@ -11,6 +11,26 @@ in the local workspace without a prompt for each note.
    path of the compatible executable in that server's environment.
 3. Start the server. It opens Notes. Keep the workspace open and unchanged.
 4. Stop the server to disconnect. The app and saved notes remain available.
+
+## Local macOS test build
+
+Use Node 24.15+, the Xcode Command Line Tools and Rust 1.90+ installed with
+rustup. From the repository root run the following commands.
+
+```sh
+cd web
+npm ci
+npm run desktop:build -- --release
+export ORBYN_NOTES_EXE="$HOME/.cache/orbyn-notes-native/target/release/orbyn-notes"
+"$ORBYN_NOTES_EXE"
+```
+
+This builds an unbundled executable for local testing. Open the accountless
+workspace and quit Notes completely. Configure the MCP client with the
+expanded absolute executable path and the absolute path to `mcp/src/main.ts`.
+Launch the executable directly through the server. Using `open` instead
+would lose the private stdin and stdout pipes. For a debug build omit
+`-- --release` and replace `release` with `debug` in the path.
 
 ## Example tool calls
 

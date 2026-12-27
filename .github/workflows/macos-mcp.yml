@@ -1,0 +1,44 @@
+name: macOS Notes MCP
+on:
+  pull_request:
+    paths:
+      - ".github/workflows/macos-mcp.yml"
+      - "mcp/**"
+      - "web/**"
+  push:
+    branches: [main]
+    paths:
+      - ".github/workflows/macos-mcp.yml"
+      - "mcp/**"
+      - "web/**"
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  desktop:
+    runs-on: macos-15
+    timeout-minutes: 45
+    defaults:
+      run:
+        working-directory: web
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - name: Test MCP protocol and desktop build options
+        run: node --test ../mcp/tests/protocol.test.ts scripts/desktop-options.test.mjs
+      - run: npm ci
+      - name: Build the unbundled debug executable
+        run: npm run desktop:build
+      - name: Verify the packaged webview origin
+        shell: bash
+        run: |
+          export CARGO_TARGET_DIR="$HOME/.cache/orbyn-notes-native/target"
+          cargo test --locked --manifest-path src-tauri/Cargo.toml --features custom-protocol \
+            --bin orbyn-notes tests::navigation_rejects_remote_and_lookalike_origins -- --exact \
+            | tee "$RUNNER_TEMP/notes-origin.txt"
+          grep -F 'test tests::navigation_rejects_remote_and_lookalike_origins ... ok' "$RUNNER_TEMP/notes-origin.txt"
