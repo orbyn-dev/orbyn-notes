@@ -653,3 +653,194 @@ it("passes only numeric current page intent into a fresh query, never retained c
     { note: 50 },
   );
 });
+
+/** Search, open a note from a later page, then return to the same results. */
+async function secondPageNote() {
+  fixture();
+  await screen.findByRole("heading", { name: "All notes" });
+  await search();
+  const state = readySearch();
+  if (state.status !== "ready") throw Error("Expected ready fixture");
+  act(() =>
+    publish({
+      ...state,
+      counts: { all: 120, notes: 120, clips: 0, cards: 0 },
+      groups: state.groups.map((group) => ({ ...group, offset: 50 })),
+    }),
+  );
+  fireEvent.click(
+    within(screen.getByRole("region", { name: "Notes results" })).getByRole(
+      "button",
+      { name: "A" },
+    ),
+  );
+  await screen.findByRole("heading", { name: "Editor A" });
+}
+
+it("keeps the results page after Back to search instead of searching again from page one", async () => {
+  await secondPageNote();
+  vi.useFakeTimers();
+  try {
+    fireEvent.click(screen.getByRole("button", { name: "Back to search" }));
+    await act(async () => {
+      vi.advanceTimersByTime(350);
+    });
+    expect(model.searchService!.query).toHaveBeenCalledTimes(2);
+    expect(model.searchService!.query).toHaveBeenLastCalledWith(
+      "needle",
+      undefined,
+      { note: 50 },
+    );
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("searches a new query from the first page after Back to search", async () => {
+  await secondPageNote();
+  vi.useFakeTimers();
+  try {
+    fireEvent.click(screen.getByRole("button", { name: "Back to search" }));
+    fireEvent.change(
+      screen.getByRole("textbox", { name: "Search notes, clips and cards" }),
+      { target: { value: "other" } },
+    );
+    await act(async () => {
+      vi.advanceTimersByTime(150);
+    });
+    expect(model.searchService!.query).toHaveBeenLastCalledWith("other");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("runs the live-search debounce after the user edits the query", async () => {
+  fixture();
+  await screen.findByRole("heading", { name: "All notes" });
+  await search();
+  vi.useFakeTimers();
+  try {
+    fireEvent.change(
+      screen.getByRole("textbox", { name: "Search notes, clips and cards" }),
+      { target: { value: "needle two" } },
+    );
+    await act(async () => {
+      vi.advanceTimersByTime(149);
+    });
+    expect(model.searchService!.query).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      vi.advanceTimersByTime(1);
+    });
+    expect(model.searchService!.query).toHaveBeenLastCalledWith("needle two");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("restores the results when a composition ends with the searched text", async () => {
+  fixture();
+  await screen.findByRole("heading", { name: "All notes" });
+  await search();
+  expect(model.searchService!.query).toHaveBeenCalledTimes(1);
+  const input = screen.getByRole("textbox", {
+    name: "Search notes, clips and cards",
+  });
+  vi.useFakeTimers();
+  try {
+    fireEvent.compositionStart(input);
+    fireEvent.compositionEnd(input);
+    await act(async () => {
+      vi.advanceTimersByTime(150);
+    });
+    expect(model.searchService!.query).toHaveBeenCalledTimes(2);
+    expect(model.searchState.status).not.toBe("idle");
+    expect(
+      screen.getByRole("region", { name: "Notes results" }),
+    ).toBeInTheDocument();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("restores the results when an edit is undone inside the debounce window", async () => {
+  fixture();
+  await screen.findByRole("heading", { name: "All notes" });
+  await search();
+  expect(model.searchService!.query).toHaveBeenCalledTimes(1);
+  const input = screen.getByRole("textbox", {
+    name: "Search notes, clips and cards",
+  });
+  vi.useFakeTimers();
+  try {
+    fireEvent.change(input, { target: { value: "needlex" } });
+    await act(async () => {
+      vi.advanceTimersByTime(50);
+    });
+    fireEvent.change(input, { target: { value: "needle" } });
+    await act(async () => {
+      vi.advanceTimersByTime(150);
+    });
+    expect(model.searchService!.query).toHaveBeenCalledTimes(2);
+    expect(model.searchState.status).not.toBe("idle");
+    expect(
+      screen.getByRole("region", { name: "Notes results" }),
+    ).toBeInTheDocument();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("searches again when the same text is typed after the box is cleared", async () => {
+  fixture();
+  await screen.findByRole("heading", { name: "All notes" });
+  await search();
+  expect(model.searchService!.query).toHaveBeenCalledTimes(1);
+  const input = screen.getByRole("textbox", {
+    name: "Search notes, clips and cards",
+  });
+  vi.useFakeTimers();
+  try {
+    fireEvent.change(input, { target: { value: "" } });
+    await act(async () => {
+      vi.advanceTimersByTime(150);
+    });
+    expect(model.searchService!.query).toHaveBeenCalledTimes(1);
+    fireEvent.change(input, { target: { value: "needle" } });
+    await act(async () => {
+      vi.advanceTimersByTime(150);
+    });
+    expect(model.searchService!.query).toHaveBeenCalledTimes(2);
+    expect(model.searchService!.query).toHaveBeenLastCalledWith("needle");
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("searches again when the same text is typed after the search is closed", async () => {
+  fixture();
+  await screen.findByRole("heading", { name: "All notes" });
+  await search();
+  expect(model.searchService!.query).toHaveBeenCalledTimes(1);
+  fireEvent.keyDown(
+    screen.getByRole("textbox", { name: "Search notes, clips and cards" }),
+    { key: "Escape" },
+  );
+  await act(async () => {});
+  fireEvent.click(
+    screen.getByRole("button", { name: "Search notes, clips and cards" }),
+  );
+  const input = await screen.findByRole("textbox", {
+    name: "Search notes, clips and cards",
+  });
+  vi.useFakeTimers();
+  try {
+    fireEvent.change(input, { target: { value: "needle" } });
+    await act(async () => {
+      vi.advanceTimersByTime(150);
+    });
+    expect(model.searchService!.query).toHaveBeenCalledTimes(2);
+    expect(model.searchService!.query).toHaveBeenLastCalledWith("needle");
+  } finally {
+    vi.useRealTimers();
+  }
+});

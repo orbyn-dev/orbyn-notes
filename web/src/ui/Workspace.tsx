@@ -513,6 +513,8 @@ export function Workspace({
     ),
     searchAbort = useRef<AbortController | null>(null),
     searchRequest = useRef<string | null>(null);
+  /** The query text whose results the service still holds. Re-opening it is not a new search. */
+  const searchedQuery = useRef("");
   const searchOwner = useLocalSearchOwner(
     sourceOwner,
     sourceOwners.collections,
@@ -1147,9 +1149,10 @@ export function Workspace({
       clearTimeout(searchDebounce.current);
       searchDebounce.current = null;
     }
-    if (submit && searchOwner.service)
+    if (submit && searchOwner.service) {
+      searchedQuery.current = raw;
       runSearchAction(() => searchOwner.service!.query(raw));
-    else if (!searchActive) freshenReadySearch(raw);
+    } else if (!searchActive) freshenReadySearch(raw);
     setSearchActive(true);
     setDrawer(false);
     setSettings(false);
@@ -1178,6 +1181,7 @@ export function Workspace({
     if (!service || retained?.status !== "ready") return;
     const pages: Partial<Record<SearchKind, number>> = {};
     for (const group of retained.groups) pages[group.kind] = group.offset;
+    searchedQuery.current = raw;
     runSearchAction(() => service.query(raw, undefined, Object.freeze(pages)));
   }
   function cancelSearchWork() {
@@ -1189,6 +1193,8 @@ export function Workspace({
     setSearchNavigation(null);
     setSearchActionError("");
     searchOwner.service?.cancel();
+    // Cancelling drops the service results, so the searched text no longer holds them.
+    searchedQuery.current = "";
   }
   function editSearchQuery(raw: string, composing = false) {
     cancelSearchWork();
@@ -1197,11 +1203,16 @@ export function Workspace({
   }
   useEffect(() => {
     if (!searchActive || searchComposing || !searchQuery.trim() || !searchOwner.service) return;
+    // Re-opening the view with the same text is not a new search. A query here
+    // would drop the restored page intent and return the results to page one.
+    if (searchedQuery.current === searchQuery) return;
     const service = searchOwner.service;
     const ticket = searchTicket.current;
     searchDebounce.current = setTimeout(() => {
       searchDebounce.current = null;
-      if (searchTicket.current === ticket) runSearchAction(() => service.query(searchQuery));
+      if (searchTicket.current !== ticket) return;
+      searchedQuery.current = searchQuery;
+      runSearchAction(() => service.query(searchQuery));
     }, 150);
     return () => {
       if (searchDebounce.current) clearTimeout(searchDebounce.current);
