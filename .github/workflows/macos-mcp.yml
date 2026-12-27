@@ -29,6 +29,10 @@ jobs:
         with:
           node-version: 24
           package-manager-cache: false
+      - name: Install Rust
+        uses: dtolnay/rust-toolchain@b725eda525362e7cf34af9a7243cac1e3f01a7ec # stable
+        with:
+          toolchain: stable
       - name: Test MCP protocol and desktop build options
         run: node --test ../mcp/tests/protocol.test.ts scripts/desktop-options.test.mjs
       - run: npm ci
