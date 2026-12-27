@@ -268,7 +268,9 @@ it("keeps the Rich editor focused when the text style menu closes", async () => 
       screen.queryByRole("menu", { name: "Text style" }),
     ).not.toBeInTheDocument(),
   );
-  expect(content).toHaveFocus();
+  // The editor restores focus on the next animation frame, so wait for it
+  // rather than racing the frame.
+  await waitFor(() => expect(content).toHaveFocus());
 });
 
 it("keeps the text style menu key handling unchanged", async () => {
