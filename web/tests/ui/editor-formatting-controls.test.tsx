@@ -145,6 +145,23 @@ it("applies valid source as a document transaction and retains invalid source be
   expect(checkClose()).toBe("allowed");
 });
 
+it("switches a fenced code example that holds image syntax back to Rich view", async () => {
+  const changes = vi.fn();
+  render(<Controls onChange={changes} />);
+  await screen.findByRole("textbox", { name: "Note content" });
+  fireEvent.click(screen.getByRole("button", { name: "Markdown" }));
+  const source = screen.getByRole("textbox", { name: "Markdown source" });
+  fireEvent.change(source, { target: { value: "~~~\n![a](b)\n~~~" } });
+  await waitFor(() => expect(changes).toHaveBeenCalled());
+  const document = changes.mock.lastCall?.[0] as NoteDocument;
+  expect(document.content[0]?.type).toBe("codeBlock");
+  expect(document.content[0]?.content?.[0]?.text).toBe("![a](b)");
+  fireEvent.click(screen.getByRole("button", { name: "Rich" }));
+  expect(
+    screen.getByRole("textbox", { name: "Note content" }),
+  ).toHaveTextContent("![a](b)");
+});
+
 it("keeps a newer recovery draft guarded when an older clipboard write finishes", async () => {
   render(<Controls onChange={vi.fn()} />);
   await screen.findByRole("textbox", { name: "Note content" });

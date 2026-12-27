@@ -121,6 +121,109 @@ export function createMarkdownSource(document: NoteDocument): MarkdownSource {
   return { text, original, references };
 }
 
+/** The codec rejects images and tables at the token level, so it knows which
+ *  Markdown shapes are literal code: a fenced block, an indented code block
+ *  and a code span never carry an image or a table token. The source editor
+ *  states its own refusal for those two cases and keeps every other codec
+ *  error, such as an unsafe link, as it is. */
+function parseDraft(body: string): NoteDocument {
+  try {
+    // Leading newline prevents body horizontal rules being interpreted as file front matter.
+    const file = { name: "Note.md", content: `\n${body}` };
+    return parseMarkdown([file])[0]!.document;
+  } catch (failure) {
+    // The codec error code is its prefix, the same shape the importer reads.
+    const code =
+      failure instanceof Error ? failure.message.split(":", 1)[0] : "";
+    if (code === "unsupported_image" || code === "unsupported_table")
+      throw Error(
+        "Images and tables are not supported. Your Markdown draft is still here.",
+      );
+    throw failure;
+  }
+}
+
+type Fence = { char: "`" | "~"; length: number; rest: string };
+/** A Markdown fence opens with three or more backticks or tildes, indented by
+ *  at most three spaces. A backtick fence may not carry a backtick in its
+ *  info string. A pasted draft can carry CRLF, so a line that ends in a
+ *  carriage return still opens and closes its fence. */
+function fenceMarker(line: string): Fence | null {
+  const match = /^ {0,3}(`{3,}|~{3,})(.*)\r?$/.exec(line);
+  if (!match) return null;
+  const marker = match[1]!,
+    rest = match[2]!;
+  if (marker.startsWith("`") && rest.includes("`")) return null;
+  return { char: marker[0] as "`" | "~", length: marker.length, rest };
+}
+/** A fence closes with its own character, at least as long as the opening
+ *  fence, and carries nothing but whitespace after the marker. */
+function closesFence(line: string, open: Fence): boolean {
+  const marker = fenceMarker(line);
+  if (!marker) return false;
+  return (
+    marker.char === open.char &&
+    marker.length >= open.length &&
+    !marker.rest.trim()
+  );
+}
+/** Blanks every line of a fenced code block and keeps the rest of the draft
+ *  unchanged, so a guard that scans the draft keeps its exact meaning outside
+ *  code. Image syntax inside a fence is literal text, not an image. */
+function withoutFencedCode(text: string): string {
+  const lines = text.split("\n"),
+    masked: string[] = [];
+  let open: Fence | null = null;
+  for (const line of lines) {
+    if (open) {
+      masked.push(" ".repeat(line.length));
+      if (closesFence(line, open)) open = null;
+      continue;
+    }
+    const marker = fenceMarker(line);
+    if (!marker) {
+      masked.push(line);
+      continue;
+    }
+    open = marker;
+    masked.push(" ".repeat(line.length));
+  }
+  return masked.join("\n");
+}
+
+/** The codec cannot see a reference-style image whose label resolves to
+ *  nothing: the parser keeps the text and drops the definition line that
+ *  holds the URL, so the draft would lose a line without saying so. Every
+ *  unescaped `![` that is not inline image syntax is refused, as the earlier
+ *  draft-wide guard did; inline image syntax is left to the codec, which
+ *  keeps it as literal code inside a fence and refuses it in prose. */
+function hasReferenceImage(text: string): boolean {
+  for (let index = 0; index < text.length; index++) {
+    if (text[index] !== "!" || text[index + 1] !== "[") continue;
+    // An escaped image is literal text, as it was for the earlier guard.
+    if (index > 0 && text[index - 1] === "\\") continue;
+    // Find the label's closing bracket, honouring nested and escaped brackets.
+    let depth = 0,
+      label = index + 2;
+    for (; label < text.length; label++) {
+      const character = text[label]!;
+      if (character === "\\") {
+        label++;
+        continue;
+      }
+      if (character === "[") depth++;
+      else if (character === "]") {
+        if (!depth) break;
+        depth--;
+      }
+    }
+    // Inline image syntax carries its URL in parentheses. A reference image
+    // carries it in a definition line the parser may drop.
+    if (text[label + 1] !== "(") return true;
+  }
+  return false;
+}
+
 export function parseMarkdownSource(
   text: string,
   source?: MarkdownSource,
@@ -138,7 +241,11 @@ export function parseMarkdownSource(
       "Unsupported source marker. Your Markdown draft is still here.",
     );
   // Images and tables must never be silently flattened by the import codec.
-  if (/(^|[^\\])!\[/.test(text) || /^\s*\|.*\|\s*$/m.test(text))
+  // The draft outside code decides the raw shapes: a reference-style image and
+  // a table-shaped line. The codec decides the real ones, so literal code
+  // inside a fence stays literal text.
+  const prose = withoutFencedCode(text);
+  if (hasReferenceImage(prose) || /^\s*\|.*\|\s*$/m.test(prose))
     throw Error(
       "Images and tables are not supported. Your Markdown draft is still here.",
     );
@@ -152,10 +259,7 @@ export function parseMarkdownSource(
     references.push(node);
     return `${marker}${references.length - 1}\uE001`;
   });
-  // Leading newline prevents body horizontal rules being interpreted as file front matter.
-  const document = parseMarkdown([
-    { name: "Note.md", content: `\n${body}` },
-  ])[0]!.document;
+  const document = parseDraft(body);
   const restore = (nodes: RichNode[]): RichNode[] =>
     nodes.flatMap((node) => {
       if (node.type === "text" && !node.text) return [];
