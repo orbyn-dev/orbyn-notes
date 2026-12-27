@@ -29,6 +29,7 @@ import {
   cardText,
   progress,
 } from "../study/model";
+import { studyLookup } from "../study/lookup";
 import { nextSchedule, studyDay } from "../study/scheduler";
 import { clozeProblem } from "../study/cloze";
 import { parseStudyCsv, importStudyCsv, exportStudyCsv } from "../study/csv";
@@ -234,9 +235,9 @@ export function StudyView({
     sessionId: string,
     side: StudyMotionLocator["side"],
   ): StudyMotionLocator | null {
-    const card = value.study.cards.find((item) => item.id === cardId),
-      entry =
-        card && value.study.entries.find((item) => item.id === card.entryId);
+    const lookup = studyLookup(value.study);
+    const card = lookup.cardById.get(cardId),
+      entry = card ? lookup.entryById.get(card.entryId) : undefined;
     return card && entry
       ? {
           epoch: value.epoch,
@@ -250,11 +251,13 @@ export function StudyView({
       : null;
   }
   function validLocator(item: StudyMotionLocator) {
-    const value = current.current,
-      card = value?.study.cards.find((card) => card.id === item.cardId),
-      entry = value?.study.entries.find((entry) => entry.id === item.entryId);
+    const value = current.current;
+    if (!value) return false;
+    const lookup = studyLookup(value.study);
+    const card = lookup.cardById.get(item.cardId),
+      entry = lookup.entryById.get(item.entryId);
     return (
-      value?.epoch === item.epoch &&
+      value.epoch === item.epoch &&
       session?.id === item.sessionId &&
       card?.entryId === item.entryId &&
       card.revision === item.cardRevision &&
@@ -797,11 +800,7 @@ export function StudyView({
     if (!state || working.current) return;
     const at = new Date();
     const selected = deckId
-      ? state.cards.filter((card) =>
-          state.entries.some(
-            (entry) => entry.id === card.entryId && entry.deckId === deckId,
-          ),
-        )
+      ? studyLookup(state).cardsForDeck(deckId)
       : state.cards;
     const queue = more
       ? [...selected].sort(
@@ -998,6 +997,10 @@ export function StudyView({
       snapshot ? reviewQueue(snapshot.study, now, deckId ?? undefined) : [],
     [snapshot?.study, now, deckId],
   );
+  const dueCardIds = useMemo(
+    () => new Set(cachedDue.map((card) => card.id)),
+    [cachedDue],
+  );
   const headingRef = useRouteHeading(
     heading && { ...heading, active: heading.active && !covered && !form },
     "study",
@@ -1034,21 +1037,17 @@ export function StudyView({
       </section>
     );
   const state = snapshot.study;
+  const lookup = studyLookup(state);
   const showStreak = state.preferences.showStreak;
   const metrics = cachedProgress!;
   const deck = state.decks.find((item) => item.id === deckId);
-  const entries = deckId
-    ? state.entries.filter((entry) => entry.deckId === deckId)
-    : state.entries;
-  const cards = state.cards.filter((card) =>
-    entries.some((entry) => entry.id === card.entryId),
-  );
+  const cards = lookup.cardsForDeck(deckId);
   const due = cachedDue;
   const activeCard = session
-    ? state.cards.find((card) => card.id === session.cards[session.position])
+    ? lookup.cardById.get(session.cards[session.position] ?? "")
     : undefined;
   const activeEntry = activeCard
-    ? state.entries.find((entry) => entry.id === activeCard.entryId)
+    ? lookup.entryById.get(activeCard.entryId)
     : undefined;
   const reviewText =
     activeCard && activeEntry ? cardText(activeEntry, activeCard.key) : null;
@@ -1057,10 +1056,10 @@ export function StudyView({
       ? motion.locator
       : null;
   const shownCard = outgoing
-    ? state.cards.find((item) => item.id === outgoing.cardId)
+    ? lookup.cardById.get(outgoing.cardId)
     : activeCard;
   const shownEntry = outgoing
-    ? state.entries.find((item) => item.id === outgoing.entryId)
+    ? lookup.entryById.get(outgoing.entryId)
     : activeEntry;
   const shownAnswer = outgoing ? outgoing.side === "answer" : answer;
   const shownText =
@@ -1069,14 +1068,12 @@ export function StudyView({
       : reviewText;
   const complete = session !== null && session.position >= session.cards.length;
   const lastEvent = session?.history.at(-1);
+  const sessionDeckId = session?.deckId;
   const remainingDue = state.cards.filter(
     (card) =>
       Date.parse(card.schedule.due) <= now.getTime() &&
-      (!session?.deckId ||
-        state.entries.some(
-          (entry) =>
-            entry.id === card.entryId && entry.deckId === session.deckId,
-        )),
+      (!sessionDeckId ||
+        lookup.entryIdsByDeck.get(sessionDeckId)?.has(card.entryId)),
   ).length;
   const nextDue = cards
     .filter((card) => Date.parse(card.schedule.due) > now.getTime())
@@ -1566,14 +1563,14 @@ export function StudyView({
                               (card) =>
                                 filter === "all" ||
                                 (filter === "due"
-                                  ? due.some((item) => item.id === card.id)
+                                  ? dueCardIds.has(card.id)
                                   : filter === "new"
                                     ? card.schedule.state === "new"
                                     : card.schedule.state === "review"),
                             )
                             .map((card) => {
-                              const entry = entries.find(
-                                (item) => item.id === card.entryId,
+                              const entry = lookup.entryById.get(
+                                card.entryId,
                               )!;
                               return (
                                 <tr key={card.id}>
@@ -1688,22 +1685,15 @@ export function StudyView({
                     </thead>
                     <tbody>
                       {state.decks.map((item) => {
-                        const ownEntries = state.entries.filter(
-                          (entry) => entry.deckId === item.id,
-                        );
-                        const ownCards = state.cards.filter((card) =>
-                          ownEntries.some((entry) => entry.id === card.entryId),
-                        );
-                        const ownDue = due.filter((card) =>
-                          ownCards.some((own) => own.id === card.id),
+                        const ownEntries =
+                          lookup.entriesByDeck.get(item.id) ?? [];
+                        const ownCards = lookup.cardsOfDeck(item.id);
+                        const ownDue = ownCards.filter((card) =>
+                          dueCardIds.has(card.id),
                         ).length;
-                        const last = state.events
-                          .filter(
-                            (event) =>
-                              !event.undoneAt &&
-                              ownCards.some((card) => card.id === event.cardId),
-                          )
-                          .map((event) => event.at)
+                        const last = ownCards
+                          .map((card) => lookup.lastReviewedAt.get(card.id))
+                          .filter((at): at is string => !!at)
                           .sort()
                           .at(-1);
                         return (
