@@ -52,3 +52,25 @@ it("sizes dots from 3.6 to 16", () => {
   expect(radius({ ...base, incoming: 9999 })).toBe(16);
   expect(radius({ ...base, incoming: 0, linked: false })).toBe(3.6);
 });
+
+it("counts only connections within active subjects or between unfiled notes", () => {
+  const subjects = ["bio", "math", "gone"].map((id, order) =>
+    ({ id, name: id, order, color: "green", examDate: null, revision: 1,
+      createdAt: "", updatedAt: "", topics: [], state: id === "gone" ? "deleted" : "active" }));
+  const memberships = ["bio", "math", "gone"].map((subjectId, i) =>
+    ({ noteId: graph.notes[i]!.noteId, subjectId, topicId: null }));
+  const library = { ...snapshot, subjects, memberships } as LibrarySnapshot;
+  const source = { ...graph, links: [...graph.links, { a: "c", b: "d" }] };
+  const model = buildModel(source, library);
+  expect(model.subjects?.map(s => s.id)).toEqual(["bio", "math"]);
+  expect([...model.links]).toEqual([2, 3]);
+  expect(model.neighbors).toEqual([[], [], [3], [2]]);
+  expect(countText(model, model.ranked)).toBe("2 subjects · 4 notes · 1 connection");
+  const same = buildModel(source, { ...library, memberships: [
+    { noteId: "a", subjectId: "bio", topicId: null },
+    { noteId: "b", subjectId: "bio", topicId: null },
+  ] });
+  expect([...same.links]).toEqual([0, 1, 2, 3]);
+  expect(buildModel(source, { ...library, subjects: [library.subjects[2]!] }))
+    .toEqual(buildModel(source, snapshot));
+});

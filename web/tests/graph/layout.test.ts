@@ -68,3 +68,17 @@ it("arranges an interrupted graph as fully as a new one", () => {
   expect(again.step(250)).toBe(false);
   expect(mean(run({ count, links, start, movable, restart: true }))).toBeLessThan(mean(run({ count, links })) * 1.1);
 });
+
+it("separates subject circles and unfiled dots repeatably", () => {
+  const run = () => createLayout({
+    count: 6, links: new Uint32Array(), groups: [[0, 1, 2], [3, 4], [5]],
+  }).positions();
+  const p = run();
+  expect(run()).toEqual(p);
+  const distance = (a: number, b: number) =>
+    Math.hypot(at(p,a)[0] - at(p,b)[0], at(p,a)[1] - at(p,b)[1]);
+  const radius = distance(6, 7) / Math.sqrt(8);
+  expect(distance(0, 2)).toBeLessThan(radius);
+  expect(distance(0, 3)).toBeGreaterThan(2 * radius);
+  expect(Math.min(distance(0, 5), distance(3, 5))).toBeGreaterThan(radius);
+});

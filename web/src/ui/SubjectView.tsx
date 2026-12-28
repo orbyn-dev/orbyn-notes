@@ -1,0 +1,253 @@
+import { useEffect, useMemo, useRef, useState } from "react";
+import type { Note } from "../domain/contracts";
+import { LibraryConflictError, type LibrarySnapshot, type NotesLibrary, type Subject } from "../library/contracts";
+import { FileText, Graph, MoreHorizontal, Pencil, Plus, Trash2 } from "./icons";
+import { plainText } from "./model";
+import { Menu } from "./Menu";
+import { useRouteHeading, type HeadingPresentation } from "./routeHeadingMotion";
+import { Dialog } from "./primitives";
+import "../styles/subject.css";
+
+export type SubjectViewProps = {
+  snapshot: LibrarySnapshot;
+  subjectId: string;
+  library: Pick<NotesLibrary, "createTopic" | "renameTopic" | "deleteTopic" | "updateSubject" | "setNoteSubject">;
+  onSnapshot(snapshot: LibrarySnapshot): void;
+  onOpen(noteId: string): void;
+  onNewNote(subjectId: string, topicId: string | null): void;
+  heading?: HeadingPresentation;
+  onManage?(action: "edit" | "delete"): void;
+  onGraph?(subjectId: string): void;
+};
+
+type Edit = {
+  title: "New topic" | "Rename topic" | "Delete topic" | "Exam date" | "Set topic";
+  id: string;
+  value: string;
+  trigger: HTMLElement;
+  token: LibrarySnapshot["token"];
+};
+
+function day(date: Date) {
+  return Date.UTC(date.getFullYear(), date.getMonth(), date.getDate()) / 86400000;
+}
+
+function dateLabel(date: Date) {
+  return date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+}
+
+export function SubjectView(props: SubjectViewProps) {
+  const subject = props.snapshot.subjects.find(s => s.id === props.subjectId && s.state === "active");
+  return subject ? <Page key={props.snapshot.token.epoch + subject.id} {...props} subject={subject} /> : null;
+}
+
+function Page({ heading, onManage, snapshot, subject, library, onSnapshot, onOpen, onNewNote, onGraph }: SubjectViewProps & { subject: Subject }) {
+  const { id, name, color, topics, examDate } = subject;
+  const headingRef = useRouteHeading(heading, "subject", "target");
+  const [materials, setMaterials] = useState(false);
+  const [edit, setEdit] = useState<Edit | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
+  const [status, setStatus] = useState("");
+  const [today, setToday] = useState(() => day(new Date()));
+  const addTopic = useRef<HTMLButtonElement>(null);
+  const pendingGroup = useRef<string | null>(null);
+
+  useEffect(() => {
+    const now = new Date();
+    const midnight = new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1);
+    const timer = setTimeout(() => setToday(day(new Date())), midnight.getTime() - now.getTime());
+    return () => clearTimeout(timer);
+  }, [today]);
+  useEffect(() => {
+    if (materials && pendingGroup.current) {
+      document.getElementById("subject-topic-" + pendingGroup.current)?.focus();
+      pendingGroup.current = null;
+    }
+  }, [materials]);
+
+  const { groups, notes, lastTopic, tags, metadata } = useMemo(() => {
+    const membership = new Map(snapshot.memberships.filter(m => m.subjectId === id).map(m => [m.noteId, m.topicId]));
+    const groups = new Map<string | null, Note[]>(topics.map(t => [t.id, []]));
+    groups.set(null, []);
+    const notes = snapshot.notes.filter(n => !n.trashedAt && membership.has(n.id))
+      .sort((a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt));
+    for (const note of notes) groups.get(membership.get(note.id) ?? null)?.push(note);
+    const last = notes[0];
+    const lastTopic = topics.find(t => t.id === membership.get(last?.id ?? ""));
+    const tags = new Map(snapshot.tags.filter(t => t.state === "active").map(t => [t.id, t.name]));
+    const metadata = new Map(snapshot.metadata.map(m => [m.noteId, m.tagIds]));
+    return { groups, notes, lastTopic, tags, metadata };
+  }, [snapshot, id, topics]);
+  const last = notes[0];
+  const edited = last && new Date(last.updatedAt);
+  const exam = examDate && new Date(examDate + "T00:00:00");
+  const days = exam ? day(exam) - today : 0;
+  const target = topics.find(t => t.id === edit?.id);
+  const moving = notes.find(n => n.id === edit?.id);
+
+  function start(title: Edit["title"], trigger: HTMLElement, value = "", key = "") {
+    setError("");
+    setStatus("");
+    setEdit({ title, trigger, value, id: key, token: snapshot.token });
+  }
+
+  async function save(action: Edit) {
+    if (busy) return;
+    const { value, id: key, title } = action;
+    const args = [action.token, crypto.randomUUID()] as const;
+    setBusy(true);
+    setError("");
+    try {
+      const write = () => {
+        switch (title) {
+          case "Exam date": return library.updateSubject(id, { name, color, examDate: value || null }, ...args);
+          case "New topic": return library.createTopic(id, value.trim(), ...args);
+          case "Rename topic": return library.renameTopic(id, key, value.trim(), ...args);
+          case "Delete topic": return library.deleteTopic(id, key, ...args);
+          case "Set topic": return library.setNoteSubject(key, { subjectId: id, topicId: value || null }, ...args);
+        }
+      };
+      const result = await write();
+      onSnapshot(result.snapshot);
+      setEdit(null);
+      setStatus(title === "Delete topic" ? "Topic deleted." : "Saved.");
+      if (title === "Delete topic" || title === "Set topic")
+        requestAnimationFrame(() => addTopic.current?.focus());
+    } catch (reason) {
+      if (reason instanceof LibraryConflictError) {
+        const current = reason.current.token.revision < snapshot.token.revision ? snapshot : reason.current;
+        onSnapshot(current);
+        setEdit({ ...action, token: current.token });
+        setError("The library changed. Check your changes and try again.");
+      } else setError(reason instanceof Error && reason.message.startsWith("topic_name_conflict:")
+        ? "This topic already exists." : "Couldn’t save. Try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const newTopic = <button ref={addTopic} onClick={e => start("New topic", e.currentTarget)}><Plus />New topic</button>;
+  const add = (key: string | null, label: string) =>
+    <button aria-label={"Add to " + label} onClick={() => onNewNote(id, key)}><Plus /></button>;
+  const empty = !last && !topics.length;
+  const missingTopic = edit?.title === "Set topic" && edit.value && !topics.some(t => t.id === edit.value);
+  const unavailable = edit && (edit.title === "Set topic" ? !moving :
+    (edit.title === "Rename topic" || edit.title === "Delete topic") && !target);
+
+  // design: notes-subjects/subject-overview
+  // design: notes-subjects/subject-overview-phone
+  return <section className="subject-view" aria-label={name}>
+    <header>
+      <h1 ref={headingRef} tabIndex={-1}><i data-color={color} />{name}</h1>
+      {onGraph && <button onClick={() => onGraph(id)}><Graph />Graph</button>}
+      <button className="primary" onClick={() => onNewNote(id, null)}><Plus />Add</button>
+      {onManage && <Menu label="Subject options" actions={[
+        { label: "Edit subject", icon: <Pencil />, onSelect: () => onManage("edit") },
+        { label: "Delete subject", icon: <Trash2 />, danger: true, onSelect: () => onManage("delete") },
+      ]} />}
+    </header>
+    <div role="tablist" aria-label={name}>
+      {["Overview", "Materials"].map((label, index) => {
+        const selected = materials === Boolean(index);
+        return <button key={label} role="tab" id={"subject-" + label} aria-controls="subject-panel"
+          aria-selected={selected} tabIndex={selected ? 0 : -1} onClick={() => setMaterials(Boolean(index))}
+          onKeyDown={e => {
+            if (!["ArrowLeft", "ArrowRight", "Home", "End"].includes(e.key)) return;
+            e.preventDefault();
+            const next = e.key === "Home" ? false : e.key === "End" ? true : !materials;
+            document.getElementById(next ? "subject-Materials" : "subject-Overview")?.focus();
+            setMaterials(next);
+          }}>{label}</button>;
+      })}
+    </div>
+    <div role="status">{status}</div>
+    <div role="tabpanel" id="subject-panel" aria-labelledby={materials ? "subject-Materials" : "subject-Overview"}>
+      {/* design: notes-subjects/subject-empty */}
+      {/* design: notes-subjects/subject-empty-phone */}
+      {empty && <div className="sv-empty">
+        <h2>Nothing in {name} yet</h2>
+        <div>Add your first material. It stays in {name}.</div>
+        <button onClick={() => onNewNote(id, null)}><FileText />Write a note</button>
+      </div>}
+      {!materials ? <div className="sv-overview">
+        <div>
+          {last && edited && <>
+            <h2>Continue last note</h2>
+            <button className="sv-last" onClick={() => onOpen(last.id)}>
+              <b>{last.title || "Untitled"}</b>
+              <span>{plainText(last.document).slice(0, 180)}</span>
+              <small>{lastTopic && lastTopic.name + " · "}Edited {day(edited) === today ? "today" :
+                day(edited) === today - 1 ? "yesterday" : dateLabel(edited)}</small>
+            </button>
+          </>}
+          <div className="sv-bar"><h2>Topics</h2>{newTopic}</div>
+          {topics.map(t => {
+            const count = groups.get(t.id)?.length ?? 0;
+            return <div className="sv-row" key={t.id}>
+              <button className="sv-stack" onClick={() => { pendingGroup.current = t.id; setMaterials(true); }}>
+                {t.name}<small>{count ? count + (count === 1 ? " item" : " items") : "Nothing yet"}</small>
+              </button>
+              <button aria-label={"Rename " + t.name} onClick={e => start("Rename topic", e.currentTarget, t.name, t.id)}><Pencil /></button>
+              <button aria-label={"Delete " + t.name} onClick={e => start("Delete topic", e.currentTarget, "", t.id)}><Trash2 /></button>
+              {!count && <button onClick={() => onNewNote(id, t.id)}><Plus />Add</button>}
+            </div>;
+          })}
+        </div>
+        <div className="sv-up">
+          <h2>Coming up</h2>
+          <div className="sv-row">
+            <div className="sv-stack"><small>Exam</small>
+              {exam && <><b>{dateLabel(exam)}</b><small>{days === 0 ? "Today" : days < 0 ?
+                Math.abs(days) + (days === -1 ? " day ago" : " days ago") : "In " + days + (days === 1 ? " day" : " days")}</small></>}
+            </div>
+            <button onClick={e => start("Exam date", e.currentTarget, examDate ?? "")}>{exam ? "Change" : "Set exam date"}</button>
+          </div>
+        </div>
+      </div> : /* design: notes-subjects/subject-materials */
+        /* design: notes-subjects/subject-materials-phone */
+        <div className="sv-materials">
+          <div className="sv-bar">{newTopic}</div>
+          {[...topics, { id: null, name: "No topic" }].map(t => {
+            const rows = groups.get(t.id) ?? [];
+            if (!t.id && !rows.length) return null;
+            return <section key={t.id ?? "none"}>
+              <div className="sv-bar">
+                <h2 tabIndex={-1} id={"subject-topic-" + t.id}>{t.name} <small>{rows.length || ""}</small></h2>
+                {add(t.id, t.name)}
+              </div>
+              {!rows.length && <small>Nothing here yet.</small>}
+              {rows.map(n => <div className="sv-row" key={n.id}>
+                <FileText />
+                <button className="sv-note" onClick={() => onOpen(n.id)}>
+                  <strong>{n.title || "Untitled"}</strong><small>{plainText(n.document).slice(0, 96)}</small>
+                  <small>{metadata.get(n.id)?.filter(k => tags.has(k)).map(k => "#" + tags.get(k)).join("  ")}</small>
+                </button>
+                <button aria-label={"Set topic for " + (n.title || "Untitled")}
+                  onClick={e => start("Set topic", e.currentTarget, t.id ?? "", n.id)}><MoreHorizontal /></button>
+              </div>)}
+            </section>;
+          })}
+        </div>}
+    </div>
+    {edit && <Dialog title={edit.title} returnFocusTo={edit.trigger} onClose={() => !busy && setEdit(null)}>
+      <form onSubmit={e => { e.preventDefault(); if (!unavailable && !missingTopic) void save(edit); }}>
+        {unavailable ? <p role="alert">This item is no longer available.</p> :
+          edit.title === "Delete topic" ? <p>Delete {target?.name}? Notes will stay in {name}.</p> :
+          edit.title === "Set topic" ? <label>Topic for {moving?.title || "Untitled"}
+            <select disabled={busy} value={edit.value} onChange={e => setEdit({ ...edit, value: e.target.value })}>
+              {missingTopic && <option disabled value={edit.value}>Topic no longer available</option>}
+              <option value="">No topic</option>
+              {topics.map(t => <option key={t.id} value={t.id}>{t.name}</option>)}
+            </select></label> :
+          <label>{edit.title === "Exam date" ? "Exam date" : "Topic name"}
+            <input disabled={busy} type={edit.title === "Exam date" ? "date" : "text"} maxLength={100}
+              required={edit.title !== "Exam date"} pattern=".*\S.*" value={edit.value}
+              onChange={e => setEdit({ ...edit, value: e.target.value })} /></label>}
+        <div role="alert">{error}</div>
+        <button type="button" disabled={busy} onClick={() => setEdit(null)}>Cancel</button>
+        {!unavailable && <button className="primary" disabled={busy || !!missingTopic}>{edit.title === "Delete topic" ? "Delete" : "Save"}</button>}
+      </form>
+    </Dialog>}
+  </section>;
+}

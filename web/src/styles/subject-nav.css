@@ -1,0 +1,68 @@
+.subject-dot { width: 8px; height: 8px; border-radius: 3px; flex: none; }
+.subject-dot[data-color="green"] { background: #16a34a; }
+.subject-dot[data-color="blue"] { background: #3b82f6; }
+.subject-dot[data-color="purple"] { background: #a855f7; }
+:is([data-theme="dark"], [data-theme="dim"]) .subject-dot[data-color="green"] { background: #4ade80; }
+:is([data-theme="dark"], [data-theme="dim"]) .subject-dot[data-color="blue"] { background: #60a5fa; }
+:is([data-theme="dark"], [data-theme="dim"]) .subject-dot[data-color="purple"] { background: #c084fc; }
+
+.sidebar .subject-heading {
+  display: flex; align-items: center; justify-content: space-between; padding-bottom: 0; flex: none;
+}
+.subject-heading h3 { margin: 0; font: inherit; }
+.subject-heading button {
+  background: transparent; width: 28px; min-height: 28px; padding: 0; border-radius: 8px; outline-offset: -2px;
+}
+.subject-heading button:hover { background: var(--sel); }
+.sidebar .subject-none { align-items: center; color: var(--t3); }
+
+.subject-empty, dialog.subject-dialog { font-size: 13px; line-height: 1.45; color: var(--t1); }
+.subject-empty {
+  margin: auto; display: flex; flex-direction: column; align-items: center; gap: 8px;
+  text-align: center; text-wrap: balance; max-width: 360px; padding: 0 20px 24px;
+}
+.subject-empty b, .subject-dialog > h2 { margin: 0; font-weight: 500; font-size: 16px; }
+.subject-empty p, .subject-dialog p { margin: 0; color: var(--t3); overflow-wrap: anywhere; }
+.subject-empty button { margin-top: 4px; }
+dialog.subject-dialog {
+  width: min(400px, 100%); padding: 20px 22px; border: none; border-radius: 16px;
+  box-shadow: 0 16px 48px rgb(0 0 0 / 18%), 0 0 0 1px var(--line2);
+}
+dialog.subject-dialog::backdrop { background: rgb(0 0 0 / 16%); }
+:is([data-theme="dark"], [data-theme="dim"]) .subject-dialog::backdrop { background: rgb(0 0 0 / 50%); }
+.subject-dialog form { display: grid; margin-top: 12px; gap: 12px; }
+.subject-dialog form > div { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.subject-dialog div > label, .subject-dialog div > span { display: block; font-size: 12px; color: var(--t2); }
+.subject-dialog label span { color: var(--t3); }
+.subject-dialog input:not([type="radio"]) { height: 40px; border-radius: 10px; padding: 0 12px; min-width: 0; }
+.subject-dialog input:focus { outline: none; border-color: var(--t2); box-shadow: 0 0 0 3px var(--sel); }
+.subject-dialog input[aria-invalid="true"] { border-color: var(--red); }
+.subject-dialog small { color: var(--red); font-size: 11.5px; overflow-wrap: anywhere; }
+.subject-colours, .subject-dialog footer { display: flex; gap: 6px; flex-wrap: wrap; }
+.subject-colours label {
+  position: relative; flex-direction: row; align-items: center; gap: 7px; height: 30px;
+  padding: 0 11px; border-radius: 999px; box-shadow: inset 0 0 0 1px var(--line2); cursor: pointer;
+}
+.subject-colours input { position: absolute; inset: 0; opacity: 0; height: 100%; margin: 0; cursor: inherit; }
+.subject-colours label:has(:checked) {
+  box-shadow: inset 0 0 0 1.5px var(--t1); color: var(--t1); background: var(--raise);
+}
+.subject-colours label:has(:focus-visible) { outline: 2px solid var(--t1); outline-offset: 2px; }
+.subject-colours .subject-dot { width: 10px; height: 10px; }
+.subject-dialog footer { justify-content: flex-end; }
+.subject-dialog button, .subject-empty button { min-height: 30px; padding: 0 12px; font-size: 12.5px; color: var(--t2); }
+:is(.subject-dialog, .subject-empty) button.subject-primary {
+  padding: 0 13px; background: var(--btn); color: var(--btnt); font-weight: 500;
+}
+@media (max-width: 899px) {
+  dialog.subject-dialog {
+    margin: auto 0 0; max-width: none; width: 100%; border-radius: 22px 22px 0 0;
+    padding: 14px 18px calc(22px + env(safe-area-inset-bottom));
+    box-shadow: 0 -10px 40px rgb(0 0 0 / 18%), 0 0 0 1px var(--line2);
+  }
+  .subject-dialog form { margin-top: 14px; gap: 14px; }
+  .subject-dialog input:not([type="radio"]) { height: 44px; font-size: 16px; }
+  .subject-colours label { height: 44px; padding: 0 14px; }
+  .subject-dialog footer button { flex: 1; min-height: 44px; border-radius: 12px; }
+  .subject-heading button, .subject-empty button { min-width: 44px; min-height: 44px; }
+}
