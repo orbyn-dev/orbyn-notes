@@ -4,7 +4,8 @@ import { PdfOpenError, type OpenPdf, type PdfPage } from "./contracts";
 import "./text.css";
 
 type Engine = typeof import("pdfjs-dist/legacy/build/pdf.mjs");
-const assets = import.meta.env.BASE_URL + "pdfjs/";
+declare const __PDF_ROOT__: string;
+const assets = import.meta.env.BASE_URL + __PDF_ROOT__;
 const maxPixels = 16_000_000;
 const maxSide = 8192;
 // PDF.js leaves out larger images. An A4 page scanned at 600 dpi has 35 million pixels.
@@ -13,10 +14,11 @@ const active = new WeakMap<HTMLCanvasElement, AbortController>();
 
 // PDF.js's canvasMaxAreaInBytes controls image resizing in the worker.
 // Bound temporary main-thread surfaces (patterns, masks, groups) too.
+class CanvasLimit extends Error {}
 function resize(canvas: HTMLCanvasElement, width: number, height: number) {
   if (!(width > 0 && height > 0 && width <= maxSide * 2 && height <= maxSide * 2 &&
-        width * height <= maxPixels))
-    throw new PdfOpenError("damaged");
+        width * height <= maxPixels * 4))
+    throw new CanvasLimit();
   // Avoid allocating new width × previous height when rotating a large page.
   canvas.height = 0;
   canvas.width = width;
@@ -200,13 +202,20 @@ function wrapPage(pdf: Engine, page: PDFPageProxy, stopped: AbortSignal): PdfPag
         layer = new pdf.TextLayer({
           container, viewport, textContentSource: page.streamTextContent(),
         });
-        paint = page.render({
+        const draw = () => page.render({
           canvas, viewport,
           transform: [canvas.width / w, 0, 0, canvas.height / h, 0, 0],
           annotationMode: pdf.AnnotationMode.DISABLE,
         });
+        paint = draw();
         await Promise.all([
-          paint.promise.finally(() => { paint = undefined; }),
+          paint.promise.catch(error => {
+            if (!(error instanceof CanvasLimit) || stop.aborted) throw error;
+            // Oversized masks and groups can shrink without changing the CSS or text layer.
+            resize(canvas, Math.max(1, canvas.width >> 1), Math.max(1, canvas.height >> 1));
+            paint = draw();
+            return paint.promise;
+          }).finally(() => { paint = undefined; }),
           layer.render().finally(() => { layer = undefined; }),
         ]);
         stop.throwIfAborted();
