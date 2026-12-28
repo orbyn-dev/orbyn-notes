@@ -34,7 +34,7 @@ import {
   LibraryConflictError,
   LibraryEpochError,
 } from "../../src/library/contracts";
-import { LIBRARY_ZONE } from "../../src/library/storage";
+import { CORE_ZONE, LIBRARY_ZONE } from "../../src/library/storage";
 import { retainReceipts } from "../../src/library/model";
 import {
   LIBRARY_LIMITS,
@@ -851,4 +851,320 @@ it("replays caller-identified creation after reopen without duplicating or adopt
     code: "revision_conflict",
   });
   expect((await store.get(id))?.title).toBe("Later revision");
+});
+
+describe("catalogue tag identity ignores case", () => {
+  it("keeps one active tag when two notes use Work and work", async () => {
+    const store = await open();
+    const first = await store.create({
+      ...input,
+      title: "Uppercase tag",
+      tags: ["Work"],
+    });
+    const second = await store.create({
+      ...input,
+      title: "Lowercase tag",
+      tags: ["work"],
+    });
+    const snapshot = await ready(store);
+    expect(
+      snapshot.tags
+        .filter((tag) => tag.state === "active")
+        .map((tag) => tag.name),
+    ).toEqual(["Work"]);
+    expect(first.tags).toEqual(["Work"]);
+    expect(second.tags).toEqual(["Work"]);
+    expect(snapshot.notes.map((note) => note.tags)).toEqual([
+      ["Work"],
+      ["Work"],
+    ]);
+    const tagId = snapshot.tags.find((tag) => tag.state === "active")!.id;
+    expect(snapshot.metadata.map((meta) => meta.tagIds)).toEqual([
+      [tagId],
+      [tagId],
+    ]);
+  });
+
+  it("resolves a note's tag to the existing catalogue label", async () => {
+    const store = await open();
+    const initial = await ready(store);
+    const created = await store.library.createTag(
+      { name: "Work", color: null },
+      initial.token,
+      crypto.randomUUID(),
+    );
+    const note = await store.create({ ...input, tags: ["wOrK"] });
+    expect(note.tags).toEqual(["Work"]);
+    const snapshot = await ready(store);
+    expect(
+      snapshot.tags
+        .filter((tag) => tag.state === "active")
+        .map((tag) => tag.id),
+    ).toEqual([created.tag!.id]);
+    expect(
+      snapshot.metadata.find((meta) => meta.noteId === note.id)!.tagIds,
+    ).toEqual([created.tag!.id]);
+    const other = await store.create({
+      ...input,
+      title: "Updated tag",
+      tags: ["Home"],
+    });
+    const updated = await store.update(
+      other.id,
+      { tags: ["work"] },
+      other.revision,
+    );
+    expect(updated.tags).toEqual(["Work"]);
+    const afterUpdate = await ready(store);
+    expect(
+      afterUpdate.metadata.find((meta) => meta.noteId === other.id)!.tagIds,
+    ).toEqual([created.tag!.id]);
+  });
+
+  it("rejects createTag when an active tag matches ignoring case", async () => {
+    const store = await open();
+    const initial = await ready(store);
+    const created = await store.library.createTag(
+      { name: "Work", color: null },
+      initial.token,
+      crypto.randomUUID(),
+    );
+    const token = created.snapshot.token;
+    await expect(
+      store.library.createTag(
+        { name: "WORK", color: null },
+        token,
+        crypto.randomUUID(),
+      ),
+    ).rejects.toThrow("tag_name_conflict: This tag already exists.");
+    await expect(
+      store.library.createTag(
+        { name: " work ", color: null },
+        token,
+        crypto.randomUUID(),
+      ),
+    ).rejects.toThrow("tag_name_conflict: This tag already exists.");
+    const snapshot = await ready(store);
+    expect(snapshot.tags.map((tag) => tag.name)).toEqual(["Work"]);
+  });
+
+  it("rejects renaming onto another active tag ignoring case but allows recasing the tag", async () => {
+    const store = await open();
+    await store.create({ ...input, tags: ["Work", "Home"] });
+    const state = await ready(store);
+    const work = state.tags.find((tag) => tag.name === "Work")!;
+    const home = state.tags.find((tag) => tag.name === "Home")!;
+    await expect(
+      store.library.renameTag(
+        home.id,
+        "WORK",
+        state.token,
+        crypto.randomUUID(),
+      ),
+    ).rejects.toThrow(
+      "tag_name_conflict: That tag exists. Merge the tags explicitly instead.",
+    );
+    const afterConflict = await ready(store);
+    expect(afterConflict.tags.find((tag) => tag.id === home.id)!.name).toBe(
+      "Home",
+    );
+    const recased = await store.library.renameTag(
+      work.id,
+      "WORK",
+      afterConflict.token,
+      crypto.randomUUID(),
+    );
+    expect(recased.tag!.name).toBe("WORK");
+    const snapshot = await ready(store);
+    expect(
+      snapshot.tags
+        .filter((tag) => tag.state === "active")
+        .map((tag) => tag.name)
+        .sort(),
+    ).toEqual(["Home", "WORK"]);
+    expect(snapshot.notes[0]!.tags).toEqual(["WORK", "Home"]);
+  });
+
+  it("allows a differently-cased tag after the old tag is deleted", async () => {
+    const store = await open();
+    await store.create({ ...input, tags: ["Work"] });
+    const state = await ready(store);
+    const deleted = state.tags[0]!;
+    await store.library.deleteTag(
+      deleted.id,
+      state.token,
+      crypto.randomUUID(),
+    );
+    const recreated = await store.library.createTag(
+      { name: "work", color: null },
+      (await ready(store)).token,
+      crypto.randomUUID(),
+    );
+    expect(recreated.tag!.id).not.toBe(deleted.id);
+    expect(recreated.tag!.name).toBe("work");
+    expect(
+      recreated.snapshot.tags
+        .filter((tag) => tag.state === "active")
+        .map((tag) => tag.name),
+    ).toEqual(["work"]);
+  });
+
+  it("replays a caller-identified create after a tag resolves to the catalogue label", async () => {
+    let store = await open();
+    await store.create({ ...input, title: "Seed", tags: ["Work"] });
+    const id = crypto.randomUUID();
+    const first = await store.create(
+      { ...input, title: "Replayed create", tags: ["work"] },
+      id,
+    );
+    expect(first.tags).toEqual(["Work"]);
+    store.close();
+    store = await open();
+    const retry = await store.create(
+      { ...input, title: "Replayed create", tags: ["work"] },
+      id,
+    );
+    expect(retry).toEqual(first);
+    expect((await store.list()).filter((note) => note.id === id)).toHaveLength(
+      1,
+    );
+  });
+
+  it("replays a batch whose tag resolves to the catalogue label", async () => {
+    const store = await open();
+    const initial = await ready(store);
+    const batch = [
+      {
+        creationId: crypto.randomUUID(),
+        input: { ...input, title: "Batch one", tags: ["Work"] },
+      },
+      {
+        creationId: crypto.randomUUID(),
+        input: { ...input, title: "Batch two", tags: ["work"] },
+      },
+    ];
+    const options = { expectedEpoch: initial.token.epoch };
+    const first = await store.createBatch!(batch, options);
+    expect(first.map((note) => note.tags)).toEqual([["Work"], ["Work"]]);
+    const replay = await store.createBatch!(batch, options);
+    expect(replay).toEqual(first);
+    const snapshot = await ready(store);
+    expect(
+      snapshot.tags
+        .filter((tag) => tag.state === "active")
+        .map((tag) => tag.name),
+    ).toEqual(["Work"]);
+  });
+
+  function legacyNote(id: string, tags: string[], title: string) {
+    return {
+      id,
+      title,
+      document: { type: "doc", content: [] },
+      tags,
+      createdAt: "2026-11-10T10:00:00.000Z",
+      updatedAt: "2026-11-11T00:00:00.000Z",
+      trashedAt: null,
+      revision: 1,
+    };
+  }
+
+  async function seedLegacyNotes(notes: unknown[]) {
+    const wrapKey = await newWrappingKey(),
+      secret = await wrappingSecret(wrapKey),
+      keys = DeviceKeys.create();
+    const engine = SyncEngine.create(
+      keys,
+      identity.accountId,
+      identity.deviceId,
+    );
+    try {
+      engine.createZoneKey(CORE_ZONE);
+      engine.stage(
+        CORE_ZONE,
+        "notes_library",
+        "library",
+        JSON.stringify({
+          notes: { value: notes, stamp: JSON.parse(engine.tick(Date.now())) },
+        }),
+      );
+      await mutateRecord<DeviceRecord>("devices", identity.email, () => ({
+        ...identity,
+        wrapKey,
+        sealedKeys: keys.export(secret),
+        snapshot: engine.snapshot(secret),
+        generation: 0,
+        verifiedTrust: true,
+      }));
+    } finally {
+      engine.free();
+      keys.free();
+      secret.fill(0);
+    }
+  }
+
+  // A legacy-adopted (or pre-fix) library can already hold active tags that
+  // differ only by case; adoption is the real path that created such catalogues.
+  it("keeps a stored legacy case-duplicate catalogue loadable and editable through update, trash and restore", async () => {
+    await seedLegacyNotes([
+      legacyNote("legacy-upper", ["Work"], "Upper label"),
+      legacyNote("legacy-lower", ["work"], "Lower label"),
+    ]);
+    let store = await open();
+    let snapshot = await ready(store);
+    expect(
+      snapshot.tags
+        .filter((tag) => tag.state === "active")
+        .map((tag) => tag.name),
+    ).toEqual(["Work", "work"]);
+    const upper = snapshot.tags.find((tag) => tag.name === "Work")!;
+    const lower = snapshot.tags.find((tag) => tag.name === "work")!;
+    expect(snapshot.notes.map((note) => note.tags)).toEqual([
+      ["Work"],
+      ["work"],
+    ]);
+    expect(snapshot.metadata.map((meta) => meta.tagIds)).toEqual([
+      [upper.id],
+      [lower.id],
+    ]);
+
+    // The lower note's own label must match its exact legacy tag, not "Work".
+    const updated = await store.update(
+      "legacy-lower",
+      { title: "Lower label edited", tags: ["work"] },
+      1,
+    );
+    expect(updated.tags).toEqual(["work"]);
+    snapshot = await ready(store);
+    expect(
+      snapshot.notes.find((note) => note.id === "legacy-lower")!.tags,
+    ).toEqual(["work"]);
+    expect(
+      snapshot.metadata.find((meta) => meta.noteId === "legacy-lower")!.tagIds,
+    ).toEqual([lower.id]);
+
+    const trashed = await store.trash("legacy-lower", updated.revision);
+    expect(trashed.trashedAt).not.toBeNull();
+    expect(trashed.tags).toEqual(["work"]);
+    const restored = await store.restore("legacy-lower", trashed.revision);
+    expect(restored.trashedAt).toBeNull();
+    expect(restored.tags).toEqual(["work"]);
+
+    snapshot = await ready(store);
+    expect(
+      snapshot.notes.find((note) => note.id === "legacy-upper")!.tags,
+    ).toEqual(["Work"]);
+    expect(
+      snapshot.metadata.find((meta) => meta.noteId === "legacy-upper")!.tagIds,
+    ).toEqual([upper.id]);
+    expect(
+      snapshot.tags
+        .filter((tag) => tag.state === "active")
+        .map((tag) => tag.name),
+    ).toEqual(["Work", "work"]);
+
+    store.close();
+    store = await open();
+    expect(await ready(store)).toEqual(snapshot);
+  });
 });

@@ -426,6 +426,7 @@ it("lands on a created subject, highlights its row and opens just its graph", as
   fireEvent.click(row);
   fireEvent.click(screen.getByRole("tab", { name: "Materials" }));
   fireEvent.click(screen.getByRole("button", { name: "Add to Cells" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Write a note" }));
   expect(screen.getByLabelText("Subject")).toHaveValue("bio");
   expect(screen.getByLabelText("Topic")).toHaveValue("cells");
   expect(screen.queryByRole("button", { name: "Sources" })).toBeNull();

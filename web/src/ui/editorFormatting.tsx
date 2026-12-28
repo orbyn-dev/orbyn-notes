@@ -44,6 +44,31 @@ function overlayHost(anchor: Element | null): HTMLElement {
   return anchor?.closest<HTMLDialogElement>("dialog[open]") ?? document.body;
 }
 
+function asteriskRun(text: string, at: number, step: 1 | -1): number {
+  let count = 0;
+  while (at + step * count >= 0 && at + step * count < text.length) {
+    if (text[at + step * count] !== "*") break;
+    count++;
+  }
+  return count;
+}
+
+// Italic and bold share the asterisk, so a longer marker can already wrap the
+// selection. Asterisks pair up as bold and leave one over as italic, and a
+// toggle only ever claims the markers of its own style.
+function emphasisMarkers(
+  text: string,
+  from: number,
+  to: number,
+  style: "bold" | "italic",
+): { before: number; after: number } | null {
+  const left = asteriskRun(text, from - 1, -1),
+    right = asteriskRun(text, to, 1);
+  if (style === "bold")
+    return left >= 2 && right >= 2 ? { before: 2, after: 2 } : null;
+  return left % 2 === 1 && right % 2 === 1 ? { before: 1, after: 1 } : null;
+}
+
 // design: notes/format-shortcuts
 export function EditorTooltip({
   label,
@@ -319,6 +344,18 @@ export function EditorFormatting({
     copied.current = false;
     callbacks.current.onUnsavedChange?.(value);
   }
+  function restoreFocus() {
+    // Markdown view shows the source textarea. The ProseMirror editor is hidden
+    // there, so focusing it would leave the caret on the page body.
+    if (markdown) {
+      const area = textarea.current;
+      if (area) {
+        area.focus();
+        return;
+      }
+    }
+    if (canEdit()) editor.commands.focus();
+  }
   function applySource(value: string, history = true) {
     if (history && value !== sourceText.current) {
       sourcePast.current.push(sourceText.current);
@@ -431,15 +468,19 @@ export function EditorFormatting({
     };
     const wrap = wraps[command as Format];
     if (wrap) {
-      if (
-        text.slice(from - wrap.length, from) === wrap &&
-        text.slice(to, to + wrap.length) === wrap
-      ) {
+      const markers =
+        command === "bold" || command === "italic"
+          ? emphasisMarkers(text, from, to, command)
+          : text.slice(from - wrap.length, from) === wrap &&
+              text.slice(to, to + wrap.length) === wrap
+            ? { before: wrap.length, after: wrap.length }
+            : null;
+      if (markers) {
         next =
-          text.slice(0, from - wrap.length) +
+          text.slice(0, from - markers.before) +
           selection +
-          text.slice(to + wrap.length);
-        start -= wrap.length;
+          text.slice(to + markers.after);
+        start -= markers.before;
       } else {
         next = text.slice(0, from) + wrap + selection + wrap + text.slice(to);
         start += wrap.length;
@@ -468,7 +509,9 @@ export function EditorFormatting({
         .split("\n")
         .map(
           (line) =>
-            prefix +
+            (command === "taskList" && /^[-*] \[[xX]\] /.test(line)
+              ? "- [x] "
+              : prefix) +
             line.replace(/^(?:#{1,6} |[-*] \[[ xX]\] |[-*] |\d+\. |> )/, ""),
         )
         .join("\n");
@@ -1097,7 +1140,7 @@ export function EditorFormatting({
                 event.preventDefault();
                 event.stopPropagation();
                 setMenu(null);
-                if (canEdit()) editor.commands.focus();
+                restoreFocus();
               } else if (
                 ["ArrowDown", "ArrowUp", "Home", "End"].includes(event.key)
               ) {

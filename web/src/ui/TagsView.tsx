@@ -1,4 +1,4 @@
-import { useLayoutEffect, useRef, useState } from "react";
+import { useLayoutEffect, useMemo, useRef, useState } from "react";
 import type {
   LibraryMutationResult,
   LibrarySnapshot,
@@ -13,6 +13,7 @@ import { useDesktop } from "../desktop/DesktopShell";
 import { Menu } from "./Menu";
 import { Hash, Layers, Pencil, Plus, Trash2 } from "./icons";
 import { LibraryActionFeedback, useLibraryAction } from "./libraryAction";
+import { buildTagUsageIndex } from "./tagUsage";
 import "../styles/library.css";
 const colors: [string, TagColor][] = [
   ["Neutral", null],
@@ -92,6 +93,8 @@ export function TagsView({
   const active = snapshot.tags
     .filter((tag) => tag.state === "active")
     .sort((a, b) => a.name.localeCompare(b.name) || a.id.localeCompare(b.id));
+  // The notes per tag are counted once per snapshot.
+  const usage = useMemo(() => buildTagUsageIndex(snapshot), [snapshot]);
   function open(kind: Form["kind"], tag: Tag | null = null) {
     if (readOnlyRef.current || action.busy || action.error) return;
     dirty.current = false;
@@ -170,18 +173,9 @@ export function TagsView({
             <span role="columnheader" />
           </div>
           {active.map((tag) => {
-            const references = snapshot.notes.filter(
-              (note) =>
-                !note.trashedAt &&
-                snapshot.metadata.some(
-                  (meta) =>
-                    meta.noteId === note.id && meta.tagIds.includes(tag.id),
-                ),
-            );
-            const last = references.reduce(
-              (latest, note) => Math.max(latest, Date.parse(note.updatedAt)),
-              -Infinity,
-            );
+            const tagUsage = usage.get(tag.id);
+            const count = tagUsage ? tagUsage.count : 0;
+            const last = tagUsage ? tagUsage.last : -Infinity;
             return (
               <div className="tag-row" role="row" key={tag.id}>
                 <div role="cell">
@@ -197,8 +191,7 @@ export function TagsView({
                   </button>
                 </div>
                 <span role="cell">
-                  {references.length}{" "}
-                  {references.length === 1 ? "note" : "notes"}
+                  {count} {count === 1 ? "note" : "notes"}
                 </span>
                 <span role="cell">
                   {Number.isFinite(last) ? lastUsedLabel(last) : "Not used yet"}

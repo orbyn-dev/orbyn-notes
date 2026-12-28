@@ -1,6 +1,10 @@
 import { describe, expect, it } from "vitest";
-import { exportMarkdown, parseMarkdown } from "../../src/transfer";
-import type { Note, NoteDocument } from "../../src/domain/contracts";
+import {
+  exportMarkdown,
+  parseMarkdown,
+  renderMarkdownSnapshot,
+} from "../../src/transfer";
+import type { Note, NoteDocument, RichNode } from "../../src/domain/contracts";
 
 const note = (document: NoteDocument): Note => ({
   id: "fixture",
@@ -11,6 +15,18 @@ const note = (document: NoteDocument): Note => ({
   updatedAt: "2026-11-08T00:00:00Z",
   trashedAt: null,
   revision: 1,
+});
+const paragraph = (text: string): RichNode => ({
+  type: "paragraph",
+  content: [{ type: "text", text }],
+});
+const orderedList = (start: unknown, items: string[]): RichNode => ({
+  type: "orderedList",
+  ...(start === undefined ? {} : { attrs: { start } }),
+  content: items.map((text) => ({
+    type: "listItem",
+    content: [paragraph(text)],
+  })),
 });
 describe("Markdown transfer boundary", () => {
   it("keeps formatting and text when paragraphs start or end with a mark", () => {
@@ -237,6 +253,177 @@ describe("Markdown transfer boundary", () => {
         { name: exported.filename, content: exported.content },
       ])[0],
     ).toEqual(imported);
+  });
+  it("keeps a zero-based ordered list at zero through import and export", () => {
+    const imported = parseMarkdown([
+      { name: "zero.md", content: "0. Zero\n1. One" },
+    ])[0]!;
+    expect(imported.document.content[0]?.attrs?.start).toBe(0);
+    const exported = exportMarkdown([note(imported.document)])[0]!;
+    expect(exported.content).toMatch(/^0\. Zero$/m);
+    expect(exported.content).toMatch(/^1\. One$/m);
+    expect(exported.content).not.toMatch(/^1\. Zero$/m);
+    const reimported = parseMarkdown([
+      { name: exported.filename, content: exported.content },
+    ])[0]!;
+    expect(reimported.document.content[0]?.attrs?.start).toBe(0);
+  });
+  it("keeps a list that starts at one unchanged", () => {
+    const imported = parseMarkdown([
+      { name: "one.md", content: "1. One\n2. Two" },
+    ])[0]!;
+    expect(imported.document.content[0]?.attrs?.start).toBe(1);
+    const exported = exportMarkdown([note(imported.document)])[0]!;
+    expect(exported.content).toMatch(/^1\. One$/m);
+    expect(exported.content).toMatch(/^2\. Two$/m);
+  });
+  it("keeps a list that starts at five unchanged", () => {
+    const imported = parseMarkdown([
+      { name: "five.md", content: "5. Five\n6. Six" },
+    ])[0]!;
+    expect(imported.document.content[0]?.attrs?.start).toBe(5);
+    const exported = exportMarkdown([note(imported.document)])[0]!;
+    expect(exported.content).toMatch(/^5\. Five$/m);
+    expect(exported.content).toMatch(/^6\. Six$/m);
+  });
+  it("keeps a nested ordered list marker and indentation in agreement", () => {
+    const document: NoteDocument = {
+      type: "doc",
+      content: [
+        {
+          type: "orderedList",
+          attrs: { start: 10 },
+          content: [
+            {
+              type: "listItem",
+              content: [
+                paragraph("Outer"),
+                {
+                  type: "orderedList",
+                  attrs: { start: 0 },
+                  content: [
+                    { type: "listItem", content: [paragraph("Inner")] },
+                    { type: "listItem", content: [paragraph("Inner two")] },
+                  ],
+                },
+              ],
+            },
+          ],
+        },
+      ],
+    };
+    const exported = exportMarkdown([note(document)])[0]!;
+    const lines = exported.content.split("\n");
+    const outer = lines.findIndex((line) => line.startsWith("10. Outer"));
+    expect(outer).toBeGreaterThan(-1);
+    // A nested block is indented by the enclosing item's marker width, not by
+    // the width of its own marker.
+    const enclosingWidth = lines[outer]!.indexOf(" ") + 1;
+    expect(enclosingWidth).toBe(4);
+    const nested = lines.filter((line) => /^\s+\d+\. /.test(line));
+    expect(nested.map((line) => line.trim())).toEqual([
+      "0. Inner",
+      "1. Inner two",
+    ]);
+    for (const line of nested)
+      expect(line.length - line.trimStart().length).toBe(enclosingWidth);
+  });
+  it("starts an ordered list at one when it has no start attribute", () => {
+    const exported = exportMarkdown([
+      note({
+        type: "doc",
+        content: [orderedList(undefined, ["One", "Two"])],
+      }),
+    ])[0]!;
+    expect(exported.content).toMatch(/^1\. One$/m);
+    expect(exported.content).toMatch(/^2\. Two$/m);
+    const empty = exportMarkdown([
+      note({
+        type: "doc",
+        content: [
+          {
+            type: "orderedList",
+            attrs: {},
+            content: [
+              { type: "listItem", content: [paragraph("One")] },
+              { type: "listItem", content: [paragraph("Two")] },
+            ],
+          },
+        ],
+      }),
+    ])[0]!;
+    expect(empty.content).toMatch(/^1\. One$/m);
+    expect(empty.content).toMatch(/^2\. Two$/m);
+  });
+  it("starts an ordered list at one when its start is not a finite number", () => {
+    // A stored attribute is untyped, so only a number or a non-empty string
+    // that reads as a finite number is a start. Everything else degrades to
+    // one instead of reaching the marker as NaN or Infinity.
+    for (const start of [
+      null,
+      "abc",
+      "",
+      "  ",
+      {},
+      [],
+      true,
+      Number.NaN,
+      Number.POSITIVE_INFINITY,
+    ]) {
+      const exported = exportMarkdown([
+        note({
+          type: "doc",
+          content: [orderedList(start, ["One", "Two"])],
+        }),
+      ])[0]!;
+      expect(exported.content).toMatch(/^1\. One$/m);
+      expect(exported.content).toMatch(/^2\. Two$/m);
+      expect(exported.content).not.toContain("NaN");
+      expect(exported.content).not.toContain("Infinity");
+    }
+  });
+  it("keeps a start that reads as a number, zero included", () => {
+    const exported = (start: unknown) =>
+      exportMarkdown([
+        note({
+          type: "doc",
+          content: [orderedList(start, ["One", "Two"])],
+        }),
+      ])[0]!;
+    for (const start of [0, "0"]) {
+      expect(exported(start).content).toMatch(/^0\. One$/m);
+      expect(exported(start).content).toMatch(/^1\. Two$/m);
+    }
+    for (const start of [5, "5", " 5 "]) {
+      expect(exported(start).content).toMatch(/^5\. One$/m);
+      expect(exported(start).content).toMatch(/^6\. Two$/m);
+    }
+  });
+  it("admits an extent that follows the markers of a zero-based list", () => {
+    const items = Array.from({ length: 10 }, (_, index) => `Item ${index}`);
+    const admitted = (start: unknown) => {
+      let bytes = 0;
+      renderMarkdownSnapshot(
+        [note({ type: "doc", content: [orderedList(start, items)] })],
+        undefined,
+        {
+          admit: (value) => {
+            bytes = value;
+          },
+          referenceBound: () => 0,
+        },
+      );
+      return bytes;
+    };
+    // The tenth marker of a zero-based list is narrower than the tenth marker
+    // of a list that starts at one, so the admitted extent has to follow.
+    expect(admitted(0)).toBeLessThan(admitted(1));
+    // The extent follows the same start rule as the renderer.
+    expect(admitted("abc")).toBe(admitted(1));
+    expect(admitted("")).toBe(admitted(1));
+    expect(admitted([])).toBe(admitted(1));
+    expect(admitted("5")).toBe(admitted(5));
+    expect(admitted("0")).toBe(admitted(0));
   });
   it("treats HTML and javascript links as inert text", () => {
     const result = parseMarkdown([
