@@ -25,7 +25,8 @@
   font: inherit; color: inherit; background: transparent; scrollbar-width: none;
 }
 .pdf-notes :focus-visible { outline: 2px solid var(--t1); outline-offset: -2px; }
-.pdf-notes .pdf-notes-status { position: absolute; clip-path: inset(50%); }
+.pdf-recovery { height: 100%; padding-block: 18px; gap: 12px; }
+.pdf-recovery button { background: var(--raise); min-height: 40px; }
 .pdf-notes div[role] {
   position: static; clip-path: none; margin: 0 22px; font-size: 12px; line-height: 1.5;
 }

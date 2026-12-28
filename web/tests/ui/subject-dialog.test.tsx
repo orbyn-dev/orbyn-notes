@@ -78,7 +78,7 @@ it("edits the existing subject and focuses a name clash returned by storage", as
   expect(screen.getByRole("status").textContent).toBe("Saving…");
   expect(screen.getByRole("button", { name: "Saving…" })).toBeTruthy();
   await screen.findByText("You already have a subject called History.");
-  expect(document.activeElement).toBe(screen.getByDisplayValue("History"));
+  await waitFor(() => expect(document.activeElement).toBe(screen.getByDisplayValue("History")));
   expect(props.library.updateSubject).toHaveBeenCalledWith("b", expect.objectContaining({ name: "History" }),
     snapshot.token, expect.any(String));
 });

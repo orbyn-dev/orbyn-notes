@@ -1,4 +1,5 @@
 import { useImperativeHandle, useLayoutEffect, useRef, useState } from "react";
+import { trackOperation } from "../desktop/closeGuard";
 import { CLOCK_BEHIND, ClockBehindError } from "../data/stage";
 import { LibraryConflictError, type LibrarySnapshot, type Material, type NotesLibrary } from "../library/contracts";
 import { LIBRARY_LIMITS } from "../library/validation";
@@ -19,11 +20,25 @@ type Props = {
   canQuote: boolean;
   onPage(page: number): void;
   onStatus(status: PdfNotesStatus): void;
+  onDetached?(text: string): void;
   onDirty?(dirty: boolean): void;
 };
 const limit = LIBRARY_LIMITS.materialNote;
 const unavailable = "This PDF is unavailable. Copy your notes before leaving.";
-const labels = { saved: "Saved", saving: "Saving", unsaved: "Not saved" };
+export function CopyNotes({ text, close }: { text: string; close?: () => void }) {
+  const [result, setResult] = useState("");
+  async function copy() {
+    try {
+      await navigator.clipboard.writeText(text);
+      setResult("Copied");
+    } catch { setResult("Couldn’t copy. Select and copy the text manually."); }
+  }
+  return <>
+    <button type="button" onClick={copy}>Copy</button>
+    <span role="status">{result}</span>
+    {close && result === "Copied" && <button type="button" onClick={close}>Close</button>}
+  </>;
+}
 type View = { text: string; status: PdfNotesStatus; error?: string; conflict?: boolean };
 
 // One writer per mounted PDF. Keep the merge base separate from both the
@@ -88,6 +103,7 @@ function writer(initial: Props, render: (view: View) => void) {
         const pdf = current();
         if (!pdf) {
           report("unsaved", unavailable);
+          if (mounted) props.onSnapshot(latest);
           return false;
         }
         if (pdf.note === text) {
@@ -115,8 +131,6 @@ function writer(initial: Props, render: (view: View) => void) {
     } catch (error) {
       report("unsaved", error instanceof ClockBehindError ? CLOCK_BEHIND : "Couldn’t save these notes.");
       return false;
-    } finally {
-      pending = undefined;
     }
   }
   function flush(): Promise<boolean> {
@@ -127,7 +141,10 @@ function writer(initial: Props, render: (view: View) => void) {
     if (pdf && pdf.note !== base && pdf.note !== text) return Promise.resolve(conflict());
     report("saving");
     // Assign pending before save can finish synchronously.
-    pending = Promise.resolve().then(save);
+    pending = trackOperation(() => Promise.resolve().then(save)).catch(() => {
+      report("unsaved", "Couldn’t save these notes.");
+      return false;
+    }).finally(() => { pending = undefined; });
     return pending;
   }
   function edit(value: string) {
@@ -147,21 +164,42 @@ function writer(initial: Props, render: (view: View) => void) {
     const pdf = current();
     if (!pdf) return;
     base = pdf.note;
-    if (!keep) text = base;
+    if (!keep) {
+      text = base;
+      return report("saved");
+    }
     void flush();
   }
   function mount() {
     mounted = true;
     props.onStatus(status);
     function leaving() { void flush(); }
+    function visibility() { if (document.hidden) leaving(); }
+    // Blur can start a write between pointerdown and click. Let the normal
+    // navigation guards run once that write has settled.
+    async function navigate(event: MouseEvent) {
+      if (status !== "saving" || !(event.target instanceof Element)) return;
+      const button = event.target.closest<HTMLButtonElement>("#notes-sidebar button.nav");
+      if (!button) return;
+      event.preventDefault();
+      event.stopPropagation();
+      if (await flush() && mounted && button.isConnected) button.click();
+    }
+    document.addEventListener("click", navigate, true);
+    document.addEventListener("visibilitychange", visibility);
     window.addEventListener("beforeunload", leaving);
     return () => {
+      document.removeEventListener("click", navigate, true);
+      document.removeEventListener("visibilitychange", visibility);
       window.removeEventListener("beforeunload", leaving);
       mounted = false;
       if (status !== "saved") {
-        props.onDirty?.(false);
+        // Save first. Hand the text to the subject page only when that fails.
+        const { onDetached, onDirty } = props;
         void flush().then(ok => {
-          if (!ok && !mounted) window.alert("Your PDF notes could not be saved.");
+          if (mounted) return;
+          if (ok) onDirty?.(false);
+          else onDetached?.(text);
         });
       }
     };
@@ -213,7 +251,7 @@ function Pane(props: Props) {
   function recover(keep: boolean) {
     warn(false);
     field.current?.focus();
-    if (conflict) draft.resolve(keep);
+    if (conflict || !keep) draft.resolve(keep);
     else void draft.flush();
   }
   const valid = page > 0 && page <= (pages ?? 0);
@@ -240,11 +278,12 @@ function Pane(props: Props) {
           warn(true);
         }
       }} />
-    <span role="status" className="pdf-notes-status">{labels[status]}</span>
     <div role="status">{overflow ? `That won’t fit. Limit of ${limit} characters. ` : ""}
       {text.length >= limit - 200 && `${text.length} / ${limit}`}</div>
     {error && <div role="alert">{error}{" "}
       <button type="button" onClick={() => recover(true)}>{conflict ? "Keep mine" : "Retry"}</button>
+      {!conflict && <><CopyNotes text={text} />
+        <button type="button" onClick={() => recover(false)}>Discard changes</button></>}
       {conflict && <button type="button" onClick={() => recover(false)}>Load the other version</button>}
     </div>}
   </div>;

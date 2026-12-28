@@ -52,6 +52,7 @@ function aborted() {
 function failure(error: unknown) {
   if (error instanceof DOMException && error.name === "AbortError") return error;
   if (error instanceof PdfOpenError) return error;
+  if (error instanceof CanvasLimit) return new PdfOpenError("damaged");
   if (error instanceof Error) {
     switch (error.name) {
       case "PasswordException":

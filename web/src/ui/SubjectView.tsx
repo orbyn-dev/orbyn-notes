@@ -1,11 +1,12 @@
 import { ClockBehindError } from "../data/stage";
-import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Note } from "../domain/contracts";
 import { LibraryConflictError, type Material, type LibrarySnapshot, type NotesLibrary, type Subject } from "../library/contracts";
 import { MaterialDialog, webAddress, type MaterialEdit } from "./MaterialDialog";
 import { useLibraryAction } from "./libraryAction";
 import { CheckSquare, Link2, FileText, Graph, MoreHorizontal, Pencil, Plus, Search, Trash2 } from "./icons";
 import { plainText } from "./model";
+import { CopyNotes } from "./PdfNotes";
 import { PdfRow } from "./PdfRow";
 import { Menu } from "./Menu";
 import { useRouteHeading, type HeadingPresentation } from "./routeHeadingMotion";
@@ -54,15 +55,50 @@ function dateLabel(date: Date) {
   return date.toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
 }
 
-export function SubjectView(props: SubjectViewProps) {
+export function SubjectView(props: Omit<SubjectViewProps, "snapshot"> & { snapshot: LibrarySnapshot | null }) {
+  const { library, subjectId, onPdfDirty } = props;
+  const [lost, setLost] = useState<{ library: typeof library; subjectId: string; text: string } | null>(null);
+  const returning = useRef(false);
+  const owner = useRef<typeof library | null>(null);
+  useLayoutEffect(() => {
+    owner.current = library;
+    setLost(null);
+    return () => { owner.current = null; onPdfDirty?.(false); };
+  }, [library, subjectId]);
+  function detached(text: string) {
+    // The text never outlives its workspace: lock, sign-out and switching drop it.
+    if (owner.current === library) setLost({ library, subjectId, text });
+    else window.alert("Your PDF notes could not be saved.");
+  }
+  useLayoutEffect(() => {
+    if (returning.current) document.getElementById("subject-Materials")?.focus();
+    returning.current = false;
+  }, [lost]);
+  if (lost?.library === library && lost.subjectId === subjectId) {
+    function close() {
+      returning.current = true;
+      setLost(null);
+      onPdfDirty?.(false);
+    }
+    return <section className="pdf-notes pdf-recovery">
+      <div role="alert" id="pdf-deleted">This PDF was deleted or changed elsewhere. Your unsaved notes are below.</div>
+      <textarea autoFocus readOnly aria-labelledby="pdf-deleted" value={lost.text} />
+      <div className="pdf-notes-tools">
+        <CopyNotes text={lost.text} close={close} />
+        <button type="button" onClick={close}>Discard</button>
+      </div>
+    </section>;
+  }
+  if (!props.snapshot) return null;
   const subject = props.snapshot.subjects.find(s => s.id === props.subjectId && s.state === "active");
-  return subject ? <Page key={props.snapshot.token.epoch + subject.id} {...props} subject={subject} /> : <p role="alert">This subject is no longer available.</p>;
+  return subject ? <Page key={props.snapshot.token.epoch + subject.id} {...props} snapshot={props.snapshot} subject={subject} recovered={returning.current}
+    onDetached={detached} /> : <p role="alert">This subject is no longer available.</p>;
 }
 
-function Page({ onPdfDirty, heading, onManage, snapshot, subject, library, onSnapshot, onOpen, onNewNote, onSearch, onGraph }: SubjectViewProps & { subject: Subject }) {
+function Page({ onDetached, recovered, onPdfDirty, heading, onManage, snapshot, subject, library, onSnapshot, onOpen, onNewNote, onSearch, onGraph }: SubjectViewProps & { subject: Subject; recovered: boolean; onDetached(text: string): void }) {
   const { id, name, color, topics, examDate } = subject;
   const headingRef = useRouteHeading(heading, "subject", "target");
-  const [materials, setMaterials] = useState(false);
+  const [materials, setMaterials] = useState(recovered);
   const [attempt, retry] = useState(0);
   const PdfReader = useMemo(() => loadReader(() => retry(n => n + 1)), [attempt]);
   const [reader, setReader] = useState<{ id: string; library: typeof library } | null>(null);
@@ -242,7 +278,7 @@ function Page({ onPdfDirty, heading, onManage, snapshot, subject, library, onSna
   }, [reader, pdf]);
   const reading = pdf && pdf.kind === "pdf" && <Suspense fallback={<p role="status">Loading PDF…</p>}>
     <PdfReader key={pdf.id} item={pdf} subject={subject} library={library} snapshot={snapshot}
-      onSnapshot={onSnapshot} onPdfDirty={onPdfDirty} back={() => setReader(null)} edit={setEditor} />
+      onSnapshot={onSnapshot} onPdfDirty={onPdfDirty} onDetached={onDetached} back={() => setReader(null)} edit={setEditor} />
   </Suspense>;
 
   // design: notes-subjects/subject-overview

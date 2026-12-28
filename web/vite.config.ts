@@ -51,6 +51,8 @@ function offlineShell(): Plugin {
           if (pdf !== chunkFileNames(file).startsWith("assets/pdfjs/") ||
               (pdf && file.imports.some(id => !id.startsWith("assets/pdfjs/"))))
             throw new Error("Invalid PDF chunk: " + name);
+          if (!pdf && file.imports.some(id => id.startsWith("assets/pdfjs/")))
+            throw new Error("PDF code must be dynamically imported.");
         } else if (pdf && !data.has(name) && !workers.has(name))
           throw new Error("Unexpected lazy asset: " + name);
         (pdf ? lazy : install).push(base + name);

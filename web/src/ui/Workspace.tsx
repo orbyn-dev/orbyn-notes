@@ -338,6 +338,8 @@ export function Workspace({
     clearSourceRoute();
     setStudyEntry(null);
     readSequence.current++;
+    // Epoch invalidation clears the snapshot before the replacement read.
+    setPdfPending(reason === "epoch" && pdfDirty.current ? "erased" : null);
     setLibraryRead(null);
     setNotes([]);
     setHistoryNote(null);
@@ -652,6 +654,7 @@ export function Workspace({
   const setupVisible = useRef(false),
     setupOrigin = useRef<"auto" | "manual">("auto"),
     autoSetupOwner = useRef<NotesLibraryStore | undefined>(undefined);
+  const [pdfPending, setPdfPending] = useState<"dirty" | "erased" | null>(null);
   const importGeneration = useRef(0),
     pdfDirty = useRef(false),
     importHeld = useRef(false),
@@ -1717,7 +1720,7 @@ export function Workspace({
       const id = createdSubject.current;
       createdSubject.current = null;
       openSubject(id);
-    } else if (isSubject(module) && (!subject || readOnly || (selected && !searchActive &&
+    } else if (isSubject(module) && !pdfPending && (!subject || readOnly || (selected && !searchActive &&
       !snapshot?.memberships.some(m => m.noteId === selected && m.subjectId === subject.id)))) {
       setSubjectDialog(null);
       if (searchActive || searchOrigin) revokeSearchScope();
@@ -1725,7 +1728,7 @@ export function Workspace({
       setModuleState("notes");
       if (!editing) requestTagResultFocus(value => value + 1);
     }
-  }, [module, subject, subjectDialog, readOnly, selected, searchActive, snapshot]);
+  }, [module, subject, subjectDialog, readOnly, selected, searchActive, snapshot, pdfPending]);
 
   /** The Graph page, centered on a note when one is given. */
   function openGraph(noteId: string | null, subjectId?: string) {
@@ -2891,9 +2894,10 @@ export function Workspace({
               </button>
             </div>
           )}
-          {!editing && subject && snapshot && library && !readOnly && <SubjectView
-            onPdfDirty={(dirty: boolean) => { pdfDirty.current = dirty; }}
-            snapshot={snapshot} subjectId={subject.id} library={library} heading={headingFor("subject")}
+          {!editing && isSubject(module) && library &&
+            (pdfPending === "erased" || ((subject || pdfPending) && snapshot && !readOnly)) && <SubjectView
+            onPdfDirty={(dirty: boolean) => { pdfDirty.current = dirty; setPdfPending(dirty ? "dirty" : null); }}
+            snapshot={snapshot} subjectId={module.slice("subject:".length)} library={library} heading={headingFor("subject")}
             onSnapshot={acceptSubject} onManage={setSubjectDialog}
             onOpen={id => {
               if (!canNavigate()) return;
