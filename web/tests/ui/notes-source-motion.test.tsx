@@ -7,6 +7,7 @@ import {
   waitFor,
 } from "@testing-library/react";
 import { beforeEach, afterEach, expect, it, vi } from "vitest";
+import { subjectStubs } from "./subject-stubs";
 import { webcrypto } from "node:crypto";
 import type { Note, NoteDocument } from "../../src/domain/contracts";
 import type {
@@ -144,6 +145,7 @@ function owners(note: () => Note = () => initial) {
     undoTrash: vi.fn(),
     emptyTrash: vi.fn(),
     eraseLegacy: vi.fn(),
+    ...subjectStubs(),
   };
   const invalidations = new Set<(reason: "epoch" | "closed") => void>();
   const intent = Object.freeze({

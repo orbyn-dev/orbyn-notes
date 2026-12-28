@@ -1,5 +1,18 @@
 import type { Note } from "../domain/contracts";
-import { LibraryCapacityError, type SubjectColor } from "./contracts";
+import {
+  LibraryCapacityError,
+  type LibraryMutationResult,
+  type LibraryOperationReceipt,
+  type LibraryState,
+  type LibraryToken,
+  type NotesLibrary,
+  type Subject,
+  type SubjectAction,
+  type SubjectColor,
+  type SubjectInput,
+  type SubjectLibraryState,
+  type Topic,
+} from "./contracts";
 import {
   LIBRARY_LIMITS,
   integer,
@@ -7,6 +20,7 @@ import {
   object,
   text,
   timestamp,
+  token,
   uuid,
 } from "./validation";
 
@@ -14,6 +28,11 @@ export const SUBJECT_COLORS: readonly SubjectColor[] = [
   "green",
   "blue",
   "purple",
+];
+export const SUBJECT_ACTIONS: readonly SubjectAction[] = [
+  "subject-create",
+  "subject-update",
+  "subject-delete",
 ];
 
 export function isExamDate(value: unknown): value is string {
@@ -40,7 +59,7 @@ export function validateSubjects(
   subjects: unknown,
   memberships: unknown,
   notes: ReadonlyMap<string, Note>,
-): void {
+): Set<string> {
   const ids = new Set<string>(),
     names = new Set<string>(),
     topicIds = new Set<string>(),
@@ -102,4 +121,170 @@ export function validateSubjects(
     if (!topics || (row.topicId !== null && !topics.has(row.topicId as string)))
       invalid();
   }
+  return ids;
+}
+
+type Result = LibraryOperationReceipt["result"];
+type SubjectContext = {
+  notes: Note[];
+  library: LibraryState | null;
+  skipWrite: boolean;
+};
+type Command = (
+  kind: SubjectAction,
+  args: unknown[],
+  operationId: string,
+  expected: LibraryToken,
+  effect: (ctx: SubjectContext) => Result,
+) => Promise<LibraryMutationResult>;
+
+// The first subject is the only write that moves a library to version 4. Version
+// 2 documents were read under the plain policy, so they hold no note links.
+function upgrade(ctx: SubjectContext): SubjectLibraryState {
+  const state = ctx.library!;
+  if (state.version === 4) return state;
+  const next: SubjectLibraryState = {
+    ...state,
+    version: 4,
+    noteLinks: state.version === 3 ? state.noteLinks : [],
+    subjects: [],
+    memberships: [],
+  };
+  ctx.library = next;
+  return next;
+}
+function activeSubject(ctx: SubjectContext, id: string) {
+  const state = ctx.library!;
+  if (state.version === 4) {
+    const subject = state.subjects.find(
+      (row) => row.id === id && row.state === "active",
+    );
+    if (subject) return { state, subject };
+  }
+  throw new Error("subject_missing: This subject is unavailable.");
+}
+function revise(subject: Subject): Result {
+  subject.revision++;
+  // A clock set backwards must not leave updatedAt before createdAt.
+  subject.updatedAt = new Date(
+    Math.max(Date.now(), Date.parse(subject.createdAt)),
+  ).toISOString();
+  return { type: "subject", subjectId: subject.id, topicId: null };
+}
+function checkedName(value: unknown): string {
+  text(value, 100);
+  const name = value.trim();
+  if (!name) throw new Error("subject_name_invalid: Enter a subject name.");
+  return name;
+}
+function checkedInput(input: SubjectInput): SubjectInput {
+  const row = object(input, ["name", "color", "examDate"]);
+  const name = checkedName(row.name);
+  if (!SUBJECT_COLORS.includes(row.color as SubjectColor)) invalid();
+  if (row.examDate !== null && !isExamDate(row.examDate)) invalid();
+  return {
+    name,
+    color: row.color as SubjectColor,
+    examDate: row.examDate as string | null,
+  };
+}
+function assertNameFree(subjects: Subject[], name: string, ownId?: string) {
+  if (
+    subjects.some(
+      (row) => row.id !== ownId && row.state === "active" && row.name === name,
+    )
+  )
+    throw new Error("subject_name_conflict: This subject already exists.");
+}
+
+export function subjectResult(
+  state: LibraryState,
+  result: Result,
+): { subject: Subject | null; topic: Topic | null } {
+  const subject =
+    state.version === 4 && result.type === "subject"
+      ? state.subjects.find((row) => row.id === result.subjectId)
+      : undefined;
+  const topic =
+    result.type === "subject"
+      ? subject?.topics.find((row) => row.id === result.topicId)
+      : undefined;
+  return structuredClone({ subject: subject ?? null, topic: topic ?? null });
+}
+
+export function subjectOperations(
+  command: Command,
+): Pick<
+  NotesLibrary,
+  | "createSubject"
+  | "updateSubject"
+  | "deleteSubject"
+> {
+  return {
+    createSubject: async (input, expectedInput, operationId) => {
+      const checked = checkedInput(input),
+        expected = token(expectedInput);
+      return command(
+        "subject-create",
+        [checked, expected],
+        operationId,
+        expected,
+        (ctx) => {
+          const state = upgrade(ctx);
+          assertNameFree(state.subjects, checked.name);
+          if (state.subjects.length >= LIBRARY_LIMITS.subjects)
+            throw new LibraryCapacityError();
+          const now = new Date().toISOString();
+          const subject: Subject = {
+            id: crypto.randomUUID(),
+            ...checked,
+            topics: [],
+            // Records are never removed, so this stays unique.
+            order: state.subjects.length,
+            revision: 1,
+            createdAt: now,
+            updatedAt: now,
+            state: "active",
+          };
+          state.subjects.push(subject);
+          return { type: "subject", subjectId: subject.id, topicId: null };
+        },
+      );
+    },
+    updateSubject: async (id, input, expectedInput, operationId) => {
+      uuid(id);
+      const checked = checkedInput(input),
+        expected = token(expectedInput);
+      return command(
+        "subject-update",
+        [id, checked, expected],
+        operationId,
+        expected,
+        (ctx) => {
+          const { state, subject } = activeSubject(ctx, id);
+          assertNameFree(state.subjects, checked.name, id);
+          Object.assign(subject, checked);
+          return revise(subject);
+        },
+      );
+    },
+    deleteSubject: async (id, expectedInput, operationId) => {
+      uuid(id);
+      const expected = token(expectedInput);
+      return command(
+        "subject-delete",
+        [id, expected],
+        operationId,
+        expected,
+        (ctx) => {
+          const { state, subject } = activeSubject(ctx, id);
+          subject.state = "deleted";
+          state.memberships = state.memberships.filter(
+            (row) => row.subjectId !== id,
+          );
+          return revise(subject);
+        },
+      );
+    },
+  };
 }

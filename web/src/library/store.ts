@@ -99,6 +99,7 @@ import {
   snapshot,
   syncMembership,
 } from "./model";
+import { subjectOperations, subjectResult } from "./subjects";
 import {
   adopt,
   CORE_ZONE,
@@ -929,6 +930,7 @@ export async function openNotesStore(
               state.tags.find((tag) => tag.id === r.tagId) ?? null,
             )
           : null,
+      ...subjectResult(state, r),
       undo: canUndo ? structuredClone(r.type === "note" ? r.undo : null) : null,
       removedCount: r.type === "empty-trash" ? r.removedCount : 0,
       replayed,
@@ -1269,6 +1271,7 @@ export async function openNotesStore(
         },
       );
     },
+    ...subjectOperations(command),
     history: async (id) => {
       noteId(id);
       return access({

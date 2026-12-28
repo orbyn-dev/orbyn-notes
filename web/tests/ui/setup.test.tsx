@@ -7,6 +7,7 @@ import {
   within,
 } from "@testing-library/react";
 import { beforeEach, afterEach, expect, it, vi } from "vitest";
+import { subjectStubs } from "./subject-stubs";
 import type { Note, NotesStore } from "../../src/domain/contracts";
 import type {
   NotesLibrary,
@@ -124,6 +125,7 @@ function fixture({
     undoTrash: vi.fn(),
     emptyTrash: vi.fn(),
     eraseLegacy: vi.fn(),
+    ...subjectStubs(),
   };
   const append = (input: NoteInput): Note => {
     const note: Note = {

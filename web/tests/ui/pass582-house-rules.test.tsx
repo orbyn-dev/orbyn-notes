@@ -1,6 +1,7 @@
 import { readFileSync } from "node:fs";
 import { act, fireEvent, render, screen, within } from "@testing-library/react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { subjectStubs } from "./subject-stubs";
 import type { CollectionsState, CollectionsStore } from "../../src/collections/contracts";
 import { emptyStudy, validateCollections } from "../../src/collections/validation";
 import type { Note, NotesStore } from "../../src/domain/contracts";
@@ -224,6 +225,8 @@ describe("Pass 582 less-text empty states", () => {
     snapshot: emptySnapshot,
     note: null,
     tag: null,
+    subject: null,
+    topic: null,
     undo: null,
     removedCount: 0,
     replayed: false,
@@ -249,6 +252,7 @@ describe("Pass 582 less-text empty states", () => {
       undoTrash: vi.fn(async () => emptyResult),
       emptyTrash: vi.fn(async () => emptyResult),
       eraseLegacy: vi.fn(async () => emptyResult),
+      ...subjectStubs(),
     };
   }
 

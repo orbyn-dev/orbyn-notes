@@ -8,6 +8,7 @@ import {
   within,
 } from "@testing-library/react";
 import { beforeEach, afterEach, describe, expect, it, vi } from "vitest";
+import { subjectStubs } from "./subject-stubs";
 import type { Note, NotesStore } from "../../src/domain/contracts";
 import type {
   LibraryMutationResult,
@@ -97,6 +98,8 @@ const result: LibraryMutationResult = {
   snapshot,
   note: null,
   tag: null,
+  subject: null,
+  topic: null,
   undo: null,
   removedCount: 0,
   replayed: false,
@@ -125,6 +128,7 @@ function library(overrides: Partial<NotesLibrary> = {}): NotesLibrary {
     undoTrash: vi.fn(async () => result),
     emptyTrash: vi.fn(async () => result),
     eraseLegacy: vi.fn(async () => result),
+    ...subjectStubs(),
     ...overrides,
   };
 }

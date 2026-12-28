@@ -62,7 +62,12 @@ export type LibraryAction =
   | "trash-undo"
   | "empty-trash"
   | "legacy-erase"
-  | "note-links-repair";
+  | "note-links-repair"
+  | SubjectAction;
+export type SubjectAction =
+  | "subject-create"
+  | "subject-update"
+  | "subject-delete";
 export type LibraryOperationReceipt = {
   id: string;
   epoch: string;
@@ -73,6 +78,7 @@ export type LibraryOperationReceipt = {
   result:
     | { type: "metadata" }
     | { type: "tag"; tagId: string }
+    | { type: "subject"; subjectId: string; topicId: string | null }
     | {
         type: "note";
         noteId: string;
@@ -102,6 +108,7 @@ export type LinkedLibraryState = Omit<SourceLibraryState, "version"> & {
   version: 3;
   noteLinks: NoteLinksRow[];
 };
+export type SubjectInput = Pick<Subject, "name" | "color" | "examDate">;
 export type SubjectColor = "green" | "blue" | "purple";
 export type Topic = { id: string; name: string };
 export type Subject = {
@@ -152,6 +159,8 @@ export type LibraryMutationResult = {
   snapshot: LibrarySnapshot;
   note: Note | null;
   tag: Tag | null;
+  subject: Subject | null;
+  topic: Topic | null;
   undo: TrashUndo | null;
   removedCount: number;
   replayed: boolean;
@@ -200,6 +209,22 @@ export interface NotesLibrary {
     operationId: string,
   ): Promise<LibraryMutationResult>;
   deleteTag(
+    id: string,
+    expected: LibraryToken,
+    operationId: string,
+  ): Promise<LibraryMutationResult>;
+  createSubject(
+    input: SubjectInput,
+    expected: LibraryToken,
+    operationId: string,
+  ): Promise<LibraryMutationResult>;
+  updateSubject(
+    id: string,
+    input: SubjectInput,
+    expected: LibraryToken,
+    operationId: string,
+  ): Promise<LibraryMutationResult>;
+  deleteSubject(
     id: string,
     expected: LibraryToken,
     operationId: string,

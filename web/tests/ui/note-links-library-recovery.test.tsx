@@ -6,6 +6,7 @@ import {
   within,
 } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
+import { subjectStubs } from "./subject-stubs";
 import { TagsView } from "../../src/ui/TagsView";
 import { VersionHistory } from "../../src/ui/VersionHistory";
 import type {
@@ -78,6 +79,7 @@ function library(): NotesLibrary {
     undoTrash: vi.fn(),
     emptyTrash: vi.fn(),
     eraseLegacy: vi.fn(),
+    ...subjectStubs(),
   };
 }
 function service(): NoteLinkService {
