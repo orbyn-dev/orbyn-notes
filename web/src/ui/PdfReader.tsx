@@ -183,7 +183,7 @@ export default function PdfReader({ item, subject, library, snapshot, onSnapshot
         } else jump(page + (down ? 1 : -1), !down);
       }}>
         <div className="pdf-bar">
-          <button aria-label="Previous page" disabled={page === 1} onClick={() => jump(page - 1, true)}><ChevronLeft /></button>
+          <button aria-label="Previous page" disabled={page === 1} onClick={() => jump(page - 1)}><ChevronLeft /></button>
           <span role="status">{pages && `Page ${page} of ${pages}`}</span>
           <button aria-label="Next page" disabled={!pages || page >= pages} onClick={() => jump(page + 1)}><ChevronRight /></button>
           <button aria-label="Zoom out" disabled={!file || zoom === 100} onClick={() => setZoom(zoom - 25)}><Minus /></button>
