@@ -51,7 +51,7 @@ it("checks the exact byte and header boundaries regardless of MIME type", async 
 it("round trips with fresh keys and IVs, storing only encrypted bytes and metadata", async () => {
   const a = await putFile("one", pdf);
   const b = await putFile("one", pdf);
-  expect(await readFile("one", a)).toEqual(pdf);
+  expect([...await readFile("one", a)]).toEqual([...pdf]);
   expect(a.key).not.toBe(b.key);
   expect(atob(a.key)).toHaveLength(32);
   const saved = await rows();
@@ -102,7 +102,7 @@ it("keeps live, recent, undated, future and foreign files and scopes erasure", a
   expect((await rows()).map(r => r.fileId).sort()).toEqual(ids.slice(1).sort());
   await expect(readFile("one", refs[0]!)).rejects.toMatchObject({ code: "missing" });
   await removeOwnerFiles("one");
-  expect(await readFile("two", refs[5]!)).toEqual(pdf);
+  expect([...await readFile("two", refs[5]!)]).toEqual([...pdf]);
   await removeFile("two", ids[5]!);
   expect(await rows()).toEqual([]);
 });
@@ -171,7 +171,7 @@ it("snapshots the checked input before yielding to the caller", async () => {
   const input = pdf.slice();
   const pending = putFile("one", input);
   input.fill(0);
-  expect(await readFile("one", await pending)).toEqual(pdf);
+  expect([...await readFile("one", await pending)]).toEqual([...pdf]);
 });
 
 it("returns the reference only after IndexedDB confirms the commit", async () => {

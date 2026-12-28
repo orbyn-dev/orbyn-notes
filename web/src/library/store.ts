@@ -87,6 +87,7 @@ import {
 import {
   activeTag,
   captureVersion,
+  catalogueTagNames,
   deleteTag,
   emptyLibrary,
   internTag,
@@ -526,19 +527,23 @@ export async function openNotesStore(
               ctx.skipWrite = true;
               if (options.sync.materialize) {
                 if (!ctx.library) throw new LibraryReadOnlyError();
+                let catalogue = ctx.library;
                 for (const remote of projected(engine)) {
                   const existing = ctx.notes.find(note => note.id === remote.id);
                   // Revisions are local CAS fences, never imported from another device.
-                  if (existing && JSON.stringify({ ...existing, revision: 0 }) === JSON.stringify({ ...remote, revision: 0 })) continue;
+                  // Tags are compared as this catalogue names them, so a remote edit
+                  // that only differs by tag case is already materialised and stays put.
+                  const tags = catalogueTagNames(catalogue, remote.tags);
+                  if (existing && JSON.stringify({ ...existing, revision: 0 }) === JSON.stringify({ ...remote, revision: 0, tags })) continue;
                   const next = { ...remote, revision: (existing?.revision ?? 0) + 1 };
                   if (!Number.isSafeInteger(next.revision)) throw new Error("Note revision exhausted.");
                   // The existing v2 library was fully read under the plain
                   // document policy. Promote it before admitting remote references;
                   // the normal mutation path below builds and validates the v3 index.
-                  if (ctx.library.version === 2) ctx.library = { ...ctx.library, version: 3, noteLinks: [] };
+                  if (catalogue.version === 2) ctx.library = catalogue = { ...catalogue, version: 3, noteLinks: [] };
                   if (existing) ctx.notes[ctx.notes.indexOf(existing)] = next;
                   else ctx.notes.push(next);
-                  syncMembership(ctx.library, next, new Date().toISOString());
+                  syncMembership(catalogue, next, new Date().toISOString());
                   ctx.skipWrite = false;
                 }
               }
@@ -1241,7 +1246,9 @@ export async function openNotesStore(
           const state = writable(ctx);
           if (
             state.tags.some(
-              (tag) => tag.state === "active" && tag.name === name,
+              (tag) =>
+                tag.state === "active" &&
+                tag.name.toLowerCase() === name.toLowerCase(),
             )
           )
             throw new Error("tag_name_conflict: This tag already exists.");
@@ -1616,7 +1623,16 @@ export async function openNotesStore(
           // A retry after an unknown commit outcome must never create a duplicate.
           const existing = ctx.notes.find((note) => note.id === id);
           if (existing) {
-            if (existing.revision !== 1 || existing.trashedAt || existing.title !== checked.title || !sameDocument(existing.document, checked.document) || JSON.stringify(existing.tags) !== JSON.stringify(checked.tags))
+            const tags = ctx.library
+              ? catalogueTagNames(ctx.library, checked.tags)
+              : checked.tags;
+            if (
+              existing.revision !== 1 ||
+              existing.trashedAt ||
+              existing.title !== checked.title ||
+              !sameDocument(existing.document, checked.document) ||
+              JSON.stringify(existing.tags) !== JSON.stringify(tags)
+            )
               throw new RevisionConflictError(existing, { ...existing, ...checked });
             return;
           }
@@ -1673,7 +1689,8 @@ export async function openNotesStore(
                 existing.trashedAt ||
                 existing.title !== entry.input.title ||
                 !sameDocument(existing.document, entry.input.document) ||
-                JSON.stringify(existing.tags) !== JSON.stringify(entry.input.tags))
+                JSON.stringify(existing.tags) !==
+                  JSON.stringify(catalogueTagNames(state, entry.input.tags)))
             )
               throw new RevisionConflictError(existing, {
                 ...existing,

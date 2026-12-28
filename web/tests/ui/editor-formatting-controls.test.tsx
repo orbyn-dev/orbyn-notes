@@ -145,6 +145,23 @@ it("applies valid source as a document transaction and retains invalid source be
   expect(checkClose()).toBe("allowed");
 });
 
+it("switches a fenced code example that holds image syntax back to Rich view", async () => {
+  const changes = vi.fn();
+  render(<Controls onChange={changes} />);
+  await screen.findByRole("textbox", { name: "Note content" });
+  fireEvent.click(screen.getByRole("button", { name: "Markdown" }));
+  const source = screen.getByRole("textbox", { name: "Markdown source" });
+  fireEvent.change(source, { target: { value: "~~~\n![a](b)\n~~~" } });
+  await waitFor(() => expect(changes).toHaveBeenCalled());
+  const document = changes.mock.lastCall?.[0] as NoteDocument;
+  expect(document.content[0]?.type).toBe("codeBlock");
+  expect(document.content[0]?.content?.[0]?.text).toBe("![a](b)");
+  fireEvent.click(screen.getByRole("button", { name: "Rich" }));
+  expect(
+    screen.getByRole("textbox", { name: "Note content" }),
+  ).toHaveTextContent("![a](b)");
+});
+
 it("keeps a newer recovery draft guarded when an older clipboard write finishes", async () => {
   render(<Controls onChange={vi.fn()} />);
   await screen.findByRole("textbox", { name: "Note content" });
@@ -203,6 +220,42 @@ it("keeps context menus and tooltips in their owning modal and disables editing 
   expect(changes).not.toHaveBeenCalled();
 });
 
+// Markdown source editing drives its own textarea selection, not the editor one.
+async function markdownSource(value: string) {
+  render(<Controls onChange={vi.fn()} />);
+  await screen.findByRole("textbox", { name: "Note content" });
+  fireEvent.click(screen.getByRole("button", { name: "Markdown" }));
+  const source = screen.getByRole("textbox", {
+    name: "Markdown source",
+  }) as HTMLTextAreaElement;
+  fireEvent.change(source, { target: { value } });
+  return source;
+}
+
+it("keeps bold when Markdown italics are applied to bold text", async () => {
+  const source = await markdownSource("**demo**");
+  source.setSelectionRange(2, 6);
+  fireEvent.click(screen.getByRole("button", { name: "Italic" }));
+  await waitFor(() => expect(source).toHaveValue("***demo***"));
+  fireEvent.click(screen.getByRole("button", { name: "Italic" }));
+  await waitFor(() => expect(source).toHaveValue("**demo**"));
+});
+
+it.each([
+  ["Italic", "*demo*", "demo"],
+  ["Bold", "**demo**", "demo"],
+  ["Italic", "demo", "*demo*"],
+])(
+  "toggles only its own Markdown markers: %s on %s",
+  async (button, value, expected) => {
+    const source = await markdownSource(value);
+    const start = value.indexOf("demo");
+    source.setSelectionRange(start, start + "demo".length);
+    fireEvent.click(screen.getByRole("button", { name: button }));
+    await waitFor(() => expect(source).toHaveValue(expected));
+  },
+);
+
 it("keeps the formatting toolbar as one roving tab stop", async () => {
   render(<Controls onChange={vi.fn()} />);
   await screen.findByRole("textbox", { name: "Note content" });
@@ -232,4 +285,64 @@ it("keeps the formatting toolbar as one roving tab stop", async () => {
   expect(document.activeElement).toBe(first);
   fireEvent.keyDown(first, { key: "ArrowLeft" });
   expect(document.activeElement).toBe(enabled().at(-1));
+});
+
+it("returns focus to the Markdown source when the text style menu closes", async () => {
+  render(<Controls onChange={vi.fn()} />);
+  await screen.findByRole("textbox", { name: "Note content" });
+  fireEvent.click(screen.getByRole("button", { name: "Markdown" }));
+  const source = screen.getByRole("textbox", { name: "Markdown source" });
+  const style = screen.getByRole("button", { name: "Text style" });
+  fireEvent.click(style);
+  const menu = await screen.findByRole("menu", { name: "Text style" });
+  const first = within(menu).getAllByRole("menuitem")[0]!;
+  expect(first).toHaveFocus();
+  fireEvent.keyDown(first, { key: "Escape" });
+  await waitFor(() =>
+    expect(
+      screen.queryByRole("menu", { name: "Text style" }),
+    ).not.toBeInTheDocument(),
+  );
+  expect(document.activeElement).not.toBe(document.body);
+  expect(document.activeElement).toBe(source);
+});
+
+it("keeps the Rich editor focused when the text style menu closes", async () => {
+  render(<Controls onChange={vi.fn()} />);
+  const content = await screen.findByRole("textbox", { name: "Note content" });
+  const style = screen.getByRole("button", { name: "Text style" });
+  fireEvent.click(style);
+  const menu = await screen.findByRole("menu", { name: "Text style" });
+  const first = within(menu).getAllByRole("menuitem")[0]!;
+  expect(first).toHaveFocus();
+  fireEvent.keyDown(first, { key: "Escape" });
+  await waitFor(() =>
+    expect(
+      screen.queryByRole("menu", { name: "Text style" }),
+    ).not.toBeInTheDocument(),
+  );
+  // The editor restores focus on the next animation frame, so wait for it
+  // rather than racing the frame.
+  await waitFor(() => expect(content).toHaveFocus());
+});
+
+it("keeps the text style menu key handling unchanged", async () => {
+  render(<Controls onChange={vi.fn()} />);
+  const style = screen.getByRole("button", { name: "Text style" });
+  fireEvent.click(style);
+  const menu = await screen.findByRole("menu", { name: "Text style" });
+  const items = within(menu).getAllByRole("menuitem");
+  expect(items[0]).toHaveFocus();
+  fireEvent.keyDown(items[0]!, { key: "ArrowDown" });
+  expect(document.activeElement).toBe(items[1]);
+  fireEvent.keyDown(items[1]!, { key: "End" });
+  expect(document.activeElement).toBe(items.at(-1));
+  fireEvent.keyDown(items.at(-1)!, { key: "Home" });
+  expect(document.activeElement).toBe(items[0]);
+  fireEvent.keyDown(items[0]!, { key: "Tab" });
+  await waitFor(() =>
+    expect(
+      screen.queryByRole("menu", { name: "Text style" }),
+    ).not.toBeInTheDocument(),
+  );
 });
