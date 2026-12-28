@@ -104,6 +104,10 @@ describe("subject records", () => {
       "duplicate topic id",
       (s) => s.subjects[0].topics.push({ id: topicId, name: "Genes" }),
     ],
+    [
+      "duplicate topic name",
+      (s) => s.subjects[0].topics.push({ id: otherId, name: "Cells" }),
+    ],
     ["dangling subject", (s) => (s.memberships[0].subjectId = otherId)],
     ["dangling topic", (s) => (s.memberships[0].topicId = otherId)],
     ["deleted subject", (s) => (s.subjects[0].state = "deleted")],

@@ -219,3 +219,48 @@ it("files notes and never leaves a dangling membership", async () => {
   expect(await stored()).toMatchObject({ version: 2 });
   expect((await read(store)).subjects).toEqual([]);
 });
+
+it("checks trimmed topic names within each subject", async () => {
+  const store = await open();
+  const library = store.library;
+  const first = await library.createSubject(biology, await token(store), id());
+  const subjectId = first.subject!.id;
+  const cells = await library.createTopic(
+    subjectId,
+    "Cells",
+    first.snapshot.token,
+    id(),
+  );
+  const genes = await library.createTopic(
+    subjectId,
+    "Genes",
+    cells.snapshot.token,
+    id(),
+  );
+  const expected = genes.snapshot.token;
+  await expect(
+    library.createTopic(subjectId, " Cells ", expected, id()),
+  ).rejects.toThrow(/topic_name_conflict/);
+  await expect(
+    library.renameTopic(subjectId, genes.topic!.id, "Cells", expected, id()),
+  ).rejects.toThrow(/topic_name_conflict/);
+  const renamed = await library.renameTopic(
+    subjectId,
+    genes.topic!.id,
+    "GENES",
+    expected,
+    id(),
+  );
+  expect(renamed.topic!.name).toBe("GENES");
+  const other = await library.createSubject(
+    { ...biology, name: "Science" },
+    renamed.snapshot.token,
+    id(),
+  );
+  await library.createTopic(
+    other.subject!.id,
+    "Cells",
+    other.snapshot.token,
+    id(),
+  );
+});

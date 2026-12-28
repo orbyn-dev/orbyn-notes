@@ -182,11 +182,13 @@ existing library does not rewrite its encrypted snapshot.
 
 A subject belongs to one workspace's library, beside tags, because filing a note
 must change in the same snapshot as the note. It has a name, a colour key, an
-optional exam date and topics. A note has at most one subject and one of that
-subject's topics; a note without a membership is unfiled. Filing never changes
-the note. Deleting a subject keeps its record and leaves its notes unfiled;
-deleting a topic leaves its notes in the subject. Subjects do not sync, and they
-do not yet scope link suggestions, search or the graph.
+optional exam date and topics. Topic names must be unique within a subject.
+A note can belong to at most one subject and one topic in that subject.
+A note without a membership is unfiled. Filing never changes the note.
+Deleted subjects stay as records and count toward the 1,000-subject
+limit. Their notes become unfiled. Deleting a topic leaves its notes in the
+subject. Subjects do not sync, and they do not yet scope link suggestions,
+search or the graph.
 
 Library version 4 is version 3 plus `subjects` and `memberships`, with room for
 those two empty fields above the version 3 size cap. Versions 1 to 3 read as

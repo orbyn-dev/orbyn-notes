@@ -98,11 +98,13 @@ export function validateSubjects(
       invalid();
     ids.add(row.id);
     const topics = new Set<string>();
+    const topicNames = new Set<string>();
     for (const entry of list(row.topics, LIBRARY_LIMITS.topics)) {
       const topic = object(entry, ["id", "name"]);
       uuid(topic.id);
-      storedName(topic.name);
-      if (topicIds.has(topic.id)) invalid();
+      const topicName = storedName(topic.name);
+      if (topicIds.has(topic.id) || topicNames.has(topicName)) invalid();
+      topicNames.add(topicName);
       topicIds.add(topic.id);
       topics.add(topic.id);
     }
@@ -206,6 +208,11 @@ function assertNameFree(subjects: Subject[], name: string, ownId?: string) {
     )
   )
     throw new Error("subject_name_conflict: This subject already exists.");
+}
+
+function assertTopicNameFree(subject: Subject, name: string, ownId?: string) {
+  if (subject.topics.some((row) => row.id !== ownId && row.name === name))
+    throw new Error("topic_name_conflict: This topic already exists.");
 }
 
 export function subjectResult(
@@ -312,6 +319,7 @@ export function subjectOperations(
         expected,
         (ctx) => {
           const { subject } = activeSubject(ctx, subjectId);
+          assertTopicNameFree(subject, name);
           if (subject.topics.length >= LIBRARY_LIMITS.topics)
             throw new LibraryCapacityError();
           const topic = { id: crypto.randomUUID(), name };
@@ -339,7 +347,9 @@ export function subjectOperations(
         expected,
         (ctx) => {
           const { subject } = activeSubject(ctx, subjectId);
-          findTopic(subject, topicId).name = name;
+          const topic = findTopic(subject, topicId);
+          assertTopicNameFree(subject, name, topicId);
+          topic.name = name;
           revise(subject);
           return { type: "subject", subjectId, topicId };
         },
@@ -392,7 +402,10 @@ export function subjectOperations(
               (row) => row.noteId !== id,
             );
             if (target) state.memberships.push({ noteId: id, ...target });
-          } else ctx.skipWrite = true; // Clearing an unfiled note is not a write.
+          } else {
+            // Versions 1–3 have nothing to clear, so no receipt remembers the operation ID.
+            ctx.skipWrite = true;
+          }
           return { type: "metadata" };
         },
       );
