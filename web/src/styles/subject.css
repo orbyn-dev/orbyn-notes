@@ -109,3 +109,18 @@ dialog.sv-editor { overflow: auto; max-height: 92dvh; }
   .sv-add .menu-anchor > button { width: 100%; }
   .sv-editor :is(select,textarea), .sv-choices label { min-height: 44px; font-size: 16px; }
 }
+
+/* design: notes-subjects/subject-empty and subject-empty-phone */
+.sv-first { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 18px; }
+.sv-first button { margin-top: 0; white-space: normal; }
+.sv-editor input[type="file"]::file-selector-button { height: 100%; cursor: pointer; }
+.sv-editor fieldset > p { margin-bottom: 12px; }
+.sv-editor .sv-file-error {
+  display: flex; flex-direction: column; gap: 4px; padding: 12px 14px;
+  background: var(--red-bg); border-radius: 12px;
+}
+.sv-file-error strong { font-weight: 500; }
+:root:not([data-theme="dark"], [data-theme="dim"]) .sv-editor .sv-file-error { color: #b02020; }
+@media (max-width: 650px) {
+  .sv-row .sv-copy { display: none; }
+}
