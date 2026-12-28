@@ -78,7 +78,7 @@ Output directory: `web/dist/` (contains `index.html`, `sw.js`, hashed JS/CSS/fon
 Derived from [beta-staging.md](beta-staging.md) and the packaged security baseline in [tauri.conf.json](../web/src-tauri/tauri.conf.json):
 
 - **Origin & TLS:** Serve `https://notes.orbyn.dev` exclusively over HTTPS on a stable origin (IndexedDB and WebCrypto wrapping keys are origin-bound). Configure `orbyn-engine` CORS to allow `https://notes.orbyn.dev`.
-- For the planned PDF reader, deploy `pdfjs/` (including licences) beside `index.html` under the configured base path. Serve these unversioned files with revalidation and return 404 for missing files. Hashed reader chunks live under `assets/pdfjs/`. Tauri embeds both directories.
+- For the PDF reader, deploy `pdfjs/` (including licences) beside `index.html` under the configured base path. Serve these unversioned files with revalidation and return 404 for missing files. Hashed reader chunks live under `assets/pdfjs/`. Tauri embeds both directories.
 - **WASM MIME type:** Serve `.wasm` files as `application/wasm`.
 - **Content-Security-Policy:**
   ```text

@@ -16,14 +16,15 @@ function size(bytes: number) {
   return bytes >= 1048576 ? (bytes / 1048576).toFixed(1) + " MB" : Math.ceil(bytes / 1024) + " KB";
 }
 
-// design: notes-subjects/subject-materials
-// design: notes-subjects/subject-materials-phone
-// design: notes-subjects/subject-pdf-unreadable
-export function PdfRow({ item, library, edit }: {
-  item: Extract<Material, { kind: "pdf" }>;
-  library: Pick<NotesLibrary, "readPdf">;
-  edit(value: MaterialEdit): void;
-}) {
+export function pdfFileMessage(reason: unknown) {
+  const code = reason instanceof FileStoreError && reason.code;
+  return code === "missing" ? "This PDF is not on this device or the browser cleared it." :
+    code === "unreadable" ? "We can’t read this PDF." :
+    code === "storage_blocked" ? "File storage is blocked on this device." : null;
+}
+
+export function usePdfActions(item: Extract<Material, { kind: "pdf" }>,
+  library: Pick<NotesLibrary, "readPdf">, modify: (deleting?: boolean) => void) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const active = useRef<AbortController | null>(null);
@@ -31,7 +32,7 @@ export function PdfRow({ item, library, edit }: {
     setBusy(false);
     setError("");
     return () => active.current?.abort();
-  }, [library]);
+  }, [library, item.id]);
 
   async function save() {
     if (busy) return;
@@ -59,10 +60,7 @@ export function PdfRow({ item, library, edit }: {
       } finally { bytes.fill(0); }
     } catch (reason) {
       if (signal.aborted) return;
-      const code = reason instanceof FileStoreError && reason.code;
-      setError(code === "missing" ? "This PDF is not on this device or the browser cleared it." :
-        code === "unreadable" ? "We can’t read this PDF." :
-        code === "storage_blocked" ? "File storage is blocked on this device." : "Couldn’t save a copy. Try again.");
+      setError(pdfFileMessage(reason) ?? "Couldn’t save a copy. Try again.");
     } finally {
       if (!signal.aborted) setBusy(false);
     }
@@ -70,22 +68,39 @@ export function PdfRow({ item, library, edit }: {
 
   // The native save_export command rejects .pdf.
   const copy = !isDesktop() && { label: "Save a copy", icon: <Download />, onSelect: save, disabled: busy };
+  const menu = <Menu label={"More for " + item.title} actions={[
+    ...(copy ? [copy] : []),
+    { label: "Edit", icon: <Pencil />, onSelect: () => modify() },
+    { label: "Delete", icon: <Trash2 />, danger: true, onSelect: () => modify(true) },
+  ]} />;
+  const notice = <>
+    <span role="status">{busy && "Preparing copy…"}</span>
+    {error && <div role="alert">{error}</div>}
+  </>;
+  return { copy, busy, save, menu, notice };
+}
+
+// design: notes-subjects/subject-materials
+// design: notes-subjects/subject-materials-phone
+// design: notes-subjects/subject-pdf-unreadable
+export function PdfRow({ item, library, edit, open }: {
+  item: Extract<Material, { kind: "pdf" }>;
+  library: Pick<NotesLibrary, "readPdf">;
+  open(): void;
+  edit(value: MaterialEdit): void;
+}) {
   const modify = (deleting = false) => edit({ kind: "pdf", item, deleting });
+  const { copy, busy, save, menu, notice } = usePdfActions(item, library, modify);
   return <>
     <div className="sv-row">
       <FileText />
-      <button className="sv-note" onClick={() => modify()} aria-label={"Edit " + item.title}>
+      <button className="sv-note" id={"pdf-" + item.id} onClick={open} aria-label={"Open " + item.title}>
         <strong>{item.title}</strong><small>{size(item.size)}{item.note.trim() && " · Has notes"}</small>
       </button>
       {copy && <button aria-disabled={busy} aria-label={copy.label} onClick={save}>{copy.icon}<span className="sv-copy">{copy.label}</span></button>}
       <button aria-label={"Delete " + item.title} onClick={() => modify(true)}><Trash2 /></button>
-      <Menu label={"More for " + item.title} actions={[
-        ...(copy ? [copy] : []),
-        { label: "Edit", icon: <Pencil />, onSelect: () => modify() },
-        { label: "Delete", icon: <Trash2 />, danger: true, onSelect: () => modify(true) },
-      ]} />
+      {menu}
     </div>
-    <span role="status">{busy && "Preparing copy…"}</span>
-    {error && <div role="alert">{error}</div>}
+    {notice}
   </>;
 }

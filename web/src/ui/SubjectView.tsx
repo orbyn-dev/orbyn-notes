@@ -1,5 +1,5 @@
 import { ClockBehindError } from "../data/stage";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { lazy, Suspense, useEffect, useMemo, useRef, useState } from "react";
 import type { Note } from "../domain/contracts";
 import { LibraryConflictError, type Material, type LibrarySnapshot, type NotesLibrary, type Subject } from "../library/contracts";
 import { MaterialDialog, webAddress, type MaterialEdit } from "./MaterialDialog";
@@ -12,12 +12,24 @@ import { useRouteHeading, type HeadingPresentation } from "./routeHeadingMotion"
 import { Dialog } from "./primitives";
 import "../styles/subject.css";
 
+function loadReader(retry: () => void) {
+  return lazy<typeof import("./PdfReader").default>(() => import("./PdfReader").catch(() => ({
+    default: ({ subject, back }) => <div role="alert">
+      <button autoFocus onClick={back}>{subject.name}</button>
+      The PDF reader is unavailable. It needs a connection the first time.
+      <button onClick={retry}>Try again</button>
+    </div>,
+  })));
+}
+const missingPdf = "This PDF is no longer available.";
+
 export type SubjectViewProps = {
   snapshot: LibrarySnapshot;
   subjectId: string;
   library: Pick<NotesLibrary, "createTopic" | "renameTopic" | "deleteTopic" | "updateSubject" | "setNoteSubject" |
-    "addPdf" | "readPdf" | "createMaterial" | "updateMaterial" | "deleteMaterial" | "setHomeworkDone">;
+    "read" | "addPdf" | "readPdf" | "createMaterial" | "updateMaterial" | "deleteMaterial" | "setHomeworkDone">;
   onSnapshot(snapshot: LibrarySnapshot): void;
+  onPdfDirty?(dirty: boolean): void;
   onOpen(noteId: string): void;
   onNewNote(subjectId: string, topicId: string | null): void;
   heading?: HeadingPresentation;
@@ -44,13 +56,17 @@ function dateLabel(date: Date) {
 
 export function SubjectView(props: SubjectViewProps) {
   const subject = props.snapshot.subjects.find(s => s.id === props.subjectId && s.state === "active");
-  return subject ? <Page key={props.snapshot.token.epoch + subject.id} {...props} subject={subject} /> : null;
+  return subject ? <Page key={props.snapshot.token.epoch + subject.id} {...props} subject={subject} /> : <p role="alert">This subject is no longer available.</p>;
 }
 
-function Page({ heading, onManage, snapshot, subject, library, onSnapshot, onOpen, onNewNote, onSearch, onGraph }: SubjectViewProps & { subject: Subject }) {
+function Page({ onPdfDirty, heading, onManage, snapshot, subject, library, onSnapshot, onOpen, onNewNote, onSearch, onGraph }: SubjectViewProps & { subject: Subject }) {
   const { id, name, color, topics, examDate } = subject;
   const headingRef = useRouteHeading(heading, "subject", "target");
   const [materials, setMaterials] = useState(false);
+  const [attempt, retry] = useState(0);
+  const PdfReader = useMemo(() => loadReader(() => retry(n => n + 1)), [attempt]);
+  const [reader, setReader] = useState<{ id: string; library: typeof library } | null>(null);
+  const returnRow = useRef("");
   const [editor, openEditor] = useState<MaterialEdit | null>(null);
   const trigger = useRef<HTMLElement | null>(null);
   function setEditor(next: MaterialEdit) {
@@ -190,7 +206,8 @@ function Page({ heading, onManage, snapshot, subject, library, onSnapshot, onOpe
   // design: notes-subjects/subject-homework
   // design: notes-subjects/subject-homework-phone
   function row(item: Material) {
-    if (item.kind === "pdf") return <PdfRow key={item.id} item={item} library={library} edit={setEditor} />;
+    if (item.kind === "pdf") return <PdfRow key={item.id} item={item} library={library} edit={setEditor}
+      open={() => { returnRow.current = item.id; setReader({ id: item.id, library }); }} />;
     const { kind, title } = item;
     const address = kind === "link" && webAddress(item.url);
     return <div key={item.id} className="sv-row">
@@ -211,9 +228,27 @@ function Page({ heading, onManage, snapshot, subject, library, onSnapshot, onOpe
   const unavailable = edit && (edit.title === "Set topic" ? !moving :
     (edit.title === "Rename topic" || edit.title === "Delete topic") && !target);
 
+  const pdf = reader?.library === library && items.find(m => m.id === reader.id && m.kind === "pdf");
+  useEffect(() => {
+    if (reader && !pdf) {
+      openEditor(null);
+      setReader(null);
+      setStatus(missingPdf);
+    } else if (!reader && returnRow.current) {
+      const row = document.getElementById("pdf-" + returnRow.current);
+      (row ?? document.getElementById("subject-Materials"))?.focus();
+      returnRow.current = "";
+    }
+  }, [reader, pdf]);
+  const reading = pdf && pdf.kind === "pdf" && <Suspense fallback={<p role="status">Loading PDF…</p>}>
+    <PdfReader key={pdf.id} item={pdf} subject={subject} library={library} snapshot={snapshot}
+      onSnapshot={onSnapshot} onPdfDirty={onPdfDirty} back={() => setReader(null)} edit={setEditor} />
+  </Suspense>;
+
   // design: notes-subjects/subject-overview
   // design: notes-subjects/subject-overview-phone
-  return <section className="subject-view" aria-label={name}>
+  return <section className={reading ? "pdf-host" : "subject-view"} aria-label={name}>
+    {reading || <>
     <header>
       <h1 ref={headingRef} tabIndex={-1}><i data-color={color} />{name}</h1>
       {/* // design: notes-subjects/subject-search
@@ -240,7 +275,7 @@ function Page({ heading, onManage, snapshot, subject, library, onSnapshot, onOpe
           }}>{label}</button>;
       })}
     </div>
-    <div role="status">{status}</div>
+    <div role={status === missingPdf ? "alert" : "status"}>{status}</div>
     {toggle.error && <div role="alert">{toggle.clockBehind ? toggle.error : toggle.conflict ? "Homework changed elsewhere. Check its status and try again." :
       "Couldn’t confirm homework status. Try again."}<button onClick={toggle.dismiss}>Dismiss</button></div>}
     <div role="tabpanel" id="subject-panel" aria-labelledby={materials ? "subject-Materials" : "subject-Overview"}>
@@ -330,14 +365,16 @@ function Page({ heading, onManage, snapshot, subject, library, onSnapshot, onOpe
           })}
         </div>}
     </div>
-    {editor && <MaterialDialog library={library} snapshot={snapshot} subject={subject} notes={notes}
+    </>}
+    {editor && (!reader || pdf) && <MaterialDialog library={library} snapshot={snapshot} subject={subject} notes={notes}
       edit={editor} onSnapshot={onSnapshot} close={saved => {
         openEditor(null);
         if (!saved) return;
+        if (reader && editor.deleting) setReader(null);
         setStatus(editor.deleting ? "Deleted." : "Saved.");
         if (!editor.item) { setFilter("All"); setMaterials(true); }
         requestAnimationFrame(() => {
-          if (!trigger.current?.isConnected) addTopic.current?.focus();
+          if (!reader && !trigger.current?.isConnected) addTopic.current?.focus();
         });
       }} />}
     {edit && <Dialog title={edit.title} returnFocusTo={edit.trigger} onClose={() => !busy && setEdit(null)}>

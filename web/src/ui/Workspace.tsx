@@ -653,6 +653,7 @@ export function Workspace({
     setupOrigin = useRef<"auto" | "manual">("auto"),
     autoSetupOwner = useRef<NotesLibraryStore | undefined>(undefined);
   const importGeneration = useRef(0),
+    pdfDirty = useRef(false),
     importHeld = useRef(false),
     importPending = useRef(false),
     fileReading = useRef(false),
@@ -740,6 +741,7 @@ export function Workspace({
     [selectionRootRef, !!desktop],
   );
   const drawerWasOpen = useRef(false);
+  useLayoutEffect(() => registerCloseGuard(() => !pdfDirty.current), []);
   useEffect(() => {
     const input = fileRef.current;
     input?.addEventListener("cancel", cancelMarkdown);
@@ -765,7 +767,7 @@ export function Workspace({
   );
   useEffect(() => {
     const guard = (event: BeforeUnloadEvent) => {
-      if (importHeld.current) event.preventDefault();
+      if (importHeld.current || pdfDirty.current) event.preventDefault();
     };
     window.addEventListener("beforeunload", guard);
     return () => window.removeEventListener("beforeunload", guard);
@@ -2890,6 +2892,7 @@ export function Workspace({
             </div>
           )}
           {!editing && subject && snapshot && library && !readOnly && <SubjectView
+            onPdfDirty={(dirty: boolean) => { pdfDirty.current = dirty; }}
             snapshot={snapshot} subjectId={subject.id} library={library} heading={headingFor("subject")}
             onSnapshot={acceptSubject} onManage={setSubjectDialog}
             onOpen={id => {

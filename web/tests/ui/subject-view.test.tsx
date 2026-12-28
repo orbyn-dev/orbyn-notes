@@ -31,7 +31,7 @@ const snapshot = {
 } as unknown as LibrarySnapshot;
 
 function setup(initial = snapshot) {
-  const library = subjectStubs();
+  const library = { ...subjectStubs(), read: vi.fn() };
   const actions = { onOpen: vi.fn(), onGraph: vi.fn(), onNewNote: vi.fn() };
   function Host() {
     const [data, setData] = useState(initial);
