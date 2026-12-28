@@ -1569,3 +1569,32 @@ it("keeps version 4 memberships when materializing a remote edit with a note lin
   expect(index).toMatchObject({ status: "valid", rows: [expect.anything()] });
   expect((await notes.get(a.id))?.document).toEqual(note.document);
 });
+
+it("scopes candidates to the source filing while preserving existing references", async () => {
+  const { notes, links, a, b } = await setup();
+  expect((await links.search("", a.id)).items).toHaveLength(2);
+  expect((await links.verifyGraph()).status).toBe("ready");
+  const { target } = await links.reference(b.id);
+  await notes.update(a.id, { document: linked(target) }, a.revision);
+  const created = await notes.library.createSubject(
+    { name: "Biology", color: "green", examDate: null },
+    await links.currentToken(), crypto.randomUUID(),
+  );
+  const filing = { subjectId: created.subject!.id, topicId: null };
+  const first = await notes.library.setNoteSubject(a.id, filing, created.snapshot.token, crypto.randomUUID());
+  expect(await links.search("", a.id)).toMatchObject({
+    subjectName: "Biology", items: [{ title: "Alpha" }],
+  });
+  expect((await links.search("", b.id)).items.map(item => item.title)).toEqual(["Beta"]);
+  expect(await links.resolve(target)).toMatchObject({ title: "Beta" });
+  const maths = await notes.library.createSubject(
+    { name: "Maths", color: "blue", examDate: null }, first.snapshot.token, crypto.randomUUID(),
+  );
+  const other = await notes.library.setNoteSubject(
+    b.id, { subjectId: maths.subject!.id, topicId: null }, maths.snapshot.token, crypto.randomUUID(),
+  );
+  expect((await links.search("Beta", a.id)).items).toEqual([]);
+  expect(await links.resolve(target)).toMatchObject({ status: "available", title: "Beta" });
+  await notes.library.setNoteSubject(b.id, filing, other.snapshot.token, crypto.randomUUID());
+  expect((await links.search("Beta", a.id)).items).toHaveLength(1);
+});

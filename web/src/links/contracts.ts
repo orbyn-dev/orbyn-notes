@@ -122,6 +122,7 @@ export interface NoteLinkService {
     cursor?: LinkSearchCursor,
   ): Promise<{
     token: LinkToken;
+    subjectName?: string | null;
     items: LinkCandidate[];
     next: LinkSearchCursor | null;
   }>;

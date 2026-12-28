@@ -462,6 +462,7 @@ function* matchNote(
           noteId: note.id,
         }),
         entityRevision: note.revision,
+        ...(note.topicName && { topicName: note.topicName }),
         primary: yield* titleExcerpt(note.title, title.excerpt),
         secondary: Object.freeze(secondary),
       })
