@@ -405,7 +405,7 @@ it("lands on a created subject, highlights its row and opens just its graph", as
   const subject = { id: "bio", name: "Biology", topics: [{ id: "cells", name: "Cells" }], state: "active" as const,
     order: 0, revision: 1, createdAt: "", updatedAt: "", examDate: null, color: "green" as const };
   const result = { subject, snapshot: { ...snapshot, subjects: [subject] },
-    topic: null, note: null, tag: null, material: null, undo: null, removedCount: 0, replayed: false };
+    topic: null, note: null, tag: null, material: null, quiz: null, undo: null, removedCount: 0, replayed: false };
   vi.mocked(props.library.createSubject).mockResolvedValue(result);
   vi.mocked(props.library.deleteSubject).mockResolvedValue({ ...result, snapshot });
   fireEvent.click((await screen.findAllByRole("button", { name: "New subject" }))[0]!);

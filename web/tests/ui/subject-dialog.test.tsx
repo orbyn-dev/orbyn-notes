@@ -9,7 +9,7 @@ const biology: Subject = {
 };
 const snapshot: LibrarySnapshot = {
   token: { epoch: "workspace", revision: 1 }, subjects: [biology], notes: [],
-  memberships: [], materials: [], tags: [], metadata: [], preferences: { sort: "edited" },
+  memberships: [], materials: [], quizzes: [], attempts: [], tags: [], metadata: [], preferences: { sort: "edited" },
 };
 function setup() {
   const library = { createSubject: vi.fn(), updateSubject: vi.fn(), deleteSubject: vi.fn() };
