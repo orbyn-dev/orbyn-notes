@@ -223,8 +223,11 @@ Adds hold a shared workspace lock from file write through library commit.
 Deletion replaces the local library zone to discard queued copies of old keys
 before removing ciphertext. Note history cannot restore materials. Erase
 captures existing file IDs before committing so cleanup cannot delete a new
-epoch's files. With Web Locks, an exclusive sweep after a validated open or
-erase removes unreferenced files older than 24 hours. Lock and sign-out
+epoch's files. The pre-erase scan and post-commit removal batch each get
+one second. Late scan results are ignored. With Web Locks, an exclusive
+sweep after erase or a validated open (including version 2) rechecks the
+epoch and current references before removing unreferenced files older
+than 24 hours. Lock and sign-out
 cancel reads and keep files on this device.
 
 Planned quiz storage uses version 6. Only creating a quiz upgrades version 4

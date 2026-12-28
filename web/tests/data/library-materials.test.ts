@@ -395,3 +395,67 @@ it("rolls back a newly staged core when only library metadata is ahead", async (
   expect((await readRecord<DeviceRecord>("devices", identity.email))!.generation).toBe(before!.generation);
   expect((await read(await open())).notes).toEqual([]);
 });
+
+it("refuses a PDF key purge and all writes while core is 72 hours ahead", async () => {
+  const { store, lib, fields } = await pdfFixture();
+  const now = Date.now(), future = now + 72 * 3600_000;
+  const clock = vi.spyOn(Date, "now").mockReturnValue(future);
+  await store.create(input);
+  const { material, snapshot } = await lib.addPdf(fields, blob, await token(store), id());
+  const key = material!.id, bytes = new Uint8Array(await blob.arrayBuffer());
+  const ids = () => files.ownerFileIds(identity.accountId);
+  const saved = await ids();
+  expect(saved).toHaveLength(1);
+  clock.mockReturnValue(now);
+  const behind = { code: "clock_behind" };
+  await expect(lib.deleteMaterial(key, snapshot.token, id())).rejects.toMatchObject(behind);
+  expect(await lib.readPdf(key)).toEqual(bytes);
+  await expect(store.create(input)).rejects.toMatchObject(behind);
+  await expect(lib.addPdf(fields, blob, snapshot.token, id())).rejects.toMatchObject(behind);
+  expect(await ids()).toEqual(saved);
+  const reopened = await open();
+  expect(await read(reopened)).toEqual(snapshot);
+  expect(await reopened.library.readPdf(key)).toEqual(bytes);
+  clock.mockReturnValue(future + 1);
+  await reopened.library.deleteMaterial(key, snapshot.token, id());
+  expect(await ids()).toEqual([]);
+});
+
+it.each(["pdf", "subject", "erase", "scan"])("bounds stalled file cleanup during %s", async action => {
+  vi.stubGlobal("navigator", {});
+  const { store, lib, fields, add } = await pdfFixture();
+  const { material, snapshot } = await add();
+  let finishScan!: (ids: string[]) => void, failRemoval!: (error: Error) => void;
+  if (action === "scan") {
+    vi.spyOn(files, "ownerFileIds").mockReturnValueOnce(new Promise(resolve => { finishScan = resolve; }));
+  } else {
+    vi.spyOn(files, "removeFile").mockReturnValueOnce(new Promise((_, reject) => { failRemoval = reject; }));
+  }
+  if (action === "pdf") await lib.deleteMaterial(material!.id, snapshot.token, id());
+  else if (action === "subject") await lib.deleteSubject(fields.subjectId, snapshot.token, id());
+  else await store.erase();
+  expect((await read(store)).materials).toEqual([]);
+  if (action === "scan") {
+    const fresh = await pdfFixture(), added = await fresh.add();
+    finishScan(await files.ownerFileIds(identity.accountId));
+    expect(await fresh.lib.readPdf(added.material!.id)).toHaveLength(blob.size);
+  } else failRemoval(new Error("late storage failure"));
+}, 3500);
+
+it.each([false, true])("sweeps a validated v2 library on reopen after erase=%s", async erased => {
+  vi.stubGlobal("IDBKeyRange", IDBKeyRange);
+  vi.stubGlobal("navigator", {});
+  const store = await open();
+  await store.create(input);
+  if (erased) await store.erase();
+  expect((await stored()).version).toBe(2);
+  const owner = identity.accountId;
+  await files.putFile(owner, new Uint8Array(await blob.arrayBuffer()));
+  vi.spyOn(Date, "now").mockReturnValue(Date.now() + 86_400_100);
+  vi.stubGlobal("navigator", { locks: { request: (_: string, options: LockOptions, run: () => unknown) => {
+    expect(options.mode).toBe("exclusive");
+    return run();
+  } } });
+  await open();
+  await vi.waitFor(async () => expect(await files.ownerFileIds(owner)).toEqual([]));
+});
