@@ -1,5 +1,6 @@
 import { AccountResponseError, type AccountServiceHandle } from "../account";
 import { requireOwner } from "../account/session";
+import { forgetTrustCheck } from "../accountSync/trust";
 import { isLocalSession } from "../data/local";
 import { AccountError } from "../domain/contracts";
 import type { AccountSession } from "../domain/contracts";
@@ -254,6 +255,7 @@ export class EcosystemSync {
       ...(cachedRevision === this.linkRevision ? { links: cached.links } : {}),
     });
     const devices = await this.request<DeviceList>("/v1/devices");
+    await forgetTrustCheck(this.identity);
     await this.run((engine) => {
       const verified = JSON.parse(
         engine.verifyDevices(JSON.stringify(devices)),

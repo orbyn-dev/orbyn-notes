@@ -189,6 +189,15 @@ library keeps it. `openWorkspace` checks the owner and admits the workspace for 
 active trusted session only. Any lock or change of owner revokes it. Workspaces do
 not sync, and the opt-in sync test runs only in the first one.
 
+Account sync for workspaces is planned. Its groundwork in `src/accountSync/` is
+not used by the app yet. Each synced workspace will have a `devices` record under
+`orbyn-notes:sync:<account ID>:<workspace ID>`, sealed with the account's device
+keys and apart from the library, so saving a note never rewrites it. A record that
+can't be opened starts again empty; the library is the truth. Only the engine kept
+with the first workspace decides which devices are trusted. Its result is saved in
+the same IndexedDB transaction as that engine. Other code that changes its trust
+calls `forgetTrustCheck` first, and other engines are given only verified devices.
+
 `App` opens the next workspace before it closes the current one. Unfinished work, an
 open Quick note, a failed open or a lock leaves the current workspace in place or
 closes both. Local storage keeps only the last workspace's random ID. At startup the
