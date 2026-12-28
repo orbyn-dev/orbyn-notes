@@ -1,5 +1,5 @@
 import { ClockBehindError, CLOCK_BEHIND } from "../data/stage";
-import { resolveQuizSource } from "../quiz/source";
+import { resolveQuizSource, type QuizChoice } from "../quiz/source";
 import { StudyHome } from "./StudyHome";
 import { QuizBuilder } from "./QuizBuilder";
 import { QuizPlayer } from "./QuizPlayer";
@@ -2443,7 +2443,7 @@ export const StudyLibrary = createContext<{
 } | null>(null);
 
 type StudyScreen =
-  | { kind: "build"; subjectId?: string }
+  | { kind: "build"; subjectId?: string; choice?: QuizChoice }
   | { kind: "exam"; subjectId: string }
   | { kind: "delete"; quiz: Quiz }
   | { kind: "play"; quiz: Quiz; saved?: SavedAttempt; retryOf?: QuizAttempt; key: string }
@@ -2578,7 +2578,7 @@ function StudyScreens({ library, snapshot, interrupted, accept, study, now, card
   </Dialog>;
   if (reviewing) return cards;
   if (screen?.kind === "build") return <QuizBuilder library={snapshot} study={study} now={now}
-    random={Math.random} initialSubjectId={screen.subjectId} leaveGuard={builder} onClose={close}
+    random={Math.random} initialSubjectId={screen.subjectId} initialChoice={screen.choice} leaveGuard={builder} onClose={close}
     onSave={({ subjectId, title, questions, kind, timer, reveal }) => create({ subjectId, title, questions, kind, timer, reveal })}/>;
   if (screen?.kind === "play" || screen?.kind === "score") {
     const { quiz } = screen;
@@ -2634,7 +2634,7 @@ function StudyScreens({ library, snapshot, interrupted, accept, study, now, card
       quizzes={quizzes} attempts={attempts.map(r => ({ ...r.attempt, subjectId: r.quiz.subjectId }))}
       headingRef={headingRef} onNewDeck={onNewDeck} onStudyCards={onStudyCards}
       subjectId={subjectId} onSubject={select} cards={subjectId ? undefined : cards}
-      onMakeQuiz={id => show({ kind: "build", subjectId: id ?? undefined })}
+      onMakeQuiz={(id, choice) => show({ kind: "build", choice, subjectId: id ?? undefined })}
       onStart={id => play(quizzes.find(q => q.id === id)!)} onContinue={open} onReview={open}
       onNewExam={id => show({ kind: "exam", subjectId: id ?? eligible! })}
       onDeleteQuiz={id => show({ kind: "delete", quiz: quizzes.find(q => q.id === id)! })}/>
