@@ -22,6 +22,26 @@ export function SubjectDialog(props: Props) {
   return <Editor key={JSON.stringify([props.snapshot.token.epoch, props.subject?.id, !!props.deleting])} {...props} />;
 }
 
+function deletionMessage(source: LibrarySnapshot, subject: Subject) {
+  const belongs = (row: { subjectId: string }) => row.subjectId === subject.id;
+  const materials = source.materials.filter(belongs);
+  const notes = source.memberships.filter(belongs);
+  const count = (n: number, noun: string, plural = noun + "s") =>
+    n ? `${n} ${n === 1 ? noun : plural}` : "";
+  const lost = new Intl.ListFormat("en").format([
+    count(materials.filter(m => m.kind === "link").length, "link"),
+    count(materials.filter(m => m.kind === "homework").length, "homework item"),
+    count(source.quizzes.filter(belongs).length, "saved quiz", "saved quizzes"),
+    count(source.attempts.filter(a => belongs(a.quiz)).length, "result"),
+  ].filter(Boolean));
+  const warning = lost ? `Deleting “${subject.name}” will delete ${lost}.` : `Delete “${subject.name}”?`;
+  if (!notes.length) return warning;
+  const topics = notes.some(n => n.topicId)
+    ? notes.length === 1 ? ", but the note will lose its topic" : ", but topics will be removed from the notes"
+    : "";
+  return `${warning} You’ll keep ${count(notes.length, "note")} and any flashcards${topics}.`;
+}
+
 function Editor({ library, snapshot, subject, deleting, onSaved, onClose, returnFocusTo }: Props) {
   const [name, setName] = useState(subject?.name ?? "");
   const [color, setColor] = useState<SubjectColor>(() => subject?.color ??
@@ -94,7 +114,7 @@ function Editor({ library, snapshot, subject, deleting, onSaved, onClose, return
   return <Dialog title={title} className="subject-dialog" returnFocusTo={returnFocusTo}
     onClose={() => { if (!action.busy) onClose(); }}>
     <form noValidate onSubmit={e => { e.preventDefault(); submit(); }}>
-      {deleting ? <p>Delete “{subject.name}”? Its notes will be kept and moved out of the subject.</p> : <>
+      {deleting ? <p aria-live="polite">{deletionMessage(source, latest ?? subject)}</p> : <>
         <div>
           <label htmlFor={id}>Name</label>
           <input id={id} ref={nameRef} value={name} maxLength={100} readOnly={action.busy}
