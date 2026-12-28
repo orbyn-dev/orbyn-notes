@@ -94,11 +94,12 @@ it("counts only this subject’s losses, including results of deleted quizzes", 
   render(<SubjectDialog {...setup()} subject={biology} deleting snapshot={{ ...snapshot,
     memberships: ["a", "b"].map(noteId => ({ noteId, subjectId: "b", topicId: "cells" })),
     materials: [{ ...row, kind: "link", url: "https://example.org", note: "" },
+      { ...row, id: "p", kind: "pdf", note: "", size: 20 },
       { ...row, id: "h", kind: "homework", note: "", noteIds: [], dueDate: null, doneAt: null }],
     quizzes: [{ ...quiz, questions: [] }],
     attempts: [result("q"), result("gone"), result("other", "maths")],
   }} />);
-  expect(screen.getByText("Deleting “Biology” will delete 1 link, 1 homework item, 1 saved quiz, and 2 results. " +
+  expect(screen.getByText("Deleting “Biology” will delete 1 PDF, 1 link, 1 homework item, 1 saved quiz, and 2 results. " +
     "You’ll keep 2 notes and any flashcards, but topics will be removed from the notes.")).toBeTruthy();
 });
 

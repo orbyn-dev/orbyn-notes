@@ -29,6 +29,7 @@ function deletionMessage(source: LibrarySnapshot, subject: Subject) {
   const count = (n: number, noun: string, plural = noun + "s") =>
     n ? `${n} ${n === 1 ? noun : plural}` : "";
   const lost = new Intl.ListFormat("en").format([
+    count(materials.filter(m => m.kind === "pdf").length, "PDF"),
     count(materials.filter(m => m.kind === "link").length, "link"),
     count(materials.filter(m => m.kind === "homework").length, "homework item"),
     count(source.quizzes.filter(belongs).length, "saved quiz", "saved quizzes"),

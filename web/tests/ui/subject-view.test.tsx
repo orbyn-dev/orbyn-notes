@@ -1,3 +1,5 @@
+import { FileStoreError } from "../../src/files/store";
+import * as desktop from "../../src/desktop/window";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { useState } from "react";
 import { beforeAll, expect, it, vi } from "vitest";
@@ -180,4 +182,144 @@ it("creates homework under the chosen topic with only the selected subject note"
   fireEvent.click(screen.getByLabelText("Done: Worksheet"));
   await waitFor(() => expect(screen.queryByText("Worksheet")).toBeNull());
   expect(document.activeElement).toBe(screen.getByText("Change"));
+});
+
+const pdf = { ...link, id: "p", kind: "pdf" as const, size: 3250586, title: "Chapter/5" };
+function choose(name = "Reading.PDF") {
+  const file = new File(["%PDF-"], name);
+  const picker = screen.getByLabelText("PDF file") as HTMLInputElement;
+  expect(picker.multiple).toBe(false);
+  fireEvent.change(picker, { target: { files: [file] } });
+  return file;
+}
+const submitPdf = () => click("Add PDF");
+
+it("adds in a topic, replays only an unchanged PDF and cancels pending work", async () => {
+  const { addPdf } = setup();
+  addPdf.mockRejectedValueOnce(Error("offline")).mockRejectedValueOnce(Error("offline")).mockRejectedValueOnce(Error("offline"))
+    .mockReturnValueOnce(new Promise(() => {}));
+  click("Materials");
+  menu("Add to Cells");
+  click("Add a PDF");
+  const file = choose();
+  expect(screen.getByDisplayValue("Reading")).toBeTruthy();
+  expect(screen.getByText(/clearing browser data deletes it/i)).toBeTruthy();
+  change("Title", "Book");
+  for (let i = 0; i < 3; i++) {
+    if (i === 2) change("Note", "Page 1");
+    submitPdf();
+    await screen.findByText(/confirm the change/);
+  }
+  const calls = addPdf.mock.calls;
+  expect(calls[0]!.slice(0, 3)).toEqual([{ subjectId: "bio", topicId: "a", title: "Book", note: "" }, file, token]);
+  expect(calls[1]!.slice(0, 4)).toEqual(calls[0]!.slice(0, 4));
+  expect(calls[1]![0]).toBe(calls[0]![0]);
+  expect(calls[1]![1]).toBe(file);
+  expect(calls[1]![2]).toBe(token);
+  expect(calls[2]![3]).not.toBe(calls[1]![3]);
+  choose();
+  submitPdf();
+  expect(calls[3]![0].title).toBe("Book");
+  expect(calls[3]![3]).not.toBe(calls[2]![3]);
+  expect(screen.getByText("Adding PDF…")).toBeTruthy();
+  click("Cancel");
+  expect(calls[3]![4].aborted).toBe(true);
+  await closed();
+});
+
+it("keeps the empty subject draft through file, storage and conflict failures", async () => {
+  const { addPdf } = setup({ ...snapshot, notes: [], subjects: [{ ...snapshot.subjects[0]!, topics: [] }] });
+  click("Add a PDF");
+  choose();
+  change("Note", "Keep me");
+  const full = { ...snapshot, materials: Array.from({ length: 100 }, (_, i) => ({ ...pdf, id: String(i), subjectId: "math" })) };
+  for (const [error, message] of [
+    [new FileStoreError("too_large"), /25 MB/], [new FileStoreError("not_pdf"), /not a PDF/],
+    [new FileStoreError("storage_blocked"), /storage is blocked/i],
+    [new FileStoreError("storage_full"), "Nothing was added. Free up space on this device, then try again."],
+    [new LibraryConflictError(full), /changed elsewhere/], [new LibraryCapacityError(), /100 PDFs/],
+  ] as const) {
+    addPdf.mockRejectedValueOnce(error);
+    if (screen.queryByText("Choose another file")) choose("Replacement.pdf");
+    if (screen.queryByText("Try again")) click("Try again");
+    else submitPdf();
+    await screen.findByText(message);
+    expect(screen.getByDisplayValue("Keep me")).toBeTruthy();
+  }
+});
+
+it("filters local PDFs, edits metadata and confirms deletion", async () => {
+  const { addPdf, updateMaterial, deleteMaterial } = setup();
+  const current = { ...snapshot, materials: [pdf, link, { ...pdf, id: "x", subjectId: "math", title: "Foreign" }] };
+  addPdf.mockResolvedValue({ snapshot: current });
+  menu("Add");
+  click("Add a PDF");
+  choose();
+  submitPdf();
+  await closed();
+  menu("PDFs 1");
+  expect(screen.getByRole("button", { name: "Links 1" })).toBeTruthy();
+  expect(screen.queryByText(/ATP|Foreign|Reading/)).toBeNull();
+  expect(screen.getByText("3.1 MB")).toBeTruthy();
+  menu("More for Chapter/5");
+  click("Edit");
+  change("Title", "Book");
+  updateMaterial.mockResolvedValue({ snapshot: current });
+  click("Save");
+  await closed();
+  expect(updateMaterial.mock.calls[0]![1]).toEqual({ kind: "pdf", subjectId: "bio", topicId: "a", title: "Book", note: "" });
+  menu("More for Chapter/5");
+  fireEvent.click(screen.getByRole("menuitem", { name: "Delete" }));
+  deleteMaterial.mockResolvedValue({ snapshot });
+  menu("Delete");
+  await closed();
+  expect(deleteMaterial).toHaveBeenCalledWith("p", token, expect.any(String));
+});
+
+it("distinguishes read failures and clears the downloaded bytes and URL", async () => {
+  const { readPdf } = setup({ ...snapshot, materials: [pdf] });
+  click("Materials");
+  const bytes = Uint8Array.of(42);
+  readPdf.mockRejectedValueOnce(new FileStoreError("missing")).mockRejectedValueOnce(new FileStoreError("unreadable"))
+    .mockRejectedValueOnce(Error("offline")).mockResolvedValueOnce(bytes);
+  menu("More for Chapter/5");
+  fireEvent.click(screen.getByRole("menuitem", { name: "Save a copy" }));
+  await screen.findByText(/not on this device/);
+  menu("Save a copy");
+  await screen.findByText(/can’t read this PDF/i);
+  menu("Save a copy");
+  await screen.findByText(/couldn’t save a copy/i);
+  expect(screen.getByRole("alert").textContent).not.toMatch(/delete/i);
+  const revoke = vi.fn();
+  vi.stubGlobal("URL", class extends URL { static createObjectURL = () => "blob:copy"; static revokeObjectURL = revoke; });
+  const download = vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(() => {});
+  try {
+    menu("Save a copy");
+    await waitFor(() => expect(revoke).toHaveBeenCalledWith("blob:copy"), { timeout: 2000 });
+    expect((download.mock.instances[0] as HTMLAnchorElement).download).toBe("Chapter-5.pdf");
+    expect(bytes[0]).toBe(0);
+  } finally { download.mockRestore(); vi.unstubAllGlobals(); }
+});
+
+it("omits unsupported native PDF downloads from both actions", () => {
+  const native = vi.spyOn(desktop, "isDesktop").mockReturnValue(true);
+  try {
+    setup({ ...snapshot, materials: [pdf] });
+    click("Materials");
+    menu("More for Chapter/5");
+    expect(screen.queryByText("Save a copy")).toBeNull();
+  } finally { native.mockRestore(); }
+});
+
+it("cancels a read when leaving Materials and wipes any late bytes", async () => {
+  const { readPdf } = setup({ ...snapshot, materials: [pdf] });
+  let finish!: (bytes: Uint8Array) => void;
+  readPdf.mockReturnValue(new Promise(resolve => { finish = resolve; }));
+  click("Materials");
+  menu("Save a copy");
+  click("Overview");
+  expect(readPdf.mock.calls[0]![1].aborted).toBe(true);
+  const bytes = Uint8Array.of(1);
+  finish(bytes);
+  await waitFor(() => expect(bytes[0]).toBe(0));
 });

@@ -6,18 +6,17 @@ import { MaterialDialog, webAddress, type MaterialEdit } from "./MaterialDialog"
 import { useLibraryAction } from "./libraryAction";
 import { CheckSquare, Link2, FileText, Graph, MoreHorizontal, Pencil, Plus, Search, Trash2 } from "./icons";
 import { plainText } from "./model";
+import { PdfRow } from "./PdfRow";
 import { Menu } from "./Menu";
 import { useRouteHeading, type HeadingPresentation } from "./routeHeadingMotion";
 import { Dialog } from "./primitives";
 import "../styles/subject.css";
 
-// PDF screens are not built yet.
-type Shown = Exclude<Material, { kind: "pdf" }>;
 export type SubjectViewProps = {
   snapshot: LibrarySnapshot;
   subjectId: string;
   library: Pick<NotesLibrary, "createTopic" | "renameTopic" | "deleteTopic" | "updateSubject" | "setNoteSubject" |
-    "createMaterial" | "updateMaterial" | "deleteMaterial" | "setHomeworkDone">;
+    "addPdf" | "readPdf" | "createMaterial" | "updateMaterial" | "deleteMaterial" | "setHomeworkDone">;
   onSnapshot(snapshot: LibrarySnapshot): void;
   onOpen(noteId: string): void;
   onNewNote(subjectId: string, topicId: string | null): void;
@@ -93,8 +92,8 @@ function Page({ heading, onManage, snapshot, subject, library, onSnapshot, onOpe
     const lastTopic = topics.find(t => t.id === membership.get(last?.id ?? ""));
     const tags = new Map(snapshot.tags.filter(t => t.state === "active").map(t => [t.id, t.name]));
     const metadata = new Map(snapshot.metadata.map(m => [m.noteId, m.tagIds]));
-    const extras = new Map<string | null, Shown[]>([...groups.keys()].map(key => [key, []]));
-    const items = snapshot.materials.filter((m): m is Shown => m.subjectId === id && m.kind !== "pdf");
+    const extras = new Map<string | null, Material[]>([...groups.keys()].map(key => [key, []]));
+    const items = snapshot.materials.filter(m => m.subjectId === id);
     for (const m of items) extras.get(m.topicId)?.push(m);
     return { extras, items, groups, notes, lastTopic, tags, metadata };
   }, [snapshot, id, topics]);
@@ -151,6 +150,7 @@ function Page({ heading, onManage, snapshot, subject, library, onSnapshot, onOpe
   const add = (topicId: string | null, label = "Add") =>
     <div className="sv-add"><Menu label={label} actions={[
       { label: "Write a note", icon: <FileText />, onSelect: () => onNewNote(id, topicId) },
+      { label: "Add a PDF", icon: <FileText />, onSelect: () => setEditor({ kind: "pdf", topicId }) },
       { label: "Add a link", icon: <Link2 />, onSelect: () => setEditor({ kind: "link", topicId }) },
       { label: "Add homework", icon: <CheckSquare />, onSelect: () => setEditor({ kind: "homework", topicId }) },
     ]} /></div>;
@@ -158,7 +158,9 @@ function Page({ heading, onManage, snapshot, subject, library, onSnapshot, onOpe
   const homework = items.filter(m => m.kind === "homework");
   const upcoming = homework.filter(m => !m.doneAt)
     .sort((a, b) => (a.dueDate ?? "9999-99-99").localeCompare(b.dueDate ?? "9999-99-99"));
-  const counts = { All: notes.length + items.length, Notes: notes.length, Links: items.length - homework.length, Homework: homework.length };
+  const filters = { pdf: "PDFs", link: "Links", homework: "Homework" };
+  const counts = { All: notes.length + items.length, Notes: notes.length,
+    PDFs: items.filter(m => m.kind === "pdf").length, Links: items.filter(m => m.kind === "link").length, Homework: homework.length };
   function due(value: string) {
     const date = new Date(value + "T00:00:00");
     const delta = day(date) - today;
@@ -187,7 +189,8 @@ function Page({ heading, onManage, snapshot, subject, library, onSnapshot, onOpe
 
   // design: notes-subjects/subject-homework
   // design: notes-subjects/subject-homework-phone
-  function row(item: Shown) {
+  function row(item: Material) {
+    if (item.kind === "pdf") return <PdfRow key={item.id} item={item} library={library} edit={setEditor} />;
     const { kind, title } = item;
     const address = kind === "link" && webAddress(item.url);
     return <div key={item.id} className="sv-row">
@@ -248,6 +251,7 @@ function Page({ heading, onManage, snapshot, subject, library, onSnapshot, onOpe
         <div>Add your first material. It stays in {name}.</div>
         <div className="sv-first">
           <button onClick={() => onNewNote(id, null)}><FileText />Write a note</button>
+          <button onClick={() => setEditor({ kind: "pdf" })}><FileText />Add a PDF</button>
           <button onClick={() => setEditor({ kind: "link" })}><Link2 />Save a link</button>
           <button onClick={() => setEditor({ kind: "homework" })}><CheckSquare />Add homework</button>
         </div>
@@ -303,7 +307,7 @@ function Page({ heading, onManage, snapshot, subject, library, onSnapshot, onOpe
           </div>
           {[...topics, { id: null, name: "No topic" }].map(t => {
             const rows = filter === "All" || filter === "Notes" ? groups.get(t.id) ?? [] : [];
-            const other = extras.get(t.id)?.filter(m => filter === "All" || filter === (m.kind === "link" ? "Links" : "Homework")) ?? [];
+            const other = extras.get(t.id)?.filter(m => filter === "All" || filter === filters[m.kind]) ?? [];
             const count = rows.length + other.length;
             if ((!t.id || filter !== "All") && !count) return null;
             return <section key={t.id ?? "none"}>
