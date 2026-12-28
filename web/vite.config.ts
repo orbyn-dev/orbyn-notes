@@ -93,6 +93,6 @@ export default defineConfig({
   test: {
     include: ["tests/**/*.test.{ts,tsx}"],
     environment: "jsdom",
-    setupFiles: ["./tests/ui/setup.ts"],
+    setupFiles: ["./tests/locks.ts", "./tests/ui/setup.ts"],
   },
 });
