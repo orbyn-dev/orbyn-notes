@@ -178,6 +178,23 @@ Only reorder receipts receive the bounded allowance for all catalog tag IDs;
 other unknown fields, actions and invalid values still fail closed. Opening an
 existing library does not rewrite its encrypted snapshot.
 
+### Subjects
+
+A subject belongs to one workspace's library, beside tags, because filing a note
+must change in the same snapshot as the note. It has a name, a colour key, an
+optional exam date and topics. A note has at most one subject and one of that
+subject's topics; a note without a membership is unfiled. Filing never changes
+the note. Deleting a subject keeps its record and leaves its notes unfiled;
+deleting a topic leaves its notes in the subject. Subjects do not sync, and they
+do not yet scope link suggestions, search or the graph.
+
+Library version 4 is version 3 plus `subjects` and `memberships`, with room for
+those two empty fields above the version 3 size cap. Versions 1 to 3 read as
+having no subjects, and reading never rewrites them. Only creating a subject
+moves a library to version 4, so older builds can still open a library that never
+used subjects; they refuse a version 4 one. Unknown versions, dangling or
+duplicate identifiers and over-limit values fail closed.
+
 The desktop app can open separate workspaces from its profile menu.
 Each extra workspace has its own `devices` record, keys and snapshot under
 `orbyn-notes:workspace:<uuid>`, owned by one account ID or the local library ID.

@@ -67,7 +67,11 @@ export type LibraryAction =
 export type SubjectAction =
   | "subject-create"
   | "subject-update"
-  | "subject-delete";
+  | "subject-delete"
+  | "subject-assign"
+  | "topic-create"
+  | "topic-rename"
+  | "topic-delete";
 export type LibraryOperationReceipt = {
   id: string;
   epoch: string;
@@ -226,6 +230,31 @@ export interface NotesLibrary {
   ): Promise<LibraryMutationResult>;
   deleteSubject(
     id: string,
+    expected: LibraryToken,
+    operationId: string,
+  ): Promise<LibraryMutationResult>;
+  createTopic(
+    subjectId: string,
+    name: string,
+    expected: LibraryToken,
+    operationId: string,
+  ): Promise<LibraryMutationResult>;
+  renameTopic(
+    subjectId: string,
+    topicId: string,
+    name: string,
+    expected: LibraryToken,
+    operationId: string,
+  ): Promise<LibraryMutationResult>;
+  deleteTopic(
+    subjectId: string,
+    topicId: string,
+    expected: LibraryToken,
+    operationId: string,
+  ): Promise<LibraryMutationResult>;
+  setNoteSubject(
+    noteId: string,
+    target: { subjectId: string; topicId: string | null } | null,
     expected: LibraryToken,
     operationId: string,
   ): Promise<LibraryMutationResult>;

@@ -5,4 +5,8 @@ export const subjectStubs = () => ({
   createSubject: vi.fn(),
   updateSubject: vi.fn(),
   deleteSubject: vi.fn(),
+  createTopic: vi.fn(),
+  renameTopic: vi.fn(),
+  deleteTopic: vi.fn(),
+  setNoteSubject: vi.fn(),
 });

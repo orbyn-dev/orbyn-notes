@@ -99,6 +99,8 @@ it("moves to version 4 on the first subject and keeps everything else", async ()
   const store = await open();
   const first = await store.create(input);
   const note = await store.update(first.id, { title: "Edited" }, first.revision);
+  // Clearing an unfiled note is not a subject write.
+  await store.library.setNoteSubject(note.id, null, await token(store), id());
   const before = await stored();
   expect(before.version).toBe(2);
 
@@ -141,12 +143,36 @@ it("moves to version 4 on the first subject and keeps everything else", async ()
   expect((await stored()).version).toBe(4);
 });
 
-it("updates and deletes a subject without touching its notes", async () => {
+it("files notes and never leaves a dangling membership", async () => {
   const store = await open();
-  const note = await store.create(input);
+  const note = await store.create(input),
+    other = await store.create({ ...input, title: "Other" });
   const subject = (
     await store.library.createSubject(biology, await token(store), id())
   ).subject!;
+  const topic = (
+    await store.library.createTopic(
+      subject.id,
+      "Cells",
+      await token(store),
+      id(),
+    )
+  ).topic!;
+  const target = { subjectId: subject.id, topicId: topic.id };
+  for (const noteId of [note.id, other.id])
+    await store.library.setNoteSubject(
+      noteId,
+      target,
+      await token(store),
+      id(),
+    );
+  await store.library.renameTopic(
+    subject.id,
+    topic.id,
+    "Genes",
+    await token(store),
+    id(),
+  );
   const updated = await store.library.updateSubject(
     subject.id,
     { name: "Science", color: "blue", examDate: "2027-06-01" },
@@ -157,18 +183,36 @@ it("updates and deletes a subject without touching its notes", async () => {
     name: "Science",
     color: "blue",
     examDate: "2027-06-01",
-    revision: 2,
+    topics: [{ name: "Genes" }],
   });
+
+  await store.trash(other.id, other.revision);
+  expect((await read(store)).memberships).toHaveLength(2);
+  await store.library.emptyTrash(await token(store), id());
+  expect((await read(store)).memberships).toEqual([
+    { noteId: note.id, ...target },
+  ]);
+
+  const untopiced = await store.library.deleteTopic(
+    subject.id,
+    topic.id,
+    await token(store),
+    id(),
+  );
+  expect(untopiced.snapshot.memberships).toEqual([
+    { noteId: note.id, subjectId: subject.id, topicId: null },
+  ]);
+  await expect(
+    store.library.setNoteSubject(note.id, target, await token(store), id()),
+  ).rejects.toThrow(/topic_missing/);
 
   const deleted = await store.library.deleteSubject(
     subject.id,
     await token(store),
     id(),
   );
-  expect(deleted.subject!.state).toBe("deleted");
-  await expect(
-    store.library.updateSubject(subject.id, biology, await token(store), id()),
-  ).rejects.toThrow(/subject_missing/);
+  expect(deleted.snapshot.memberships).toEqual([]);
+  expect(deleted.snapshot.subjects[0]!.state).toBe("deleted");
   expect(await store.get(note.id)).toEqual(note);
 
   await store.erase();
