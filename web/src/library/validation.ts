@@ -16,6 +16,7 @@ import {
   validateSourceAnchor,
   validateSourceReceipt,
 } from "../study/sourceValidation";
+import { validateSubjects } from "./subjects";
 export const LEGACY_LIBRARY_BYTES = 64 * 1024 * 1024;
 export const SOURCE_LIBRARY_OVERHEAD = new TextEncoder().encode(
   ',"anchors":[],"sourceReceipts":[]',
@@ -23,11 +24,16 @@ export const SOURCE_LIBRARY_OVERHEAD = new TextEncoder().encode(
 export const LINK_LIBRARY_OVERHEAD = new TextEncoder().encode(
   ',"noteLinks":[]',
 ).byteLength;
+export const SUBJECT_LIBRARY_OVERHEAD = new TextEncoder().encode(
+  ',"subjects":[],"memberships":[]',
+).byteLength;
 export const SOURCE_LIBRARY_BYTES =
   LEGACY_LIBRARY_BYTES + SOURCE_LIBRARY_OVERHEAD;
 export const LIBRARY_LIMITS = {
   tags: 10000,
   notes: 10000,
+  subjects: 1000,
+  topics: 200,
   bytes: SOURCE_LIBRARY_BYTES + LINK_LIBRARY_OVERHEAD,
   historyBytes: 32 * 1024 * 1024,
   noteHistoryBytes: 8 * 1024 * 1024,
@@ -154,8 +160,9 @@ function validateLibraryState(
   legacy: boolean,
   recoverIndex = false,
 ): unknown {
-  const linked =
-    !legacy && (value as { version?: unknown } | null)?.version === 3;
+  const declared = (value as { version?: unknown } | null)?.version;
+  const filed = !legacy && declared === 4;
+  const linked = filed || (!legacy && declared === 3);
   const state = object(value, [
     "version",
     "epoch",
@@ -168,8 +175,9 @@ function validateLibraryState(
     "legacyDuplicateTags",
     ...(legacy ? [] : ["anchors", "sourceReceipts"]),
     ...(linked ? ["noteLinks"] : []),
+    ...(filed ? ["subjects", "memberships"] : []),
   ]);
-  if (state.version !== (legacy ? 1 : linked ? 3 : 2)) invalid();
+  if (state.version !== (legacy ? 1 : filed ? 4 : linked ? 3 : 2)) invalid();
   uuid(state.epoch);
   integer(state.revision);
   array(state.tags, LIBRARY_LIMITS.tags);
@@ -442,14 +450,17 @@ function validateLibraryState(
       receipts.add(receipt.operationId);
     }
   }
+  if (filed) validateSubjects(state.subjects, state.memberships, current);
   if (linked && !recoverIndex) validateLinkRows(state.noteLinks, notes);
   if (
     jsonBytes(value) >
     (legacy
       ? LEGACY_LIBRARY_BYTES
-      : linked
-        ? LIBRARY_LIMITS.bytes
-        : SOURCE_LIBRARY_BYTES)
+      : filed
+        ? LIBRARY_LIMITS.bytes + SUBJECT_LIBRARY_OVERHEAD
+        : linked
+          ? LIBRARY_LIMITS.bytes
+          : SOURCE_LIBRARY_BYTES)
   )
     throw new LibraryCapacityError();
   return structuredClone(value);

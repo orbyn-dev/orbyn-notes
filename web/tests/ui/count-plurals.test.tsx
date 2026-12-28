@@ -29,6 +29,8 @@ function snapshot(tags: Tag[]): LibrarySnapshot {
     notes: [],
     tags,
     metadata: [],
+    subjects: [],
+    memberships: [],
     preferences: { sort: "edited" },
   };
 }

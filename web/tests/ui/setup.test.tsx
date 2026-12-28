@@ -92,6 +92,8 @@ function fixture({
       notes: [...notes],
       tags: [],
       metadata: [],
+      subjects: [],
+      memberships: [],
       preferences: { sort: "edited" },
     }),
     listeners = new Set<() => void>(),

@@ -96,6 +96,8 @@ export function snapshot(
     notes,
     tags: state.tags,
     metadata: state.noteMetadata,
+    subjects: state.version === 4 ? state.subjects : [],
+    memberships: state.version === 4 ? state.memberships : [],
     preferences: state.preferences,
   });
 }
@@ -208,7 +210,9 @@ export function removeNotes(state: LibraryState, ids: Set<string>): void {
   state.legacyDuplicateTags = state.legacyDuplicateTags.filter(
     (item) => !ids.has(item.noteId),
   );
-  if (state.version === 3)
+  if (state.version === 4)
+    state.memberships = state.memberships.filter((row) => !ids.has(row.noteId));
+  if (state.version !== 2)
     state.noteLinks = state.noteLinks.filter((row) => !ids.has(row.noteId));
   for (const receipt of state.receipts)
     if (receipt.result.type === "note" && ids.has(receipt.result.noteId))

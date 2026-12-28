@@ -70,7 +70,7 @@ it.each(["mouse", "keyboard"])("restores pinned tag focus on %s dismissal and fa
   vi.mocked(isDesktop).mockReturnValue(true);
   vi.mocked(connectWindow).mockResolvedValue({ minimize: vi.fn(async () => {}), toggleMaximize: vi.fn(async () => {}), isMaximized: async () => false, close: vi.fn(async () => {}), startDragging: vi.fn(async () => {}), showSystemMenu: vi.fn(async () => {}), finishClose: vi.fn(async () => {}), dispose: vi.fn() });
   const store = { list: async () => [], get: async () => null, subscribe: () => () => {}, persistence: () => ({ status: "ready" }), close: vi.fn() } as unknown as NotesStore;
-  const snapshot: LibrarySnapshot = { token: { epoch: "epoch", revision: 1 }, notes: [], tags: [{ id: "tag-1", name: "Trip", state: "active", pinned: true, color: null, revision: 1, createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-01T00:00:00Z", mergedInto: null }], metadata: [], preferences: { sort: "edited" } };
+  const snapshot: LibrarySnapshot = { token: { epoch: "epoch", revision: 1 }, notes: [], tags: [{ id: "tag-1", name: "Trip", state: "active", pinned: true, color: null, revision: 1, createdAt: "2026-01-01T00:00:00Z", updatedAt: "2026-01-01T00:00:00Z", mergedInto: null }], metadata: [], subjects: [], memberships: [], preferences: { sort: "edited" } };
   const unpinned = { ...snapshot, tags: snapshot.tags.map(tag => ({ ...tag, pinned: false })) };
   const setTagPinned = vi.fn().mockRejectedValueOnce(new Error("Pin failed")).mockResolvedValue({ snapshot: unpinned, note: null, tag: null, undo: null, removedCount: 0, replayed: false });
   const library = { read: vi.fn(async () => ({ mode: "ready", snapshot })), setTagPinned } as unknown as NotesLibrary;

@@ -102,15 +102,42 @@ export type LinkedLibraryState = Omit<SourceLibraryState, "version"> & {
   version: 3;
   noteLinks: NoteLinksRow[];
 };
-export type LibraryState = SourceLibraryState | LinkedLibraryState;
-export type LibraryCommonState = Omit<SourceLibraryState, "version"> & {
-  version: 2 | 3;
+export type SubjectColor = "green" | "blue" | "purple";
+export type Topic = { id: string; name: string };
+export type Subject = {
+  id: string;
+  name: string;
+  color: SubjectColor;
+  examDate: string | null;
+  topics: Topic[];
+  order: number;
+  revision: number;
+  createdAt: string;
+  updatedAt: string;
+  state: "active" | "deleted";
 };
+// A note without a row is unfiled.
+export type NoteSubject = {
+  noteId: string;
+  subjectId: string;
+  topicId: string | null;
+};
+type SubjectFields = { subjects: Subject[]; memberships: NoteSubject[] };
+export type SubjectLibraryState = Omit<LinkedLibraryState, "version"> &
+  SubjectFields & { version: 4 };
+export type LibraryState =
+  | SourceLibraryState
+  | LinkedLibraryState
+  | SubjectLibraryState;
+export type LibraryCommonState = Omit<SourceLibraryState, "version"> &
+  ({ version: 2 | 3 } | ({ version: 4 } & SubjectFields));
 export type LibrarySnapshot = {
   token: LibraryToken;
   notes: Note[];
   tags: Tag[];
   metadata: NoteMetadata[];
+  subjects: Subject[];
+  memberships: NoteSubject[];
   preferences: { sort: NoteSort };
 };
 export type LibraryReadResult =

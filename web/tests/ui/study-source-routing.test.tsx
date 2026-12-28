@@ -148,6 +148,8 @@ function fixture() {
         notes: [note],
         tags: [],
         metadata: [],
+        subjects: [],
+        memberships: [],
         preferences: { sort: "edited" as const },
       },
     })),

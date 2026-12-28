@@ -694,7 +694,7 @@ describe("encrypted library metadata owner", () => {
     const reopened = await open();
     await reopened.create(input);
     reopened.close();
-    await inspect((state) => ({ ...state, version: 4 }));
+    await inspect((state) => ({ ...state, version: 5 }));
     await expect(openNotesStore(identity)).rejects.toThrow("library_invalid");
   });
   it("rolls back Empty Trash and whole-workspace erase on quota failure", async () => {

@@ -216,6 +216,8 @@ describe("Pass 582 less-text empty states", () => {
     notes: [],
     tags: [],
     metadata: [],
+    subjects: [],
+    memberships: [],
     preferences: { sort: "edited" },
   };
   const emptyResult: LibraryMutationResult = {
