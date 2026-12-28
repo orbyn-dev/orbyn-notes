@@ -459,3 +459,16 @@ it.each([false, true])("sweeps a validated v2 library on reopen after erase=%s",
   await open();
   await vi.waitFor(async () => expect(await files.ownerFileIds(owner)).toEqual([]));
 });
+
+it.each([0, 1])("reads the library again on open only when there are files (%i)", async count => {
+  vi.stubGlobal("IDBKeyRange", IDBKeyRange);
+  vi.stubGlobal("navigator", {});
+  await (await open()).create(input);
+  if (count) await files.putFile(identity.accountId, new Uint8Array(await blob.arrayBuffer()));
+  let sweep!: () => Promise<unknown>;
+  vi.stubGlobal("navigator", { locks: { request: (_: string, __: LockOptions, run: typeof sweep) => { sweep = run; return Promise.resolve(); } } });
+  await open();
+  const restore = vi.spyOn(SyncEngine, "restore");
+  await sweep();
+  expect(restore).toHaveBeenCalledTimes(count);
+});
