@@ -1,3 +1,5 @@
+import type { LibrarySnapshot, NotesLibrary, QuizLibraryState } from "../../src/library/contracts";
+import { quizOperations } from "../../src/library/quizzes";
 import { onLock } from "../../src/account/session";
 import {
   act,
@@ -380,7 +382,7 @@ describe("local Study", () => {
     expect(screen.getByText("No decks yet")).toBeVisible();
     expect(closeState()).toBe("allowed");
   });
-  it("preserves the revealed review and store through the guarded source-note round trip", async () => {
+  function studyWorkspace() {
     vi.stubGlobal("matchMedia", (query: string) => ({
       matches: query.includes("min-width"),
       media: query,
@@ -418,6 +420,10 @@ describe("local Study", () => {
       deviceState: "trusted",
       email: "study-fixture@example.test",
     };
+    return { store, notes, session, note };
+  }
+  it("preserves the revealed review and store through the guarded source-note round trip", async () => {
+    const { store, notes, session } = studyWorkspace();
     render(<Workspace store={notes} session={session} onSignOut={vi.fn()} />);
     await screen.findByRole("button", { name: "Study" });
     expect(openCollectionsStore).not.toHaveBeenCalled();
@@ -1031,5 +1037,119 @@ describe("local Study", () => {
     ).not.toBeInTheDocument();
     // The fixture Collections writer never ran: the source owner owned the delete.
     expect(state().study.entries).toHaveLength(1);
+  });
+  async function press(...names: (string | RegExp)[]) {
+    for (const name of names) fireEvent.click((await screen.findAllByRole("button", { name }))[0]!);
+  }
+  async function quizWorkspace(subjects = true, exam = false) {
+    const { notes, session, note } = studyWorkspace();
+    const subjectId = crypto.randomUUID(), stamp = new Date(note.createdAt).toISOString();
+    let snapshot: LibrarySnapshot = {
+      token: { epoch: crypto.randomUUID(), revision: 1 }, notes: [note], tags: [], metadata: [],
+      preferences: { sort: "title" }, materials: [], quizzes: [], attempts: [],
+      subjects: subjects ? [{ id: subjectId, name: "Science", topics: [], color: "blue", state: "active",
+        order: 0, revision: 1, examDate: null, createdAt: stamp, updatedAt: stamp }] : [],
+      memberships: subjects ? [{ subjectId, noteId: note.id, topicId: null }] : [],
+    };
+    if (exam) snapshot.quizzes.push({ id: crypto.randomUUID(), title: "Bank", revision: 1, subjectId,
+      createdAt: stamp, updatedAt: stamp, kind: "quiz", timer: { mode: "off" }, reveal: "each",
+      questions: ["One", "Two", "Three"].map(prompt => ({ id: prompt, prompt, topicId: null, level: 1,
+        options: ["A", "B", "C", "D"], answer: 1, hint: null, explanation: null,
+        origin: { kind: "note", noteId: note.id, noteRevision: 1, passage: "A passage" } })) });
+    const operations = quizOperations(async (_, _args, _op, token, change) => {
+      expect(token).toEqual(snapshot.token);
+      const state: QuizLibraryState = { ...structuredClone(snapshot), ...token, version: 6,
+        anchors: [], sourceReceipts: [], noteLinks: [], receipts: [], noteMetadata: [], versions: [], legacyDuplicateTags: [] };
+      change({ notes: snapshot.notes, library: state, skipWrite: false });
+      snapshot = { ...snapshot, quizzes: state.quizzes, attempts: state.attempts,
+        token: { ...token, revision: token.revision + 1 } };
+      return { snapshot, note: null, tag: null, material: null, quiz: null, subject: null, topic: null,
+        undo: null, removedCount: 0, replayed: false };
+    });
+    const saveAttempt = vi.spyOn(operations, "saveAttempt");
+    const library = { ...operations, read: async () => ({ mode: "ready", snapshot }) } as NotesLibrary;
+    render(<Workspace store={notes} library={library} session={session} onSignOut={vi.fn()}/>);
+    await press("Study");
+    return Object.assign(saveAttempt, { remove: vi.spyOn(library, "deleteAttempt") });
+  }
+  async function buildAndLeave() {
+    const save = await quizWorkspace();
+    await press("Make a quiz", /Turn 1 card/);
+    fireEvent.click(screen.getByRole("button", { name: "Study" }));
+    await press("Keep editing", "Add wrong answers");
+    ["A", "B", "C"].forEach((value,i) => fireEvent.change(screen.getByLabelText("Wrong answer " + (i+1)), { target: { value } }));
+    await press("Add question", "Continue with 1 question");
+    fireEvent.change(screen.getByLabelText("Quiz name"), { target: { value: "Cells" } });
+    await press("Save for later", "Start");
+    const original = save.getMockImplementation()!;
+    save.mockImplementationOnce(async (...args) => {
+      const result = await original(...args);
+      save.mockResolvedValueOnce({ ...result, replayed: true });
+      throw Error("Lost acknowledgement");
+    });
+    await press(/In the cytoplasm/);
+    expect(checkClose()).toBe("draft");
+    await press("Leave");
+    await screen.findByText("Continue");
+    expect(save.mock.calls[1]).toEqual(save.mock.calls[0]);
+    expect(save.mock.calls.map(c => c[2])).toEqual([null, null, 1]);
+    return save;
+  }
+  it.each(["attempt_conflict", "attempt_missing"])("keeps answers and stops writes on %s", async code => {
+    const save = await buildAndLeave();
+    await press("Continue", "Resume");
+    save.mockRejectedValueOnce({ code });
+    await press("Leave");
+    await screen.findByText(/changed in another window/);
+    expect(screen.getByRole("button", { name: /In the cytoplasm/ })).toHaveAttribute("aria-pressed", "true");
+    await press("Flag", "Leave without saving");
+    expect(save).toHaveBeenCalledTimes(5);
+  });
+  it("restarts only after confirming and deleting the unfinished attempt", async () => {
+    const save = await buildAndLeave();
+    save.remove.mockRejectedValueOnce(Error());
+    await press("Continue", "Start over");
+    expect(save.remove).not.toHaveBeenCalled();
+    const confirm = () => fireEvent.click(within(screen.getByRole("dialog")).getByText("Start over"));
+    confirm();
+    await screen.findByText(/Couldn’t delete/);
+    expect(screen.getByText(/1 of 1 answered/)).toBeVisible();
+    confirm();
+    await screen.findByText("Flag"); await press("Leave"); await screen.findByText("Continue");
+    expect(save.mock.calls.at(-1)![2]).toBeNull();
+  });
+  it("builds, resumes and scores a saved Study quiz through Workspace", async () => {
+    const save = await buildAndLeave();
+    await press("Continue", "Resume", "Check answer", "Finish test");
+    fireEvent.click(within(screen.getByRole("dialog")).getByText("Finish test"));
+    await screen.findByText("1 of 1 · 100%");
+    await waitFor(() => expect(save.mock.calls.at(-1)?.[0].finishedAt).toBeTruthy());
+    const finished = save.mock.calls.at(-1)![0];
+    await press(/Take it again/, "Leave");
+    await screen.findByText("Continue");
+    expect(save.mock.calls.at(-1)![0].id).not.toBe(finished.id);
+  });
+  it("continues the saved questions and answers after deleting the quiz", async () => {
+    await buildAndLeave();
+    await press("Quizzes", "Delete Cells", "Delete");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    await press("Continue", "Resume");
+    expect(await screen.findByRole("button", { name: /In the cytoplasm/ })).toHaveAttribute("aria-pressed", "true");
+  });
+  it("creates a timed exam from saved questions", async () => {
+    await quizWorkspace(true, true);
+    await press("Set up", "Create exam");
+    await screen.findByText(/3 questions · 15:00 timer/);
+    fireEvent.click(screen.getAllByRole("button", { name: "Start" }).at(-1)!);
+    await press("Start exam");
+    expect(screen.getByRole("timer")).toBeVisible();
+    await press("Leave");
+    await screen.findByText("Continue");
+  });
+  it("opens the original review directly without subjects", async () => {
+    await quizWorkspace(false);
+    await press("Study 1 card");
+    expect(screen.getByRole("region", { name: "Card content" })).toBeVisible();
+    expect(screen.queryByText("Make a quiz")).toBeNull();
   });
 });

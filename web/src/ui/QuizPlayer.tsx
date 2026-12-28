@@ -9,6 +9,7 @@ import "../styles/quiz-player.css";
 export type QuizPlayerProps = QuizContext & {
   saved?: { attempt: QuizAttempt; index: number };
   retryOf?: QuizAttempt;
+  onRestart?: () => void;
   now: () => number;
   random: () => number;
   onSave: (attempt: QuizAttempt, index: number) => void | boolean | Promise<void | boolean>;
@@ -33,8 +34,9 @@ function Player(props: QuizPlayerProps) {
   const [session, setSession] = useState(() => saved ? resumeAttempt(quiz, saved.attempt, saved.index, now())
     : quiz.kind === "exam" && !retryOf ? null : start());
   const current = useRef(session);
+  const stopped = useRef(false);
   const queue = useRef(Promise.resolve());
-  const [failed, setFailed] = useState<"progress" | "leave" | "score" | null>(null);
+  const [failed, setFailed] = useState<"progress" | "leave" | "score" | "conflict" | null>(null);
   const [discard, setDiscard] = useState<(() => void) | null>(null);
   const [leaving, setLeaving] = useState(false);
   const [hidden, setHidden] = useState(false);
@@ -55,7 +57,7 @@ function Player(props: QuizPlayerProps) {
     const next = prev.step(action, now());
     current.current = next;
     setSession(next);
-    if (action.type === "resume") { setReopened(false); setFailed(null); }
+    if (action.type === "resume") { setReopened(false); if (!stopped.current) setFailed(null); }
     const before = remaining(prev), after = remaining(next);
     const locked = !prev.answers[prev.index]!.locked && next.answers[prev.index]!.locked;
     if (before !== null && after !== null && prev.index === next.index) {
@@ -71,11 +73,18 @@ function Player(props: QuizPlayerProps) {
     if (leave || next.result) setLeaving(true);
     // Keep slow writes in order, including the final pause or submission.
     queue.current = queue.current.then(async () => {
+      if (stopped.current) return;
       if (next.result) await onFinish(next.result);
       else if (await onSave(next.save(), next.index) === false) throw new Error("save");
       setFailed(null);
       if (leave && !next.result) onLeave();
-    }).catch(() => setFailed(next.result ? "score" : leave ? "leave" : "progress"))
+    }).catch(e => {
+      stopped.current = ["attempt_conflict", "attempt_missing", "attempt_finished", "library_epoch_changed"].includes(e?.code);
+      if (stopped.current && current.current?.paused) {
+        current.current = current.current.step({ type: "resume" }, now()); setSession(current.current);
+      }
+      setFailed(stopped.current ? "conflict" : next.result ? "score" : leave ? "leave" : "progress");
+    })
       .finally(() => { if (leave || next.result) setLeaving(false); });
   }
 
@@ -144,7 +153,10 @@ function Player(props: QuizPlayerProps) {
   // design: notes-subject-study/quiz-question, quiz-hint, quiz-feedback, exam-question, exam-flagged, exam-submit (and -phone)
   return <section className="qp">
     <span className="qp-live" role="status">{notice}</span>
-    {failed && !leaving && (!result || failed === "score") && <div role="alert" className="qp-row">
+    {failed === "conflict" ? <div role="alert" className="qp-row">
+      This quiz changed in another window. Your answers here won’t be saved.
+      <button onClick={onLeave}>Leave without saving</button>
+    </div> : failed && !leaving && (!result || failed === "score") && <div role="alert" className="qp-row">
       Couldn’t save {result ? "your score." : "your progress."}
       {failed === "progress" ? " You can keep going." : <>
         {failed === "leave" && " Your last answers may be lost."}
@@ -156,10 +168,10 @@ function Player(props: QuizPlayerProps) {
       <button onClick={() => setDiscard(null)}>Cancel</button>
       <button onClick={() => { setDiscard(null); discard(); }}>Leave without saving</button>
     </Dialog>}
-    {result ? <QuizScore {...props} attempt={result} saving={leaving}
+    {result ? <QuizScore {...props} attempt={result} saving={leaving || failed === "conflict"}
       onLeave={() => exit(onLeave)} onRetry={attempt => exit(() => props.onRetry(attempt))}/> : <>
       <div className="qp-bar">
-        <button disabled={leaving} onClick={leave}><LogOut/>Leave</button>
+        <button disabled={leaving || failed === "conflict"} onClick={leave}><LogOut/>Leave</button>
         <span className="qp-wide">{quiz.title}</span>
         <div className="qp-progress"><i style={{ width: Math.max(4, index / answers.length * 100) + "%" }}/></div>
         <small>{index + 1} of {answers.length}</small>
@@ -174,7 +186,7 @@ function Player(props: QuizPlayerProps) {
         <p>{answers.length - blanks.length} of {answers.length} answered. {!hidden && left !== null &&
           duration(left) + " left" + (timer.mode === "question" ? " on question " + (index + 1) : "") + "."}</p>
         <p>The question is hidden until you resume.</p>
-        {reopened && <button disabled={leaving} onClick={begin}>Start over</button>}
+        {reopened && props.onRestart && <button disabled={leaving} onClick={props.onRestart}>Start over</button>}
         <button disabled={leaving} className="primary" onClick={() => send({ type: "resume" })}>Resume</button>
       </div> : <div className="qp-take">
         <div className="qp-stack">

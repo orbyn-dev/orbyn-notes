@@ -131,6 +131,9 @@ type SearchOrigin = {
   pinned: boolean;
   linked: boolean;
 };
+const StudyProvider = lazy(() =>
+  import("./StudyView").then(({ StudyLibrary }) => ({ default: StudyLibrary.Provider })),
+);
 const CollectionsHost = lazy(() =>
   import("./CollectionsHost").then((module) => ({
     default: module.CollectionsHost,
@@ -148,6 +151,11 @@ export function drawerFocusables(root: HTMLElement | null): HTMLElement[] {
   if (!root) return [];
   return Array.from(root.querySelectorAll<HTMLElement>(DRAWER_FOCUSABLE));
 }
+// SearchView owns the subject dialog and its focus return.
+function SubjectSearchSurface({ active, children }: React.ComponentProps<typeof SearchSurface>) {
+  return active ? <>{children}</> : null;
+}
+
 export function Workspace({
   store,
   session,
@@ -594,6 +602,7 @@ export function Workspace({
     setClipSearchRequest(null);
     setCardSearchRequest(null);
     setSearchNavigation(null);
+    if (next !== "study") setStudyEntry(null);
     setModuleState(next);
   }
   const [query, setQuery] = useState("");
@@ -1165,6 +1174,11 @@ export function Workspace({
       setNotice((value) => (value === owned ? "" : value));
     }
   }
+  useLayoutEffect(() => {
+    setSearchQuery("");
+    setSearchComposing(false);
+  }, [subject?.id]);
+  const SearchContainer = subject && searchOwner.service ? SubjectSearchSurface : SearchSurface;
   function enterSearch(raw = searchQuery, submit = false) {
     setSearchQuery(raw);
     if (!canNavigate()) {
@@ -1190,7 +1204,7 @@ export function Workspace({
       searchDebounce.current = null;
     }
     if (submit && searchOwner.service)
-      runSearchAction(() => searchOwner.service!.query(raw));
+      runSearchAction(() => subject ? searchOwner.service!.query(raw, undefined, undefined, subject.id) : searchOwner.service!.query(raw));
     else if (!searchActive) freshenReadySearch(raw);
     setSearchActive(true);
     setDrawer(false);
@@ -1220,7 +1234,8 @@ export function Workspace({
     if (!service || retained?.status !== "ready") return;
     const pages: Partial<Record<SearchKind, number>> = {};
     for (const group of retained.groups) pages[group.kind] = group.offset;
-    runSearchAction(() => service.query(raw, undefined, Object.freeze(pages)));
+    const intent = Object.freeze(pages);
+    runSearchAction(() => subject ? service.query(raw, undefined, intent, subject.id) : service.query(raw, undefined, intent));
   }
   function cancelSearchWork() {
     if (searchDebounce.current) clearTimeout(searchDebounce.current);
@@ -1243,13 +1258,13 @@ export function Workspace({
     const ticket = searchTicket.current;
     searchDebounce.current = setTimeout(() => {
       searchDebounce.current = null;
-      if (searchTicket.current === ticket) runSearchAction(() => service.query(searchQuery));
+      if (searchTicket.current === ticket) runSearchAction(() => subject ? service.query(searchQuery, undefined, undefined, subject.id) : service.query(searchQuery));
     }, 150);
     return () => {
       if (searchDebounce.current) clearTimeout(searchDebounce.current);
       searchDebounce.current = null;
     };
-  }, [searchActive, searchQuery, searchComposing, searchOwner.service, searchPrivacyVersion]);
+  }, [searchActive, searchQuery, searchComposing, searchOwner.service, searchPrivacyVersion, subject?.id]);
   function selectSearchTab(tab: SearchTab) {
     restoreSearchScroll.current = null;
     setSearchTab(tab);
@@ -1304,6 +1319,18 @@ export function Workspace({
       document.querySelector<HTMLElement>(".unified-search")?.scrollTop ?? 0;
     if (target.accountId !== session.accountId) {
       setSearchNavigation("unavailable");
+      return;
+    }
+    if (subject) {
+      if (target.kind !== "note" || target.libraryEpoch !== snapshot?.token.epoch ||
+          !snapshot.memberships.some(m => m.subjectId === subject.id && m.noteId === target.noteId) ||
+          !snapshot.notes.some(n => n.id === target.noteId && !n.trashedAt)) {
+        setSearchNavigation("unavailable");
+        return;
+      }
+      setSelected(target.noteId);
+      setSearchNavigation(null);
+      setSearchActive(false);
       return;
     }
     if (target.kind === "note") {
@@ -1691,6 +1718,7 @@ export function Workspace({
     } else if (isSubject(module) && (!subject || readOnly || (selected && !searchActive &&
       !snapshot?.memberships.some(m => m.noteId === selected && m.subjectId === subject.id)))) {
       setSubjectDialog(null);
+      if (searchActive || searchOrigin) revokeSearchScope();
       // A disappearing subject must not retire a live editor.
       setModuleState("notes");
       if (!editing) requestTagResultFocus(value => value + 1);
@@ -2325,6 +2353,7 @@ export function Workspace({
             aria-current={module === "study" ? "page" : undefined}
             onClick={() => {
               if (!canNavigate()) return;
+              setStudyEntry(null);
               requestHeading("study", "study");
               setModule("study");
               setSelected(null);
@@ -2552,7 +2581,7 @@ export function Workspace({
       />
       <main ref={mainRef} id="main" className="sheet" inert={drawer || (!!desktop && settings)}>
         <div className="desktop-sheet-content">
-        <SearchSurface
+        <SearchContainer
           active={searchActive}
           privacyVersion={searchPrivacyVersion}
           onClose={clearSearch}
@@ -2564,6 +2593,7 @@ export function Workspace({
           )}
           {searchOwner.service ? (
             <SearchView
+              subject={subject && { id: subject.id, name: subject.name, onClose: clearSearch }}
               state={searchOwner.state}
               query={searchQuery}
               tab={searchTab}
@@ -2603,7 +2633,7 @@ export function Workspace({
               <button onClick={clearSearch}>Clear search</button>
             </section>
           )}
-        </SearchSurface>
+        </SearchContainer>
         {!searchActive && searchOrigin && (
           <div className="search-return">
             <button onClick={returnToSearch}>Back to search</button>
@@ -2739,6 +2769,9 @@ export function Workspace({
                     />
                   }
                 >
+                  <StudyProvider value={view === "study" && library && snapshot && !readOnly && subjects.length
+                    ? { library, snapshot, accept: acceptSubject,
+                        interrupted: () => setNotice("The library changed. Your last quiz answers may not have been saved.") } : null}>
                   <CollectionsHost
                     heading={headingFor(view)}
                     session={session}
@@ -2801,6 +2834,7 @@ export function Workspace({
                       setDrawer(false);
                     }}
                   />
+                  </StudyProvider>
                 </Suspense>
               </div>
             ))}
@@ -2855,6 +2889,11 @@ export function Workspace({
               </button>
             </div>
           )}
+          {/* // design: notes-subjects/subject-search
+              // design: notes-subjects/subject-search-phone */}
+          {!editing && subject && searchOwner.service && !readOnly &&
+            <button style={{ alignSelf: "flex-end" }} aria-label={"Search " + subject.name}
+              onClick={() => enterSearch("")}><Search size={15}/>Search</button>}
           {!editing && subject && snapshot && library && !readOnly && <SubjectView
             snapshot={snapshot} subjectId={subject.id} library={library} heading={headingFor("subject")}
             onSnapshot={acceptSubject} onManage={setSubjectDialog}
