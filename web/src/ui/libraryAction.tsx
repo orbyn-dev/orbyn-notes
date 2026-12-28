@@ -1,3 +1,4 @@
+import { CLOCK_BEHIND } from "../data/stage";
 import { useLayoutEffect, useRef, useState } from "react";
 import { registerCloseGuard, trackOperation } from "../desktop/closeGuard";
 import type { LibraryMutationResult } from "../library/contracts";
@@ -80,6 +81,7 @@ export function useLibraryAction(scope?: string) {
   return {
     busy,
     error,
+    clockBehind: error === CLOCK_BEHIND,
     conflict,
     reloaded,
     start(effect: Intent["effect"], done: Intent["done"]) {
@@ -134,7 +136,7 @@ export function LibraryActionFeedback({
     <div className="banner error" role="alert">
       <p>{action.error}</p>
       <p>
-        {action.conflict
+        {action.clockBehind ? "Reload before retrying the same action." : action.conflict
           ? "The saved library changed. Reload, then review your action before submitting it again."
           : "The result could not be confirmed. Reload before retrying the same action."}
       </p>

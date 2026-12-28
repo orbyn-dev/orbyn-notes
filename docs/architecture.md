@@ -178,6 +178,12 @@ Only reorder receipts receive the bounded allowance for all catalog tag IDs;
 other unknown fields, actions and invalid values still fail closed. Opening an
 existing library does not rewrite its encrypted snapshot.
 
+Core, library, collections, workspace catalog and note sync writers read back
+each staged field before committing. A mismatch in the engine stamp’s millis or
+counter aborts the snapshot with `clock_behind`. Reads remain available and a
+draft can be retried when the engine accepts the write. Only the engine decides
+how much clock skew to tolerate.
+
 ### Subjects
 
 A subject belongs to one workspace's library, beside tags, because filing a note

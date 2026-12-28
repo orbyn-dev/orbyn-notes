@@ -1,3 +1,4 @@
+import { ClockBehindError } from "../data/stage";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Note } from "../domain/contracts";
 import { LibraryConflictError, type Material, type LibrarySnapshot, type NotesLibrary, type Subject } from "../library/contracts";
@@ -136,7 +137,8 @@ function Page({ heading, onManage, snapshot, subject, library, onSnapshot, onOpe
         onSnapshot(current);
         setEdit({ ...action, token: current.token });
         setError("The library changed. Check your changes and try again.");
-      } else setError(reason instanceof Error && reason.message.startsWith("topic_name_conflict:")
+      } else if (reason instanceof ClockBehindError) setError(reason.message);
+      else setError(reason instanceof Error && reason.message.startsWith("topic_name_conflict:")
         ? "This topic already exists." : "Couldn’t save. Try again.");
     } finally {
       setBusy(false);
@@ -234,7 +236,7 @@ function Page({ heading, onManage, snapshot, subject, library, onSnapshot, onOpe
       })}
     </div>
     <div role="status">{status}</div>
-    {toggle.error && <div role="alert">{toggle.conflict ? "Homework changed elsewhere. Check its status and try again." :
+    {toggle.error && <div role="alert">{toggle.clockBehind ? toggle.error : toggle.conflict ? "Homework changed elsewhere. Check its status and try again." :
       "Couldn’t confirm homework status. Try again."}<button onClick={toggle.dismiss}>Dismiss</button></div>}
     <div role="tabpanel" id="subject-panel" aria-labelledby={materials ? "subject-Materials" : "subject-Overview"}>
       {/* design: notes-subjects/subject-empty */}

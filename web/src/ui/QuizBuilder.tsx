@@ -1,3 +1,4 @@
+import { CLOCK_BEHIND } from "../data/stage";
 import { useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from "react";
 import type { StudyState } from "../collections/contracts";
 import type { LibrarySnapshot } from "../library/contracts";
@@ -20,7 +21,7 @@ export type QuizBuilderProps = {
   initialChoice?: QuizChoice;
   leaveGuard?: Ref<SettingsLeaveGuard>;
   onClose: () => void;
-  onSave: (quiz: Quiz) => Promise<"saved" | "conflict" | "failed">;
+  onSave: (quiz: Quiz) => Promise<"saved" | "conflict" | "failed" | "clock_behind">;
 };
 
 const fold = (s: string) => s.trim().normalize().toUpperCase().toLowerCase();
@@ -229,6 +230,7 @@ export function QuizBuilder({ library, study, now, random, initialSubjectId, ini
         reveal: kind === "exam" ? "end" : reveal, createdAt: time, updatedAt: time,
       });
       if (result === "saved") return onClose();
+      if (result === "clock_behind") return announce(CLOCK_BEHIND);
       announce(result === "conflict" ? "Changes conflict. Your draft is here. Try again." : "Couldn’t save. Try again.");
     } catch { announce("Couldn’t save. Your draft is here. Try again."); }
     finally { busy(false); }

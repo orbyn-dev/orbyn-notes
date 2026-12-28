@@ -101,7 +101,7 @@ export function MaterialDialog({ library, snapshot, onSnapshot, subject, notes, 
         </fieldset>}
       </fieldset>}
       <small role="alert">{blocked ? "This item changed elsewhere. Reopen it to review the latest version." :
-        problem || (action.conflict ? "The library changed elsewhere. Review your changes and try again." :
+        problem || (action.clockBehind ? action.error : action.conflict ? "The library changed elsewhere. Review your changes and try again." :
           action.error && "Couldn’t confirm the change. Try again.")}</small>
       <footer>
         <button type="button" disabled={action.busy} onClick={() => close(false)}>Cancel</button>

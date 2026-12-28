@@ -1,3 +1,4 @@
+import { ClockBehindError } from "../../src/data/stage";
 import type { LibrarySnapshot, NotesLibrary, QuizLibraryState } from "../../src/library/contracts";
 import { quizOperations } from "../../src/library/quizzes";
 import { onLock } from "../../src/account/session";
@@ -827,6 +828,9 @@ describe("local Study", () => {
     await within(dialog).findByText(
       "Couldn’t save this card. Your draft is still here. Try again.",
     );
+    update.mockRejectedValueOnce(new ClockBehindError());
+    fireEvent.click(within(dialog).getByRole("button", { name: "Add card" }));
+    await within(dialog).findByText(/clock on this device is behind the last save/);
     expect(within(dialog).getByLabelText("Front")).toHaveValue("Glycolysis");
     expect(state().study.cards).toHaveLength(0);
     expect(closeState()).toBe("draft");

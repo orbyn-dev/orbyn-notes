@@ -286,3 +286,12 @@ it("closes an open workspace library on lock", async () => {
   lock();
   await expect(store.list()).rejects.toThrow();
 });
+
+it("preserves the workspace catalog after a clock rollback", async () => {
+  const owner = await openLocalSession(), now = Date.now();
+  const clock = vi.spyOn(Date, "now").mockReturnValue(now + 72 * 3600_000);
+  await renameWorkspace(owner, owner.accountId, "Home");
+  clock.mockReturnValue(now);
+  await expect(renameWorkspace(owner, owner.accountId, "Work")).rejects.toEqual(code("clock_behind"));
+  expect(await listWorkspaces(owner)).toEqual([{ id: owner.accountId, name: "Home" }]);
+});

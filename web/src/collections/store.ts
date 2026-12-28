@@ -1,3 +1,4 @@
+import { stageChecked, ClockBehindError } from "../data/stage";
 import { SearchSourceError } from "../search/contracts";
 import {
   createSearchAdmission,
@@ -97,13 +98,14 @@ function stage(
 ): void {
   validateCollections(state);
   if (!exists) engine.createZoneKey(COLLECTIONS_ZONE);
-  engine.stage(
+  stageChecked(
+    engine,
     COLLECTIONS_ZONE,
     "notes_collections",
     RECORD,
-    JSON.stringify({
+    {
       collections: { value: state, stamp: JSON.parse(engine.tick(Date.now())) },
-    }),
+    },
   );
 }
 /** Capture before zone purge; invoke after purge in the SAME synchronous snapshot transaction. */
@@ -543,7 +545,9 @@ export async function openCollectionsStore(
     } catch (error) {
       if (!closed)
         writeFailure =
-          "Collections could not be saved. Reload before retrying.";
+          error instanceof ClockBehindError
+            ? error.message
+            : "Collections could not be saved. Reload before retrying.";
       throw error;
     } finally {
       pendingWrites--;
