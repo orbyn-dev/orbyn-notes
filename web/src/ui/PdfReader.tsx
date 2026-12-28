@@ -9,6 +9,7 @@ import type { SubjectViewProps } from "./SubjectView";
 import "../styles/pdf-reader.css";
 
 type Props = Pick<SubjectViewProps, "library" | "snapshot" | "onSnapshot" | "onPdfDirty"> & {
+  onDetached(text: string): void;
   item: Extract<Material, { kind: "pdf" }>;
   subject: Subject;
   back(): void;
@@ -24,7 +25,7 @@ function message(reason: unknown) {
 
 // design: notes-subjects/subject-pdf
 // design: notes-subjects/subject-pdf-phone
-export default function PdfReader({ item, subject, library, snapshot, onSnapshot, onPdfDirty, back, edit }: Props) {
+export default function PdfReader({ item, subject, library, snapshot, onSnapshot, onPdfDirty, onDetached, back, edit }: Props) {
   const notes = useRef<PdfNotesHandle>(null);
   const [status, setStatus] = useState<PdfNotesStatus>("saved");
   const [show, setShow] = useState("Both");
@@ -37,6 +38,7 @@ export default function PdfReader({ item, subject, library, snapshot, onSnapshot
   const [width, setWidth] = useState(0);
   const [loading, setLoading] = useState(true);
   const [selection, select] = useState("");
+  const backwards = useRef(false);
   const scroller = useRef<HTMLDivElement>(null);
   const viewport = useRef<HTMLDivElement>(null);
   const paper = useRef<HTMLDivElement>(null);
@@ -127,7 +129,12 @@ export default function PdfReader({ item, subject, library, snapshot, onSnapshot
       if (signal.aborted) return;
       target.style.aspectRatio = sheet.width + " / " + sheet.height;
       await sheet.render({ canvas, text, width: pixels, signal });
-      if (!signal.aborted) setLoading(false);
+      if (!signal.aborted) {
+        const node = scroller.current!;
+        if (backwards.current) node.scrollTop = node.scrollHeight - node.clientHeight;
+        backwards.current = false;
+        setLoading(false);
+      }
     }).catch(reason => { if (!signal.aborted) fail(reason); });
     return () => {
       controller.abort();
@@ -137,10 +144,11 @@ export default function PdfReader({ item, subject, library, snapshot, onSnapshot
     };
   }, [file, page, pixels, visible]);
 
-  function jump(number: number) {
+  function jump(number: number, bottom = false) {
     if (!pages || number < 1 || number > pages) return;
     if (!visible) setShow("Both");
     if (number === page) scroller.current!.scrollTop = 0;
+    backwards.current = bottom;
     setPage(number);
   }
   return <section className="pdf-reader" aria-label={item.title}>
@@ -151,7 +159,7 @@ export default function PdfReader({ item, subject, library, snapshot, onSnapshot
         <span>/</span><b>{item.title}</b>
       </nav>
       <span role="status">{status === "saved" && <Check size={14} />}
-        {status === "saved" ? "Saved" : status === "saving" ? "Saving…" : "Unsaved"}</span>
+        {status === "saved" ? "Saved" : status === "saving" ? "Saving" : "Not saved"}</span>
       {menu}
     </header>
     {notice}
@@ -166,10 +174,16 @@ export default function PdfReader({ item, subject, library, snapshot, onSnapshot
       <section className="pdf-pane" hidden={!visible} aria-label="PDF" tabIndex={0} onKeyDown={e => {
         if (e.key !== "PageUp" && e.key !== "PageDown") return;
         e.preventDefault();
-        jump(page + (e.key === "PageDown" ? 1 : -1));
+        const node = scroller.current!;
+        const down = e.key === "PageDown";
+        const end = node.scrollHeight - node.clientHeight;
+        if (down ? node.scrollTop < end - 1 : node.scrollTop > 1) {
+          const step = node.clientHeight * 0.9;
+          node.scrollTop = down ? Math.min(end, node.scrollTop + step) : Math.max(0, node.scrollTop - step);
+        } else jump(page + (down ? 1 : -1), !down);
       }}>
         <div className="pdf-bar">
-          <button aria-label="Previous page" disabled={page === 1} onClick={() => jump(page - 1)}><ChevronLeft /></button>
+          <button aria-label="Previous page" disabled={page === 1} onClick={() => jump(page - 1, true)}><ChevronLeft /></button>
           <span role="status">{pages && `Page ${page} of ${pages}`}</span>
           <button aria-label="Next page" disabled={!pages || page >= pages} onClick={() => jump(page + 1)}><ChevronRight /></button>
           <button aria-label="Zoom out" disabled={!file || zoom === 100} onClick={() => setZoom(zoom - 25)}><Minus /></button>
@@ -187,7 +201,7 @@ export default function PdfReader({ item, subject, library, snapshot, onSnapshot
       <div className="pdf-writing" hidden={show === "PDF"}>
         <PdfNotes ref={notes} item={item} snapshot={snapshot} library={library} onSnapshot={onSnapshot}
           page={page} pages={pages} onPage={jump} quote={() => selection} canQuote={!!selection}
-          onStatus={setStatus} onDirty={onPdfDirty} />
+          onStatus={next => { setStatus(next); if (next === "unsaved" && show === "PDF") setShow("Both"); }} onDirty={onPdfDirty} onDetached={onDetached} />
       </div>
     </div>
   </section>;

@@ -1,5 +1,5 @@
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { useImperativeHandle, type Ref } from "react";
+import { checkClose } from "../../src/desktop/closeGuard";
 import { afterEach, expect, it, vi } from "vitest";
 import type { LibrarySnapshot } from "../../src/library/contracts";
 import { PdfOpenError, type OpenPdf } from "../../src/pdf/contracts";
@@ -7,14 +7,8 @@ import { SubjectView } from "../../src/ui/SubjectView";
 import { subjectStubs } from "./subject-stubs";
 
 const openPdf = vi.fn<OpenPdf>();
-const flush = vi.fn(async () => true);
+const field = () => screen.getByLabelText("Notes on this PDF");
 vi.mock("../../src/pdf/engine", () => ({ openPdf }));
-vi.mock("../../src/ui/PdfNotes", () => ({
-  PdfNotes({ ref }: { ref: Ref<{ flush: typeof flush }> }) {
-    useImperativeHandle(ref, () => ({ flush }));
-    return <textarea aria-label="Draft" />;
-  },
-}));
 afterEach(() => vi.restoreAllMocks());
 const button = (name: string) => screen.getByRole("button", { name });
 function setup() {
@@ -28,19 +22,25 @@ function setup() {
   const draw = vi.fn(async () => {});
   const close = vi.fn(async () => {});
   openPdf.mockResolvedValue({ pages: 2, close, page: async () => ({ width: 1, height: 2, render: draw }) });
-  const props = { subjectId: "s", library, snapshot, onSnapshot: vi.fn(), onOpen: vi.fn(), onNewNote: vi.fn() };
+  const onPdfDirty = vi.fn();
+  library.updateMaterial.mockRejectedValue(new Error("storage"));
+  const props = { onPdfDirty, subjectId: "s", library, snapshot, onSnapshot: vi.fn(), onOpen: vi.fn(), onNewNote: vi.fn() };
   const view = render(<SubjectView {...props} />);
   fireEvent.click(screen.getByText("Materials"));
   expect(library.readPdf).not.toHaveBeenCalled();
   fireEvent.click(button("Open Book"));
-  return { draw, close, remove: () => view.rerender(<SubjectView {...props} snapshot={{ ...snapshot, materials: [] }} />) };
+  const refresh = (change: Partial<LibrarySnapshot>) =>
+    view.rerender(<SubjectView {...props} snapshot={{ ...snapshot, ...change }} />);
+  const switchWorkspace = () => view.rerender(<SubjectView {...props} library={{ ...library }} />);
+  const invalidate = () => view.rerender(<SubjectView {...props} snapshot={null} />);
+  return { draw, close, switchWorkspace, invalidate, refresh, snapshot, library, onPdfDirty, remove: () => refresh({ materials: [] }) };
 }
 
 it("keeps drafts and page position, gates Back on flush and restores row focus", async () => {
   const { draw, close } = setup();
   await screen.findByText("Page 1 of 2");
   expect(button("Previous page")).toBeDisabled();
-  fireEvent.change(screen.getByLabelText("Draft"), { target: { value: "Keep" } });
+  fireEvent.change(field(), { target: { value: "Keep" } });
   fireEvent.keyDown(screen.getByRole("region", { name: "PDF" }), { key: "PageDown" });
   fireEvent.click(button("Notes"));
   fireEvent.click(button("PDF"));
@@ -48,9 +48,12 @@ it("keeps drafts and page position, gates Back on flush and restores row focus",
   expect(button("Next page")).toBeDisabled();
   fireEvent.click(button("Zoom in"));
   await waitFor(() => expect(draw).toHaveBeenCalledWith(expect.objectContaining({ width: 500 })));
-  flush.mockResolvedValueOnce(false);
+
   fireEvent.click(button("Biology"));
-  await waitFor(() => expect(screen.getByDisplayValue("Keep")).toBeVisible());
+  await screen.findByText("Not saved");
+  expect(screen.getByDisplayValue("Keep")).toBeVisible();
+  fireEvent.click(button("Discard changes"));
+  expect(field()).toHaveValue("");
   expect(close).not.toHaveBeenCalled();
   fireEvent.click(button("Biology"));
   await waitFor(() => expect(button("Open Book")).toHaveFocus());
@@ -61,7 +64,7 @@ it("keeps notes usable on error, retries and releases the file on removal", asyn
   openPdf.mockRejectedValueOnce(new PdfOpenError("unavailable"));
   const { close, remove } = setup();
   await screen.findByText(/needs a connection/);
-  expect(screen.getByLabelText("Draft")).toBeEnabled();
+  expect(field()).toBeEnabled();
   fireEvent.click(button("Try again"));
   await screen.findByText("Page 1 of 2");
   remove();
@@ -90,4 +93,66 @@ it("does not offer a retry that cannot help", async () => {
   setup();
   await screen.findByText(/has a password/);
   expect(screen.queryByRole("button", { name: "Try again" })).toBeNull();
+});
+
+it.each(["PDF", "subject", "library"])("keeps unsaved notes after external deletion of the %s", async what => {
+  const { refresh, snapshot, library, onPdfDirty, invalidate, switchWorkspace } = setup();
+  await screen.findByText("Page 1 of 2");
+  fireEvent.change(field(), { target: { value: "Keep this" } });
+  if (what === "subject") {
+    refresh({ token: { epoch: "a", revision: 2 }, materials: [{ ...snapshot.materials[0]!, note: "Other" }] });
+    expect(button("Keep mine")).toBeVisible();
+  }
+  if (what === "library") {
+    fireEvent.blur(field());
+    await screen.findByText("Not saved");
+    invalidate();
+  }
+  refresh({ materials: [], subjects: what === "PDF" ? snapshot.subjects : [],
+    token: { epoch: what === "library" ? "b" : "a", revision: 3 } });
+  const draft = screen.getByRole("textbox", { name: /This PDF was deleted/ });
+  expect(draft).toHaveValue("Keep this");
+  expect(draft).toHaveAttribute("readonly");
+  expect(draft).toHaveFocus();
+  expect(onPdfDirty).toHaveBeenLastCalledWith(true);
+  expect(library.updateMaterial).toHaveBeenCalledTimes(what === "library" ? 1 : 0);
+  if (what === "library") switchWorkspace();
+  else fireEvent.click(button("Discard"));
+  expect(screen.queryByDisplayValue("Keep this")).toBeNull();
+  expect(onPdfDirty).toHaveBeenLastCalledWith(false);
+  if (what === "PDF") expect(screen.getByText("Materials")).toHaveFocus();
+});
+
+it("scrolls before turning and enters the preceding page at its bottom", async () => {
+  setup();
+  await screen.findByText("Page 1 of 2");
+  const node = screen.getByRole("group", { name: "PDF page" });
+  Object.defineProperties(node, { clientHeight: { value: 200 }, scrollHeight: { value: 350 } });
+  const press = (key: string) => fireEvent.keyDown(node, { key });
+  press("PageDown");
+  expect(node.scrollTop).toBe(150);
+  expect(screen.getByText("Page 1 of 2")).toBeVisible();
+  press("PageDown");
+  expect(node.scrollTop).toBe(0);
+  node.scrollTop = 120;
+  press("PageUp");
+  expect(node.scrollTop).toBe(0);
+  expect(screen.getByText("Page 2 of 2")).toBeVisible();
+  press("PageUp");
+  await waitFor(() => expect(node.scrollTop).toBe(150));
+  expect(screen.getByText("Page 1 of 2")).toBeVisible();
+});
+
+it("waits for the tracked write before admitting a sidebar click", async () => {
+  const { library, snapshot } = setup();
+  const navigate = vi.fn(() => checkClose());
+  render(<aside id="notes-sidebar"><button className="nav" onClick={navigate}>All notes</button></aside>);
+  await screen.findByText("Page 1 of 2");
+  library.updateMaterial.mockResolvedValue({ snapshot: { ...snapshot, materials: [{ ...snapshot.materials[0]!, note: "x" }] } });
+  fireEvent.change(field(), { target: { value: "x" } });
+  fireEvent.blur(field());
+  fireEvent.click(button("All notes"));
+  expect(checkClose()).toBe("working");
+  await waitFor(() => expect(navigate).toHaveReturnedWith("allowed"));
+  expect(navigate).toHaveBeenCalledOnce();
 });

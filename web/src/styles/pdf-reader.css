@@ -26,7 +26,7 @@
 .pdf-pane .pdf-bar { flex-wrap: wrap; }
 .pdf-pane .pdf-bar button, .pdf-reader .menu-anchor > button { width: 28px; padding: 0; }
 .pdf-bar button:nth-of-type(3) { margin-left: auto; }
-.pdf-scroll { flex: 1; overflow: auto; padding: 18px; scrollbar-width: thin; }
+.pdf-scroll { scrollbar-gutter: stable; flex: 1; overflow: auto; padding: 18px; scrollbar-width: thin; }
 .pdf-paper { position: relative; background: white; color: #1c1c1c; box-shadow: 0 1px 4px rgba(0,0,0,.14); }
 .pdf-paper canvas { display: block; width: 100%; }
 .pdf-paper > div { position: absolute; inset: 0; }
