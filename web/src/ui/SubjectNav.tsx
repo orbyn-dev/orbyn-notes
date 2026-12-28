@@ -3,7 +3,7 @@ import type { SidebarSelectionController } from "./SidebarSelection";
 import { Plus } from "./icons";
 import "../styles/subject-nav.css";
 
-export const subjectKey = (id: string) => "subject:" + id;
+export const subjectKey = (id: string) => `subject:${id}` as const;
 
 type Props = {
   snapshot: Pick<LibrarySnapshot, "subjects" | "notes" | "memberships">;
@@ -46,14 +46,4 @@ export function SubjectNav({ snapshot, selection, selectedId, onSelect, onAdd }:
       </button>;
     })}
   </>;
-}
-
-// design: notes-subjects/subjects-graph-empty
-// design: notes-subjects/subjects-graph-empty-phone
-export function SubjectGraphEmpty({ onAdd }: Pick<Props, "onAdd">) {
-  return <div className="subject-empty">
-    <b>No subjects yet</b>
-    <p>A subject keeps its notes together, apart from your other subjects.</p>
-    <button type="button" className="subject-primary" onClick={onAdd}><Plus size={16} />New subject</button>
-  </div>;
 }

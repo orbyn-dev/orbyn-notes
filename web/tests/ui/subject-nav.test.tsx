@@ -3,7 +3,7 @@ import { afterEach, expect, it, vi } from "vitest";
 import type { Note } from "../../src/domain/contracts";
 import type { Subject } from "../../src/library/contracts";
 import { useSidebarSelection } from "../../src/ui/SidebarSelection";
-import { SubjectGraphEmpty, SubjectNav } from "../../src/ui/SubjectNav";
+import { SubjectNav } from "../../src/ui/SubjectNav";
 
 afterEach(cleanup);
 
@@ -28,12 +28,5 @@ it("orders active subjects and counts only their own non-trashed notes", () => {
   fireEvent.click(maths!);
   expect(onSelect).toHaveBeenCalledWith("Maths");
   fireEvent.click(add!);
-  expect(onAdd).toHaveBeenCalledOnce();
-});
-
-it("offers subject creation from the empty graph", () => {
-  const onAdd = vi.fn();
-  render(<SubjectGraphEmpty onAdd={onAdd} />);
-  fireEvent.click(screen.getByRole("button", { name: "New subject" }));
   expect(onAdd).toHaveBeenCalledOnce();
 });
