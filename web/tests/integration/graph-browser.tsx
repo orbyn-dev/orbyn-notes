@@ -170,6 +170,11 @@ async function alone() {
     snapshot = {
       tags: colors.map((color, i) => ({ id: `t${i}`, name: `tag ${i}`, color, state: "active" })),
       metadata: graph.notes.map(({ noteId }, i) => ({ noteId, tagIds: i % 3 ? [`t${i % 4}`] : [] })),
+      subjects: query.has("subjects")
+        ? (["green", "blue", "purple"] as const).map((color, i) => ({ id: `s${i}`, name: ["Biology", "Maths", "History"][i], color, order: i, topics: [], state: "active" }))
+        : [],
+      // Every fourth note stays unfiled.
+      memberships: graph.notes.flatMap(({ noteId }, i) => (i % 4 < 3 ? [{ noteId, subjectId: `s${i % 4}`, topicId: null }] : [])),
     } as unknown as LibrarySnapshot,
     service = {
       graph: () =>

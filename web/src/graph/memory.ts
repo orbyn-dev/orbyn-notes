@@ -12,6 +12,7 @@ export type GraphMemory = {
   /** null lets the size of the library decide. */
   hideUnlinked: boolean | null;
   colourByTag: boolean;
+  filter?: { hidden: string[]; target?: string; only?: boolean };
   /** The view a note was opened from, so that a phone comes back to it. */
   resume: "graph" | "list" | null;
   last: { model: GraphModel; positions: Float32Array; settled: boolean } | null;
@@ -33,7 +34,11 @@ export function continueFrom(
 ): { positions: Float32Array; layout?: undefined } | { layout: LayoutInput; positions?: undefined } {
   const count = model.notes.length,
     { links } = model;
-  if (!last) return { layout: { count, links } };
+  if (model.groups) {
+    if (last?.model === model) return { positions: last.positions };
+    return { layout: { count, links, groups: model.groups } };
+  }
+  if (!last || last.model.groups) return { layout: { count, links } };
   const before = new Map(last.model.notes.map((note, i) => [note.noteId, i])),
     start = new Float32Array(count * 2).fill(NaN),
     movable = new Uint8Array(count);
