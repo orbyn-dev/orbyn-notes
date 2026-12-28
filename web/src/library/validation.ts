@@ -16,7 +16,7 @@ import {
   validateSourceAnchor,
   validateSourceReceipt,
 } from "../study/sourceValidation";
-import { validateSubjects } from "./subjects";
+import { SUBJECT_ACTIONS, validateSubjects } from "./subjects";
 export const LEGACY_LIBRARY_BYTES = 64 * 1024 * 1024;
 export const SOURCE_LIBRARY_OVERHEAD = new TextEncoder().encode(
   ',"anchors":[],"sourceReceipts":[]',
@@ -315,6 +315,9 @@ function validateLibraryState(
   }
   if (jsonBytes(state.versions) > LIBRARY_LIMITS.historyBytes)
     throw new LibraryCapacityError();
+  const subjectIds = filed
+    ? validateSubjects(state.subjects, state.memberships, current)
+    : new Set<string>();
   const receiptIds = new Set<string>();
   for (const item of state.receipts) {
     const row = object(item, [
@@ -356,6 +359,7 @@ function validateLibraryState(
         "empty-trash",
         "legacy-erase",
         ...(linked ? ["note-links-repair"] : []),
+        ...(filed ? SUBJECT_ACTIONS : []),
       ].includes(row.kind as string)
     )
       invalid();
@@ -395,6 +399,12 @@ function validateLibraryState(
       object(result, ["type", "tagId"]);
       uuid(result.tagId);
       if (!tags.has(result.tagId)) invalid();
+    } else if (result.type === "subject") {
+      object(result, ["type", "subjectId", "topicId"]);
+      uuid(result.subjectId);
+      // Subjects stay as records; a topic may have been removed since.
+      if (result.topicId !== null) uuid(result.topicId);
+      if (!subjectIds.has(result.subjectId)) invalid();
     } else if (result.type === "empty-trash") {
       object(result, ["type", "removedCount"]);
       integer(result.removedCount);
@@ -450,7 +460,6 @@ function validateLibraryState(
       receipts.add(receipt.operationId);
     }
   }
-  if (filed) validateSubjects(state.subjects, state.memberships, current);
   if (linked && !recoverIndex) validateLinkRows(state.noteLinks, notes);
   if (
     jsonBytes(value) >

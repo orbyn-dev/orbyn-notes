@@ -7,6 +7,7 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { subjectStubs } from "./subject-stubs";
 import type { Note, NotesStore } from "../../src/domain/contracts";
 import type {
   NotesLibrary,
@@ -137,6 +138,7 @@ function fixture(desktop = false) {
     undoTrash: vi.fn(),
     emptyTrash: vi.fn(),
     eraseLegacy: vi.fn(),
+    ...subjectStubs(),
   };
   const base: NotesStore = {
     list: vi.fn(async () => [a, b]),

@@ -7,6 +7,7 @@ import {
   within,
 } from "@testing-library/react";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
+import { subjectStubs } from "./subject-stubs";
 import { webcrypto } from "node:crypto";
 import type { Editor } from "@tiptap/react";
 import type {
@@ -149,6 +150,7 @@ function owners(note: () => Note = () => initial) {
     undoTrash: vi.fn(),
     emptyTrash: vi.fn(),
     eraseLegacy: vi.fn(),
+    ...subjectStubs(),
   };
   const invalidations = new Set<(reason: "epoch" | "closed") => void>();
   const intent = Object.freeze({

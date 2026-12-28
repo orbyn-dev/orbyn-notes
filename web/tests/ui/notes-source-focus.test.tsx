@@ -1,6 +1,7 @@
 import { StrictMode, useLayoutEffect, type ComponentProps } from "react";
 import { act, render } from "@testing-library/react";
 import { beforeEach, expect, it, vi } from "vitest";
+import { subjectStubs } from "./subject-stubs";
 import { NoteEditor } from "../../src/ui/NoteEditor";
 import type { RichEditor, EditorSourceCapture } from "../../src/ui/RichEditor";
 import type { SourceCardComposer } from "../../src/ui/SourceCardComposer";
@@ -65,6 +66,7 @@ function setup() {
       undoTrash: vi.fn(),
       emptyTrash: vi.fn(),
       eraseLegacy: vi.fn(),
+      ...subjectStubs(),
     },
     collections: {
       read: vi.fn(),
