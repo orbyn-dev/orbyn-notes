@@ -115,6 +115,32 @@ it("preserves original note references and refuses fabricated or foreign referen
   );
   expect(() => parseMarkdownSource(source.text)).toThrow("Unknown reference");
 });
+it("keeps a zero-based ordered list at zero in the Markdown source view", () => {
+  const document: NoteDocument = {
+    type: "doc",
+    content: [
+      {
+        type: "orderedList",
+        attrs: { start: 0 },
+        content: [
+          {
+            type: "listItem",
+            content: [
+              { type: "paragraph", content: [{ type: "text", text: "Zero" }] },
+            ],
+          },
+          {
+            type: "listItem",
+            content: [
+              { type: "paragraph", content: [{ type: "text", text: "One" }] },
+            ],
+          },
+        ],
+      },
+    ],
+  };
+  expect(createMarkdownSource(document).text).toBe("0. Zero\n1. One");
+});
 it("preserves an initial horizontal rule and rejects content that the import codec would flatten", () => {
   expect(parseMarkdownSource("---\n\nText").content[0]?.type).toBe(
     "horizontalRule",
