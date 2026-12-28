@@ -36,7 +36,7 @@ export const LIBRARY_LIMITS = {
   notes: 10000,
   subjects: 1000,
   topics: 200,
-  quizzes: 500, attempts: 2000, quizBytes: 8 * 1024 * 1024,
+  quizzes: 500, attempts: 2000, quizBytes: 4 * 1024 * 1024, singleQuizBytes: 512 * 1024,
   materials: 2000,
   materialArguments: 32768,
   materialTitle: 200,
@@ -163,11 +163,17 @@ export function undo(value: unknown): TrashUndo {
     expiresAt: checked.expiresAt,
   };
 }
+// Scoped to one read/stage pair. Only staging may reuse the result, and
+// only for identical quiz data and subjects (including active topics).
+export type QuizValidation = { checked?: ReturnType<typeof validateQuizzes> };
+
 function validateLibraryState(
   value: unknown,
   notes: Note[],
   legacy: boolean,
-  recoverIndex = false,
+  { recoverIndex, staging, quizValidation }: {
+    recoverIndex?: boolean; staging?: boolean; quizValidation?: QuizValidation;
+  } = {},
 ): unknown {
   const declared = (value as { version?: unknown } | null)?.version;
   const v6 = !legacy && declared === 6;
@@ -332,7 +338,19 @@ function validateLibraryState(
     ? validateSubjects(state.subjects, state.memberships, current)
     : new Set<string>();
   if (v5) validateMaterials(state.materials, state.subjects as Subject[], state.memberships as NoteSubject[]);
-  if (v6) validateQuizzes(state.quizzes, state.attempts, state.subjects as Subject[]);
+  let reserve = 0, quizContentBytes = 0;
+  if (v6) {
+    const { quizzes, attempts } = state;
+    const prior = staging && quizValidation?.checked;
+    const checked = prior && prior.subjects === JSON.stringify(state.subjects) &&
+      prior.encoded === JSON.stringify({ quizzes, attempts })
+      ? prior
+      : validateQuizzes(quizzes, attempts, state.subjects as Subject[]);
+    if (!staging && quizValidation) quizValidation.checked = checked;
+    reserve = checked.reserve;
+    // Count the two arrays' contents once. The library below includes their empty brackets.
+    quizContentBytes = checked.bytes - '{"quizzes":[],"attempts":[]}'.length;
+  }
   const receiptIds = new Set<string>();
   for (const item of state.receipts) {
     const row = object(item, [
@@ -495,8 +513,16 @@ function validateLibraryState(
     }
   }
   if (linked && !recoverIndex) validateLinkRows(state.noteLinks, notes);
+  if (reserve) {
+    // An autosave also advances the library revision and adds a receipt.
+    // Budget each slot for at least one maximal attempt-save receipt (including
+    // its separator), so replacing or expiring any older receipt cannot grow it.
+    const slot = 384;
+    reserve += 16 - String(state.revision).length + slot * (LIBRARY_LIMITS.receipts - state.receipts.length);
+    for (const receipt of state.receipts) reserve += Math.max(0, slot - jsonBytes(receipt) - 1);
+  }
   if (
-    jsonBytes(value) >
+    jsonBytes(v6 ? { ...state, quizzes: [], attempts: [] } : value) + quizContentBytes + reserve >
     (legacy
       ? LEGACY_LIBRARY_BYTES
       : filed
@@ -506,7 +532,10 @@ function validateLibraryState(
           : SOURCE_LIBRARY_BYTES)
   )
     throw new LibraryCapacityError();
-  return structuredClone(value);
+  return staging ? value : structuredClone(value);
+}
+export function validateStagedLibrary(state: LibraryState, notes: Note[], quizzes?: QuizValidation) {
+  validateLibraryState(state, notes, false, { staging: true, quizValidation: quizzes });
 }
 export function validateLegacyLibrary(
   value: unknown,
@@ -520,6 +549,7 @@ export function validateLibrary(value: unknown, notes: Note[]): LibraryState {
 export function validateLibraryCommon(
   value: unknown,
   notes: Note[],
+  quizzes?: QuizValidation,
 ): LibraryCommonState {
   if (!value || typeof value !== "object" || Array.isArray(value)) invalid();
   const raw = value as Record<string, unknown>;
@@ -529,7 +559,7 @@ export function validateLibraryCommon(
     Object.hasOwn(raw, "noteLinks") ? raw : { ...raw, noteLinks: undefined },
     notes,
     false,
-    true,
+    { recoverIndex: true, quizValidation: quizzes },
   ) as LibraryCommonState & { noteLinks: unknown };
   const { noteLinks: _untrustedIndex, ...common } = checked;
   return common;

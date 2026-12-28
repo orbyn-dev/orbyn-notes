@@ -207,12 +207,24 @@ a topic clears their topic, and homework retains only notes filed in its subject
 
 Planned quiz storage uses version 6. Only creating a quiz upgrades version 4
 or 5. Earlier versions expose empty lists. Up to 500 quizzes and 2,000 attempts
-share 8 MiB of UTF-8 JSON within the library cap. Receipts hash all arguments
+share 4 MiB of UTF-8 JSON within the library cap. Each quiz, including its
+metadata, is limited to 512 KiB. Both limits count encoded bytes. Unfinished
+attempts reserve space for the largest values of all mutable fields, including
+elapsed times, answers, position, revision and finish time. The library also
+reserves revision and receipt growth while attempts are open. Reads validate
+these budgets and all quiz data. Staging may reuse that transaction's result
+only for identical serialized quizzes, attempts and subjects.
+
+Receipts hash all arguments
 with SHA-256. Each attempt stores its position, subject, original title, kind,
 timer and reveal rule. `quizForAttempt` takes the ID, revision and shuffled
 questions from the attempt itself and uses its start time for both required
 dates. Use this view to resume or score even after a quiz changes or disappears.
 Only one unfinished attempt per quiz may be saved. Finished answers are immutable.
+Pass a null attempt revision only to create a row. Its revision starts at 1.
+Each subsequent save requires that row's current revision alongside the library
+token and advances it by one. A missing row rejects autosave with
+`attempt_missing`, and a mismatched revision returns `attempt_conflict`.
 Removing a topic clears question topic IDs throughout. Purging a note leaves
 its historical passage intact. Removing a subject deletes and counts both lists
 alongside its materials.
