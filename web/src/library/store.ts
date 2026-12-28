@@ -99,7 +99,7 @@ import {
   snapshot,
   syncMembership,
 } from "./model";
-import { quizOperations } from "./quizzes";
+import { QUIZ_ACTIONS, quizOperations } from "./quizzes";
 import { materialOperations } from "./materials";
 import { subjectOperations, subjectResult } from "./subjects";
 import {
@@ -274,6 +274,7 @@ export async function openNotesStore(
 
   async function access<T>(options: {
     initialize?: boolean;
+    quizCommand?: boolean;
     change?: (ctx: Context) => void;
     project: (ctx: Context) => T;
     erase?: boolean;
@@ -358,7 +359,8 @@ export async function openNotesStore(
           // Versions 4–6 retain the same link index: link owners see version 3.
           const rawVersion = stored === 4 || stored === 5 || stored === 6 ? 3 : stored;
           const core = readCore(engine, rawVersion === 3 ? "notes" : "plain");
-          const common = readLibraryCommon(header, core.notes);
+          const quizValidation = {};
+          const common = readLibraryCommon(header, core.notes, quizValidation);
           let library: LibraryState | null = null,
             recoveryCommon: LibraryCommonState | null = null;
           const rawIndex =
@@ -634,9 +636,9 @@ export async function openNotesStore(
             ctx.library
           ) {
             try {
-              stageLibrary(engine, ctx.library, ctx.notes, !options.erase && existed);
+              stageLibrary(engine, ctx.library, ctx.notes, !options.erase && existed, quizValidation);
             } catch (error) {
-              if (error instanceof LibraryCapacityError) rejectChange(error);
+              if (options.quizCommand && error instanceof LibraryCapacityError) rejectChange(error);
               throw error;
             }
             if (changed && ctx.collections)
@@ -956,6 +958,7 @@ export async function openNotesStore(
     let receipt!: LibraryOperationReceipt,
       replayed = false;
     return access({
+      quizCommand: QUIZ_ACTIONS.some(action => action === kind),
       change: (ctx) => {
         const state = writable(ctx),
           previous = state.receipts.find(

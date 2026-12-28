@@ -11,7 +11,7 @@ function fields(value: unknown, names: string) {
 }
 
 function text(value: unknown, max = 256): asserts value is string {
-  requireValid(typeof value === "string" && value.length <= max && value.trim());
+  requireValid(typeof value === "string" && value.length <= max && value.trim() && !/[\uD800-\uDFFF]/u.test(value));
 }
 
 function integer(n: number, min = 0, max = Number.MAX_SAFE_INTEGER) {

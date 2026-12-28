@@ -4,7 +4,7 @@ import { LibraryCapacityError, type NotesLibrary, type QuizAction, type QuizInpu
   type QuizLibraryState, type SavedAttempt, type Subject } from "./contracts";
 import { digest, touch } from "./materials";
 import type { Command, SubjectContext } from "./subjects";
-import { array, invalid, jsonBytes, LIBRARY_LIMITS, object, token, uuid } from "./validation";
+import { array, integer, invalid, jsonBytes, LIBRARY_LIMITS, object, token, uuid } from "./validation";
 
 export const QUIZ_ACTIONS: QuizAction[] = [
   "quiz-create", "quiz-update", "quiz-delete", "attempt-save", "attempt-delete",
@@ -30,14 +30,30 @@ function checkTopics(quiz: Quiz, topics?: Set<string>) {
   for (const q of quiz.questions)
     if (q.topicId !== null && !topics.has(q.topicId)) fail("topic_missing");
 }
-function capacity(quizzes: unknown[], attempts: unknown[]) {
-  if (jsonBytes({ quizzes, attempts }) > LIBRARY_LIMITS.quizBytes) throw new LibraryCapacityError();
+// Questions, start time, mode and IDs cannot change. Bound every mutable
+// JSON scalar independently, including expanded ISO years and revision growth.
+function growth(row: SavedAttempt) {
+  const { attempt: a } = row;
+  if (a.finishedAt !== null) return 0;
+  const digits = (n: number) => String(Number.MAX_SAFE_INTEGER).length - String(n).length;
+  const bool = (v: boolean) => v ? 1 : 0; // true -> false
+  let extra = digits(row.revision) + digits(a.elapsedMs) + (29 - 4) +
+    String(a.questions.length - 1).length - String(row.index).length;
+  for (const r of a.answers) {
+    extra += digits(r.elapsedMs) + bool(r.locked) + bool(r.flagged) + bool(r.hintUsed) +
+      (r.choice === null ? 0 : 3) + ('"unsure"'.length - JSON.stringify(r.confidence).length);
+  }
+  return extra;
 }
 
 export function validateQuizzes(quizzes: unknown, attempts: unknown, subjects: Subject[]) {
   array(quizzes, LIBRARY_LIMITS.quizzes);
   array(attempts, LIBRARY_LIMITS.attempts);
-  capacity(quizzes, attempts);
+  const encoded = JSON.stringify({ quizzes, attempts });
+  const bytes = new TextEncoder().encode(encoded).length;
+  if (bytes > LIBRARY_LIMITS.quizBytes || quizzes.some(q => jsonBytes(q) > LIBRARY_LIMITS.singleQuizBytes))
+    throw new LibraryCapacityError();
+  let reserve = 0;
   const active = new Map(subjects.filter(s => s.state === "active")
     .map(s => [s.id, new Set(s.topics.map(t => t.id))]));
   const current = new Map<string, Quiz>();
@@ -52,7 +68,8 @@ export function validateQuizzes(quizzes: unknown, attempts: unknown, subjects: S
       current.set(q.id, q);
     }
     for (const item of attempts) {
-      const row = object(item, ["quiz", "attempt", "index"]) as SavedAttempt;
+      const row = object(item, ["quiz", "attempt", "index", "revision"]) as SavedAttempt;
+      integer(row.revision, 1);
       object(row.quiz, ["subjectId", "title", "kind", "timer", "reveal"]);
       const source = quizForAttempt(row), a = row.attempt;
       uuid(source.id);
@@ -72,9 +89,12 @@ export function validateQuizzes(quizzes: unknown, attempts: unknown, subjects: S
       if (a.finishedAt === null) {
         if (pending.has(source.id)) invalid();
         pending.add(source.id);
+        reserve += growth(row);
       }
     }
   } catch { invalid(); }
+  if (bytes + reserve > LIBRARY_LIMITS.quizBytes) throw new LibraryCapacityError();
+  return { reserve, bytes, encoded, subjects: JSON.stringify(subjects) };
 }
 
 function existing(ctx: SubjectContext): QuizLibraryState {
@@ -133,16 +153,21 @@ export function quizOperations(command: Command): Pick<NotesLibrary,
         return { type: "quiz", quizId: id };
       });
     },
-    async saveAttempt(input, index, expected, op) {
+    async saveAttempt(input, index, attemptRevision, expected, op) {
+      if (attemptRevision !== null && !Number.isFinite(attemptRevision))
+        fail("attempt_conflict");
       const attempt = structuredClone(input), guard = token(expected);
-      return command("attempt-save", await hash([attempt, index, guard]), op, guard, ctx => {
+      return command("attempt-save", await hash([attempt, index, attemptRevision, guard]), op, guard, ctx => {
+        if (ctx.library?.version !== 6 && attemptRevision !== null) fail("attempt_missing");
         const { quizzes, attempts } = existing(ctx);
         const old = attempts.find(r => r.attempt.id === attempt.id);
+        if (!old && attemptRevision !== null) fail("attempt_missing");
+        if (old && old.revision !== attemptRevision) fail("attempt_conflict");
         if (old && old.attempt.finishedAt !== null) fail("attempt_finished");
         const source = old ? quizForAttempt(old) : quizzes.find(q => q.id === attempt.quizId);
         if (!source) fail("quiz_missing");
         const { subjectId, title, kind, timer, reveal } = source;
-        const row = { attempt, index, quiz: { subjectId, title, kind, timer, reveal } };
+        const row = { revision: (old?.revision ?? 0) + 1, attempt, index, quiz: { subjectId, title, kind, timer, reveal } };
         checkAttempt(row, source);
         if (old) {
           if (attempt.mode !== old.attempt.mode || attempt.startedAt !== old.attempt.startedAt ||
