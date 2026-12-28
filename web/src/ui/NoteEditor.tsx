@@ -57,6 +57,12 @@ import { NoteLinksPanel } from "./NoteLinksPanel";
 import { encodeNoteReference } from "../links/reference";
 import type { NoteLinkCopyFormatter } from "../links/navigation";
 import { NoteLinkError } from "../links/contracts";
+import type { FilingProps } from "./NewNote";
+import type { TiptapEditorHTMLElement } from "@tiptap/core";
+import { closeHistory } from "@tiptap/pm/history";
+import { Paperclip } from "./icons";
+import { NoteSourcesPanel } from "./NoteSourcesPanel";
+import { NoteSubject } from "./NoteSubject";
 import { CompactNoteTags } from "./CompactNoteTags";
 import { PlannerLinks } from "../sync/Provider";
 // design: notes/note-menu
@@ -78,10 +84,13 @@ export function NoteEditor({
   source,
   noteLinks,
   formatNoteLink,
+  filing, phone = false,
   active = true,
   offline = false,
   localPresentation = false,
 }: {
+  filing?: FilingProps;
+  phone?: boolean;
   active?: boolean;
   offline?: boolean;
   localPresentation?: boolean;
@@ -597,6 +606,46 @@ export function NoteEditor({
     if ((dirtyRef.current || saving.current) && !(await settleDraft())) return;
     onExport(base.current);
   }
+  // design: notes-subjects/note-sources
+  // design: notes-subjects/note-sources-phone
+  const [sourcesOpen, setSourcesOpen] = useState(false);
+  const sourcesButton = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const subjectId = filing?.snapshot.memberships.find(m => m.noteId === note.id)?.subjectId;
+  const canInsert = active && subjectId && noteLinks && !readOnly && !note.trashedAt && !sourceCapture;
+  useLayoutEffect(() => {
+    if (!canInsert) setSourcesOpen(false);
+    else if (sourcesOpen && !phone) panel.current?.querySelector("input")?.focus();
+  }, [sourcesOpen, phone, subjectId, !!canInsert]);
+  async function insertSource(id: string) {
+    if (!canInsert || !filing || !noteLinks) return;
+    const owner = navigationOwner.current;
+    const ticket = ++linkCopySequence.current;
+    const { token } = filing.snapshot;
+    const editor = titleInput.current?.closest(".editor-page")
+      ?.querySelector<TiptapEditorHTMLElement>(".notes-editor-body:not([hidden]) .tiptap")?.editor;
+    if (!editor?.isEditable) {
+      setLinkCopyNotice("Switch to the writing view to insert a note link.");
+      return;
+    }
+    const { doc, selection } = editor.state;
+    try {
+      const result = await noteLinks.service.reference(id);
+      if (ticket !== linkCopySequence.current || owner !== navigationOwner.current) return;
+      if (result.token.epoch !== token.epoch || result.token.revision !== token.revision ||
+          result.target.noteId !== id || editor.isDestroyed || !editor.isEditable ||
+          editor.state.doc !== doc || !selection.eq(editor.state.selection) || editor.view.dom.closest("[hidden]"))
+        throw Error("Insertion point changed");
+      // Same atomic noteLink node and undo boundary as RichEditor's picker.
+      editor.chain().focus().command(({ tr }) => { closeHistory(tr); return true; })
+        .insertContentAt({ from: selection.from, to: selection.to },
+          { type: "noteLink", attrs: { version: 1, target: result.target } }).run();
+      setLinkCopyNotice("");
+    } catch {
+      if (ticket === linkCopySequence.current && owner === navigationOwner.current)
+        setLinkCopyNotice("Couldn’t link this note. Try again.");
+    }
+  }
   const actionBlocked = dirty || tagPending || formatDraftPending;
   const saveStatus = error ? "Couldn’t save" : busy ? "Saving…" : actionBlocked ? "Unsaved changes" : storageCopy(!!desktop).saved;
   // design: notes/save-states
@@ -607,8 +656,8 @@ export function NoteEditor({
       <nav className="note-header-breadcrumb" aria-label="Note location">
         <FileText size={13} aria-hidden="true" />
         <button onClick={() => leave(onBack)}>
-          <span className="legacy-back-label">← Back to notes</span>
-          <span aria-hidden="true">All notes</span>
+          <span className="legacy-back-label">← Back to {filing?.origin?.name ?? "notes"}</span>
+          <span aria-hidden="true">{filing?.origin?.name ?? "All notes"}</span>
         </button>
         <span aria-hidden="true">/</span>
         <span className="note-header-title">
@@ -625,6 +674,10 @@ export function NoteEditor({
           {saveStatus}
         </>}
       </span>
+      {canInsert && <button ref={sourcesButton} aria-expanded={sourcesOpen} aria-label="Sources"
+        disabled={linksOpen} onClick={() => setSourcesOpen(!sourcesOpen)}>
+        <Paperclip size={15} />Sources
+      </button>}
       {noteLinks && (
         <span className="note-header-action">
           <EditorTooltip label="Links and backlinks">
@@ -643,7 +696,7 @@ export function NoteEditor({
                   return;
                 }
                 if (linksOpen) linksRequestClose.current();
-                else setLinksOpen(true);
+                else { setSourcesOpen(false); setLinksOpen(true); }
               }}
             >
               <Link2 size={15} aria-hidden="true" />
@@ -917,7 +970,15 @@ export function NoteEditor({
         </p>
       )}
       <div className="note-format-target" ref={setFormattingTarget} />
-      <div className="editor-page">
+      {sourcesOpen && canInsert && filing && <div ref={panel}
+        style={phone ? undefined : { position: "absolute", right: 0, top: desktop ? 0 : 44, bottom: 0, display: "flex", zIndex: 25 }}
+        onKeyDown={e => {
+          if (!phone && e.key === "Escape") { setSourcesOpen(false); sourcesButton.current?.focus(); }
+        }}>
+        <NoteSourcesPanel noteId={note.id} snapshot={filing.snapshot} phone={phone}
+          returnFocusTo={sourcesButton.current} onClose={() => setSourcesOpen(false)} onInsert={insertSource} />
+      </div>}
+      <div className="editor-page" style={sourcesOpen && !phone ? { width: "calc(100% - 320px)" } : undefined}>
         <textarea
           ref={titleInput}
           id={active ? "note-title" : undefined}
@@ -929,6 +990,7 @@ export function NoteEditor({
           value={draft.title}
           onChange={(e) => change({ title: e.target.value })}
         />
+        {filing && <NoteSubject {...filing} noteId={note.id} disabled={readOnly || !!note.trashedAt} />}
         <CompactNoteTags
           tags={draft.tags}
           activeTag={activeTag}

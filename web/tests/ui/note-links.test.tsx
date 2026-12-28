@@ -790,3 +790,26 @@ it("does not read the graph for the repair dialog", async () => {
   await waitFor(() => expect(f.value.admission).toHaveBeenCalled());
   expect(f.value.graph).not.toHaveBeenCalled();
 });
+
+it("refreshes scoped suggestions instead of inserting after a filing change", async () => {
+  const { value } = service();
+  const page = await value.search("");
+  vi.mocked(value.search).mockResolvedValueOnce({ ...page, subjectName: "Biology" })
+    .mockResolvedValue({ ...page, subjectName: "Maths", items: [] });
+  vi.mocked(value.reference).mockResolvedValue({
+    token: { ...page.token, revision: 2 }, target,
+  });
+  const choose = vi.fn();
+  render(<NoteLinkPicker
+    owner={{ service: value, noteId: "source", onOpen: vi.fn() }}
+    anchor={() => new DOMRect(10, 10, 1, 16)}
+    isCurrent={() => true}
+    onChoose={choose}
+    onClose={vi.fn()}
+  />);
+  await screen.findByText("In Biology");
+  fireEvent.click(screen.getByRole("option"));
+  await screen.findByText("In Maths");
+  expect(screen.queryByRole("option")).toBeNull();
+  expect(choose).not.toHaveBeenCalled();
+});

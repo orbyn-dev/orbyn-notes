@@ -29,7 +29,7 @@ import {
 } from "../graph/draw";
 import { startLayout } from "../graph/layoutClient";
 import { continueFrom, type GraphMemory } from "../graph/memory";
-import { LARGE_LIBRARY, radius, type GraphModel } from "../graph/model";
+import { countOf, LARGE_LIBRARY, radius, type GraphModel } from "../graph/model";
 import { SMALL_SIZE } from "../graph/small";
 import { FitGraph, Minus, Plus } from "./icons";
 
@@ -183,6 +183,15 @@ export function GraphCanvas({
       // large library the hidden ones would shrink the graph to a small patch.
       visible =
         model.notes.length > LARGE_LIBRARY ? latest.current.visible : model.ranked;
+    if (model.groups) {
+      const corners: number[] = [];
+      model.groups.forEach((group, i) => {
+        if (!group.some(n => latest.current.shown[n])) return;
+        const corner = model.notes.length + 2 * i;
+        corners.push(corner, corner + 1);
+      });
+      return fit(view.positions!, corners, view.size, { left: 26, right: 26, top: phone ? 38 : 44, bottom: phone ? 38 : 60 });
+    }
     return fit(
       view.positions!,
       visible,
@@ -242,11 +251,19 @@ export function GraphCanvas({
       ? [{ left: open.x - dot, top: open.y - dot, right: open.x + dot, bottom: open.y + dot }]
       : [
           phone
-            ? { left: width - 78, top: height - 164, right: width, bottom: height }
+            ? model.groups
+              ? { left: width - 164, top: height - 78, right: width, bottom: height }
+              : { left: width - 78, top: height - 164, right: width, bottom: height }
             : { left: width - 62, top: height - 116, right: width, bottom: height },
         ];
     if (!small && (keyboard || colourByTag))
       blocked.push({ left: 0, top: height - 60, right: 380, bottom: height });
+    model.subjects?.forEach((_, i) => {
+      if (!model.groups![i]!.some(n => latest.current.shown[n])) return;
+      const corner = model.notes.length + 2 * i;
+      const { x, y } = project(corner);
+      blocked.push({ left: x, right: project(corner + 1).x, top: y - 22, bottom: y - 6 });
+    });
     ctx.font = labelFont(view.palette!, !!view.lit);
     return placeLabels({
       order,
@@ -388,6 +405,11 @@ export function GraphCanvas({
   // Layout. Everything is laid out once; hiding notes only hides dots.
   useLayoutEffect(() => {
     const next = continueFrom(memory.last, model);
+    if (model.groups || memory.last?.model.groups) {
+      view.changing = null;
+      view.move = null;
+      if (!!model.groups !== !!memory.last?.model.groups) memory.camera = null;
+    }
     setHoverId(null);
     setCard(null);
     const accept = (positions: Float32Array, settled: boolean) => {
@@ -501,6 +523,11 @@ export function GraphCanvas({
     const before = drawn.current;
     drawn.current = { model, visible };
     if (before.model !== model || before.visible === visible) return;
+    if (model.groups) {
+      setCard(null);
+      setHoverId(null);
+      if (view.ready) moveTo(null, true);
+    }
     const was = new Set(before.visible),
       added = visible.filter((i) => !was.has(i)),
       dots = added.length ? added : before.visible.filter((i) => !shown[i]);
@@ -714,7 +741,8 @@ export function GraphCanvas({
           <div ref={cardBox} className="graph-card" aria-hidden="true">
             <b dir="auto">{told.title}</b>
             <span>
-              Linked from {told.incoming} · Links to {told.outgoing}
+              {told.connections === undefined ? `Linked from ${told.incoming} · Links to ${told.outgoing}`
+                : [told.subject?.name, countOf(told.connections, "connection")].filter(Boolean).join(" · ")}
             </span>
             {told.tag && (
               <span className="graph-tag">
@@ -732,8 +760,9 @@ export function GraphCanvas({
         )}
       </div>
       <span className="graph-said" role="status">
-        {said &&
-          `${said.title}. Linked from ${said.incoming}. Links to ${said.outgoing}.`}
+        {said && (said.connections !== undefined
+          ? [said.subject?.name, said.title, countOf(said.connections, "connection")].filter(Boolean).join(". ")
+          : `${said.title}. Linked from ${said.incoming}. Links to ${said.outgoing}.`)}
       </span>
       {keyboard && !colourByTag && !small && (
         <div className="graph-key" aria-hidden="true">

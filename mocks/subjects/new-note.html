@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>New note with sources (Planned mock) · Orbyn Notes</title>
+<!-- Exploratory mock. Planned, not in the app. Try ?state=example, ?subject=maths, ?subject=biology&amp;source=chapter-5 -->
+<style>
+:root{--bg:#f6f6f6;--main:#fff;--raise:rgba(0,0,0,.035);--sel:rgba(0,0,0,.065);--line:rgba(0,0,0,.07);--line2:rgba(0,0,0,.12);
+  --t1:rgba(0,0,0,.92);--t2:rgba(0,0,0,.74);--t3:rgba(0,0,0,.6);--btn:#111;--btnt:#fff;--red:#b02020;--shade:rgba(0,0,0,.16);--pop:0 10px 30px rgba(0,0,0,.14);
+  --g-line:rgba(0,0,0,.28);
+  --green:#16a34a;--blue:#3b82f6;--amber:#d97706;--purple:#a855f7;--pink:#db2777;--teal:#0d9488;
+  --sans:"Geist",system-ui,-apple-system,"Segoe UI",sans-serif;--mono:"JetBrains Mono",ui-monospace,Menlo,Consolas,monospace;--ease:cubic-bezier(.4,0,.2,1);color-scheme:light}
+:root[data-theme=dark]{--bg:#000;--main:#0a0a0a;--raise:rgba(255,255,255,.05);--sel:rgba(255,255,255,.085);--line:rgba(255,255,255,.075);--line2:rgba(255,255,255,.14);
+  --t1:rgba(255,255,255,.94);--t2:rgba(255,255,255,.74);--t3:rgba(255,255,255,.56);--btn:#fff;--btnt:#000;--red:#f05252;--shade:rgba(0,0,0,.6);--pop:0 10px 30px rgba(0,0,0,.6);--g-line:rgba(255,255,255,.3);
+  --green:#4ade80;--blue:#60a5fa;--amber:#fbbf24;--purple:#c084fc;--pink:#f472b6;--teal:#2dd4bf;color-scheme:dark}
+:root[data-theme=dim]{--bg:#101010;--main:#161616;--raise:rgba(255,255,255,.04);--sel:rgba(255,255,255,.08);--line:rgba(255,255,255,.08);--line2:rgba(255,255,255,.14);
+  --t1:rgba(255,255,255,.92);--t2:rgba(255,255,255,.78);--t3:rgba(255,255,255,.62);--btn:#f2f2f2;--btnt:#101010;--red:hsl(4 82% 67%);--shade:rgba(0,0,0,.6);--pop:0 10px 30px rgba(0,0,0,.6);--g-line:rgba(255,255,255,.3);
+  --green:#4ade80;--blue:#60a5fa;--amber:#fbbf24;--purple:#c084fc;--pink:#f472b6;--teal:#2dd4bf;color-scheme:dark}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+html,body{height:100%;margin:0;overflow:hidden}
+body{background:var(--bg);color:var(--t1);font:13px/1.45 var(--sans);-webkit-font-smoothing:antialiased}
+button,input{font:inherit;color:inherit}
+button{border:0;background:none;padding:0;cursor:pointer;text-align:inherit}
+a{color:inherit;text-decoration:none}
+h1,h2,h3,p,ul,dl,dd{margin:0;padding:0}ul{list-style:none}
+:focus-visible{outline:2px solid var(--t1);outline-offset:2px}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap}
+.ic{width:15px;height:15px;stroke:currentColor;fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round;flex:none}.ic.sm{width:13px;height:13px}
+.shape{width:16px;height:16px;flex:none;fill:currentColor}
+.sw{width:8px;height:8px;border-radius:3px;background:var(--s);flex:none}
+
+body{overflow:hidden}
+.app{height:100dvh;display:grid;grid-template-rows:auto minmax(0,1fr)}
+.tb{display:flex;align-items:center;gap:10px;min-height:44px;padding:0 14px;color:var(--t3);font-size:12.5px}
+.st{display:inline-flex;align-items:center;height:22px;padding:0 9px;border-radius:999px;font-size:11.5px;font-weight:500;background:var(--sel);color:var(--t1);flex:none}
+.end{margin-left:auto;display:flex;align-items:center;gap:8px}
+.seg{display:inline-flex;gap:2px;padding:2px;border-radius:9px;background:var(--raise);flex:none}
+.seg button{text-align:center;height:26px;padding:0 11px;border-radius:7px;color:var(--t3);font-size:12px;white-space:nowrap}
+.seg button[aria-pressed=true]{background:var(--main);color:var(--t1);box-shadow:0 0 0 1px var(--line2)}
+.frame{display:grid;grid-template-columns:224px minmax(0,1fr);min-height:0}
+.side{display:flex;flex-direction:column;gap:2px;padding:6px 10px;overflow-y:auto}
+.nav{min-height:32px;padding:0 8px;border-radius:8px;display:flex;align-items:center;gap:10px;color:var(--t2)}
+.nav:hover,.icb:hover{background:var(--sel)}.nav[aria-current]{background:var(--sel);color:var(--t1)}
+.grp{font-size:11.5px;font-weight:400;color:var(--t3);padding:14px 8px 5px}
+.sheet{background:var(--main);border-radius:12px 0 0 0;border-left:1px solid var(--line);border-top:1px solid var(--line);min-width:0;min-height:0;display:flex;flex-direction:column;overflow:hidden;position:relative}
+.bar{display:flex;align-items:center;gap:8px;min-height:48px;padding:0 14px 0 22px;color:var(--t3);font-size:12px;flex:none}
+.bar .loc{color:var(--t1);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.icb{display:inline-grid;place-items:center;width:28px;height:28px;border-radius:8px;color:var(--t2);flex:none}
+.work{flex:1;min-height:0;display:flex}
+.ed{flex:1;min-width:0;overflow-y:auto;padding:24px 40px 60px;cursor:text}
+.ed>*{max-width:680px}
+#title{display:block;width:100%;border:0;outline:0;background:none;padding:0;font:500 28px/1.25 var(--sans);letter-spacing:-.02em;resize:none;overflow:hidden;color:var(--t1)}
+#title::placeholder{color:var(--t3);opacity:1}
+.meta{display:flex;flex-wrap:wrap;gap:6px;margin:12px 0 18px}
+.pick{display:inline-flex;align-items:center;gap:7px;height:28px;padding:0 4px 0 11px;border-radius:999px;background:var(--raise);color:var(--t2);font-size:12px}
+.pick select{border:0;background:none;color:inherit;font:inherit;height:100%;cursor:pointer;outline:0}.pick select option{color:#111;background:#fff}.pick:focus-within{outline:2px solid var(--t1);outline-offset:2px}
+#body{outline:0;font-size:15px;line-height:1.65;color:var(--t2);min-height:200px;overflow-wrap:anywhere}
+#body.blank::before{content:attr(data-ph);color:var(--t3);float:left;height:0;pointer-events:none}
+#body p,#body div{margin:0 0 10px}
+#body blockquote{margin:12px 0;padding:2px 0 2px 14px;border-left:2px solid var(--line2);color:var(--t1)}
+.ref{display:inline;padding:1px 7px;border-radius:6px;background:var(--sel);color:var(--t1);font-size:.92em;cursor:pointer}.ref.off{background:none;padding:0;color:inherit;cursor:text;font-size:1em}
+.panel{width:320px;flex:none;border-left:1px solid var(--line);overflow-y:auto;padding:4px 16px 20px;transition:width 200ms var(--ease)}
+.panel.read{width:min(460px,46%)}
+.ph{display:flex;align-items:center;gap:8px;min-height:40px}h2{font-size:13px;font-weight:500}h2 small{font-weight:400;color:var(--t3);margin-left:6px}
+.ph .icb:last-child{margin-left:auto}
+.src{display:flex;align-items:center;gap:4px;min-height:44px;border-top:1px solid var(--line)}.src:last-child{border-bottom:1px solid var(--line)}
+.src .o{display:flex;align-items:center;gap:10px;flex:1;min-width:0;min-height:40px;border-radius:8px;padding:0 4px}
+.tx{display:flex;flex-direction:column;min-width:0;flex:1}.tx b{font-weight:500;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}.tx small{color:var(--t3);font-size:12px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.src .o:hover b{text-decoration:underline;text-underline-offset:3px}
+.pk{display:flex;flex-direction:column;gap:8px}
+.pk .f{display:flex;align-items:center;gap:8px;height:36px;padding:0 12px;border:1px solid var(--line2);border-radius:10px;color:var(--t3)}
+.pk .f:focus-within{border-color:var(--t2);box-shadow:0 0 0 3px var(--sel)}
+.pk input[type=search]{flex:1;min-width:0;border:0;outline:0;background:none;color:var(--t1);height:100%}.pk input::placeholder{color:var(--t3);opacity:1}
+.pk h3{font-size:12px;font-weight:400;color:var(--t3);padding-top:4px}
+.row{display:flex;align-items:center;gap:10px;width:calc(100% + 16px);margin:0 -8px;min-height:40px;padding:4px 8px;border-radius:8px}.row:hover:not(:disabled){background:var(--sel)}.row:disabled{cursor:default;color:var(--t3)}.row>span:last-child{color:var(--t3);font-size:12px;flex:none}
+.fine{color:var(--t3);font-size:12px}.er{color:var(--red);font-size:12px}
+.btn,.ghost{display:inline-flex;align-items:center;justify-content:center;gap:6px;height:30px;padding:0 13px;border-radius:9px;font-size:12.5px;font-weight:500;white-space:nowrap}
+.btn{background:var(--btn);color:var(--btnt)}.ghost{background:var(--raise);color:var(--t2);font-weight:400}.ghost:hover{background:var(--sel)}
+.page{padding:20px 24px 40px;overflow-y:auto;line-height:1.65;color:var(--t2)}.page h3{font-size:16px;font-weight:500;color:var(--t1);margin-bottom:10px}
+.para{position:relative;padding:6px 8px;margin:0 -8px 6px;border-radius:8px}.para:hover,.para:focus-within{background:var(--raise)}
+.para .ghost{height:26px;font-size:12px;margin-top:6px;background:var(--sel)}
+.drop{position:absolute;inset:8px;border:1.5px dashed var(--t2);border-radius:12px;background:color-mix(in srgb,var(--main) 90%,transparent);display:grid;place-items:center;font-size:16px;font-weight:500;z-index:6;pointer-events:none}
+dialog{border:0;color:var(--t1);background:var(--main);border-radius:16px;padding:18px 20px;box-shadow:0 16px 48px rgba(0,0,0,.18),0 0 0 1px var(--line2);width:min(460px,calc(100vw - 32px));max-height:min(620px,calc(100dvh - 40px))}dialog::backdrop{background:var(--shade)}
+dialog .ph{margin-top:-6px}dialog h2{font-size:16px}
+.toast{position:fixed;right:18px;bottom:18px;z-index:40;background:var(--main);border-radius:12px;padding:8px 8px 8px 14px;min-height:46px;box-shadow:var(--pop),0 0 0 1px var(--line2);display:flex;align-items:center;gap:12px;max-width:calc(100vw - 36px)}
+@media(max-width:899px){.frame{grid-template-columns:minmax(0,1fr)}.side{display:none}.sheet{border-radius:0;border-left:0}.long{display:none}}
+@media(max-width:650px){
+ .tb{flex-wrap:wrap;padding:6px 12px;gap:6px 8px}.tb .end{gap:6px}.brand{display:none}
+ .tb .seg button{height:32px;padding:0 8px}
+ .bar{padding:0 10px 0 16px;min-height:52px}.icb{width:44px;height:44px}.ed{padding:18px 20px 80px}#title{font-size:24px}
+ .pick{height:40px;font-size:13px}.btn,.ghost{height:44px;border-radius:12px;font-size:14px}.pk input[type=search]{font-size:16px}.pk .f{height:44px}.row{min-height:48px}
+ .panel,.panel.read{position:absolute;left:0;right:0;bottom:0;width:auto;max-height:78%;z-index:5;background:var(--main);border:0;border-radius:22px 22px 0 0;box-shadow:0 -10px 40px rgba(0,0,0,.18),0 0 0 1px var(--line2);padding:8px 16px 24px}
+ .para .ghost{height:40px}
+ .toast{left:18px}
+}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<svg width="0" height="0" style="position:absolute" aria-hidden="true"><symbol id="i-note" viewBox="0 0 24 24"><path d="M6 4h9l3 3v13H6z"/><path d="M9 11h6M9 14.5h4"/></symbol>
+<symbol id="i-inbox" viewBox="0 0 24 24"><path d="M3.5 13.5l2.5-8h12l2.5 8V19a1 1 0 0 1-1 1h-15a1 1 0 0 1-1-1z"/><path d="M3.5 13.5h5l1 2h5l1-2h5"/></symbol>
+<symbol id="i-cards" viewBox="0 0 24 24"><rect x="6.5" y="3.5" width="12" height="15" rx="2"/><path d="M4 7v12a2 2 0 0 0 2 2h9"/></symbol>
+<symbol id="i-graph" viewBox="0 0 24 24"><circle cx="6" cy="7" r="2.5"/><circle cx="18" cy="9.5" r="2.5"/><circle cx="9.5" cy="18" r="2.5"/><path d="M8.5 7.5l7 1.5M6.8 9.4l1.9 6.2M16.2 11.3l-4.9 5"/></symbol>
+<symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14"/></symbol><symbol id="i-minus" viewBox="0 0 24 24"><path d="M5 12h14"/></symbol>
+<symbol id="i-fit" viewBox="0 0 24 24"><path d="M4 9V5a1 1 0 0 1 1-1h4M15 4h4a1 1 0 0 1 1 1v4M20 15v4a1 1 0 0 1-1 1h-4M9 20H5a1 1 0 0 1-1-1v-4"/></symbol>
+<symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5"/><path d="M16 16l4.5 4.5"/></symbol>
+<symbol id="i-x" viewBox="0 0 24 24"><path d="M7 7l10 10M17 7L7 17"/></symbol>
+<symbol id="i-sidebar" viewBox="0 0 24 24"><rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><path d="M9.5 4.5v15"/></symbol>
+<symbol id="i-doc" viewBox="0 0 24 24"><path d="M14 3.5H7.5a2 2 0 0 0-2 2v13a2 2 0 0 0 2 2h9a2 2 0 0 0 2-2V8z"/><path d="M14 3.5V8h4.5M9 13h6M9 16.5h4"/></symbol><symbol id="i-link" viewBox="0 0 24 24"><path d="M10 14a4 4 0 0 0 5.7 0l3-3a4 4 0 0 0-5.7-5.7l-1 1M14 10a4 4 0 0 0-5.7 0l-3 3a4 4 0 0 0 5.7 5.7l1-1"/></symbol><symbol id="i-todo" viewBox="0 0 24 24"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8.5 12l2.5 2.5 4.5-5"/></symbol><symbol id="i-left" viewBox="0 0 24 24"><path d="M14.5 6l-6 6 6 6"/></symbol><symbol id="i-clip" viewBox="0 0 24 24"><path d="M20 11.5l-8 8a5 5 0 0 1-7-7l8.5-8.5a3.3 3.3 0 0 1 4.7 4.7L9.7 17.2a1.7 1.7 0 0 1-2.4-2.4L15 7.2"/></symbol></svg>
+<div class="app" id="app">
+ <div class="tb"><span class="brand">Orbyn Notes</span><span class="st">Planned</span><span class="long">Design mock. Not in the app.</span>
+  <div class="end"><div class="seg" role="group" aria-label="Mock data"><button id="m-blank">Blank</button><button id="m-full">Example</button></div><div class="seg" id="themes" role="group" aria-label="Theme"><button data-t="light">Light</button><button data-t="dark">Dark</button></div></div></div>
+ <div class="frame">
+  <nav class="side" id="side" aria-label="Library"></nav>
+  <main class="sheet" id="main"><header class="bar" id="bar"></header><div class="work" id="work"></div><div class="drop" id="drop" hidden>Drop PDFs to add them</div></main>
+ </div></div>
+<input type="file" id="file" accept="application/pdf,.pdf" multiple hidden>
+<p class="sr" id="say" role="status"></p><div class="toast" id="toast" role="status" hidden></div><dialog id="dlg" aria-labelledby="dt"></dialog>
+<script>
+"use strict";
+const $=i=>document.getElementById(i),P=new URLSearchParams(location.search);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>`&#${c.charCodeAt(0)};`),ic=(n,c="sm")=>`<svg class="ic ${c}" aria-hidden="true"><use href="#i-${n}"/></svg>`;
+const KIND={note:["Note","note"],pdf:["PDF","doc"],link:["Link","link"],homework:["Homework","todo"]};
+const it=(id,type,title,info="")=>({id,type,title,info});
+/* Same sample items as subject-space.html and subjects-graph.html */
+const SUB={
+ biology:{name:"Biology",colour:"green",topics:["Cells","Respiration","Genetics"],items:[it("chapter-5","pdf","Chapter 5 - Respiration.pdf"),it("krebs-link","link","Krebs cycle explained"),it("cell-respiration","note","Cell respiration"),it("cell-structure","note","Cell structure"),it("respiration-worksheet","homework","Respiration worksheet","Due 8 Jan 2027")]},
+ maths:{name:"Maths",colour:"blue",topics:["Algebra","Calculus"],items:[it("formula-sheet","pdf","Algebra formula sheet.pdf"),it("chain-rule","link","Chain rule, step by step"),it("quadratics","note","Quadratic equations"),it("differentiation","note","Differentiation rules"),it("problem-set","homework","Quadratics problem set","Due 11 Jan 2027")]},
+ history:{name:"History",colour:"amber",topics:["Cold War"],items:[it("unit-3","pdf","Unit 3 - Cold War.pdf"),it("berlin","link","Berlin Wall archive"),it("timeline","note","Cold War timeline"),it("cuba","note","Cuban Missile Crisis")]}};
+/* Subjects made in the graph mock */
+try{for(const s of JSON.parse(sessionStorage.getItem("orbyn-mock-subjects"))||[])if(!SUB[s.id])SUB[s.id]={name:s.name,colour:s.colour,topics:s.topics||[],items:[]}}catch{}
+const TEXT={"chapter-5":["Three stages, three places","Respiration is split across the cell. Glycolysis runs in the cytoplasm, and the Krebs cycle runs in the matrix of the mitochondrion.","The electron transport chain sits on the folded inner membrane. More folds mean more room to make ATP.","Oxygen collects the used electrons at the end of the chain and forms water."],
+ "krebs-link":["The cycle in one minute","Each turn of the cycle releases two molecules of carbon dioxide.","The cycle turns twice for each glucose, because one glucose makes two pyruvate."]};
+let note,read=null,saved="Not saved yet",caret=null,panel=!matchMedia("(max-width:650px)").matches,n=0,timer,toastT;
+const phone=()=>matchMedia("(max-width:650px)").matches,sub=()=>SUB[note.subject],byId=id=>sub().items.find(i=>i.id===id),src=()=>note.sources.map(byId).filter(Boolean);
+const blank=()=>({title:"",html:"",subject:SUB[P.get("subject")]?P.get("subject"):"biology",topic:"",sources:[]});
+const say=t=>{$("say").textContent="";requestAnimationFrame(()=>$("say").textContent=t)};
+function toast(t,label,fn){$("toast").innerHTML=`<span>${esc(t)}</span>${label?`<button class="ghost">${label}</button>`:""}`;$("toast").hidden=false;if(label)$("toast").querySelector("button").onclick=()=>{$("toast").hidden=true;fn()};clearTimeout(toastT);toastT=setTimeout(()=>$("toast").hidden=true,label?7000:3500)}
+const real=()=>note.title.trim()||$("body")?.textContent.trim()||note.sources.length;
+function touch(){if($("body"))note.html=$("body").innerHTML;saved=real()?"Saving…":"Not saved yet";bar();clearTimeout(timer);if(real())timer=setTimeout(()=>{saved="Saved on this device";bar()},500)}
+const refHtml=s=>`<span class="ref" contenteditable="false" data-ref="${esc(s.id)}">${esc(s.title)}</span>`;
+
+/* One picker for everything: search this subject, paste a link, or choose a PDF. */
+function picker(host,{onPick,inText,focus}){
+ host.innerHTML=`<div class="pk"><label class="f">${ic("search")}<input type="search" aria-label="Search ${esc(sub().name)} or paste a link" placeholder="Search or paste a link" autocomplete="off"></label><p class="er" role="alert" hidden></p><button class="ghost" data-up>${ic("plus")}Upload a PDF</button><div class="res"></div></div>`;
+ const input=host.querySelector("input"),er=host.querySelector(".er"),res=host.querySelector(".res");
+ const draw=()=>{const q=input.value.trim(),u=url(q),hits=sub().items.filter(i=>i.title.toLowerCase().includes(q.toLowerCase())&&(q||inText||!note.sources.includes(i.id)));er.hidden=true;
+  res.innerHTML=(u?`<button class="row" data-link>${ic("link")}<span class="tx"><b>Save this link</b><small>${esc(u.host+(u.pathname==="/"?"":u.pathname))}</small></span></button>`:"")+(hits.length?`<h3>In ${esc(sub().name)}</h3>`+hits.map(i=>{const on=note.sources.includes(i.id);return`<button class="row" data-id="${esc(i.id)}"${on&&!inText?" disabled":""}>${ic(KIND[i.type][1])}<span class="tx"><b>${esc(i.title)}</b></span><span>${on?"Added":KIND[i.type][0]}</span></button>`}).join(""):u||!q?"":`<p class="fine">No match in ${esc(sub().name)}. Paste a web address to save a link.</p>`)};
+ const link=()=>{const u=url(input.value.trim());let s=sub().items.find(i=>i.url===u.href);if(!s){s={...it("new-"+ ++n,"link",u.host+(u.pathname==="/"?"":u.pathname)),url:u.href};sub().items.unshift(s)}else if(note.sources.includes(s.id)&&!inText){er.textContent="This link is already added.";er.hidden=false;return}onPick(s)};
+ input.oninput=draw;input.onkeydown=e=>{if(e.key!=="Enter"||e.isComposing)return;e.preventDefault();const b=res.querySelector(".row:not(:disabled)");if(b)b.click();else{er.textContent=input.value.trim()?"Nothing to add. Check the web address.":"";er.hidden=!er.textContent}};
+ res.onclick=e=>{const b=e.target.closest(".row");if(!b)return;b.dataset.id?onPick(byId(b.dataset.id)):link()};
+ host.querySelector("[data-up]").onclick=()=>{fileDone=list=>list.forEach(onPick);$("file").value="";$("file").click()};
+ draw();if(focus)input.focus()}
+function url(q){if(!/^(https?:\/\/)?[^\s/.]+(\.[^\s/.]+)+(\/\S*)?$/i.test(q)||(/\.pdf$/i.test(q)&&!q.includes("/")))return null;try{return new URL(/^https?:/i.test(q)?q:"https://"+q)}catch{return null}}
+let fileDone=null;
+function files(list){const ok=[],bad=[];for(const f of list){if(!/\.pdf$/i.test(f.name)){bad.push(f.name);continue}const same=sub().items.find(i=>i.title===f.name);if(same){ok.push(same);continue}const s=it("new-"+ ++n,"pdf",f.name,f.size>1e6?(f.size/1e6).toFixed(1)+" MB":Math.max(1,Math.round(f.size/1e3))+" KB");sub().items.unshift(s);ok.push(s)}if(bad.length)toast(`${bad.length===1?bad[0]+" is":bad.length+" files are"} not a PDF.`);return ok}
+$("file").onchange=e=>{const l=files(e.target.files);if(l.length)fileDone?.(l)};
+function attach(s){if(!note.sources.includes(s.id)){note.sources.push(s.id);say(`${s.title} added.`)}touch();sources()}
+function detach(id){const s=byId(id),at=note.sources.indexOf(id);note.sources.splice(at,1);const flip=off=>document.querySelectorAll("#body [data-ref]").forEach(r=>{if(r.dataset.ref===id)r.classList.toggle("off",off)});flip(true);if(read===id)read=null;touch();sources();
+ toast(`Removed from this note. Still in ${sub().name}.`,"Undo",()=>{note.sources.splice(at,0,id);flip(false);touch();sources()})}
+function insert(html,block){const b=$("body");let r=caret&&b.contains(caret.startContainer)?caret:null;if(!r||block){r=document.createRange();r.selectNodeContents(b);r.collapse(false)}
+ const t=document.createElement("template");t.innerHTML=html;const last=t.content.lastChild;r.deleteContents();r.insertNode(t.content);r.setStartAfter(last);r.collapse(true);caret=r.cloneRange();b.classList.remove("blank");touch()}
+const back=()=>{const b=$("body");if(!b)return;b.focus({preventScroll:true});if(caret&&b.contains(caret.startContainer)){const s=getSelection();s.removeAllRanges();s.addRange(caret)}};
+const linkText=s=>{if(!note.sources.includes(s.id))note.sources.push(s.id);insert(refHtml(s)+"\u00a0");sources();back()};
+function quote(id,text){const s=byId(id);insert(`<blockquote>${esc(text)} ${refHtml(s)}</blockquote><p><br></p>`,true);if(phone())toast("Quote added to your note.");}
+
+function modal(title,fill){const d=$("dlg");d.innerHTML=`<div class="ph"><h2 id="dt">${esc(title)}</h2><button class="icb" data-x aria-label="Close">${ic("x")}</button></div><div></div>`;d.querySelector("[data-x]").onclick=()=>d.close();fill(d.lastElementChild,d);d.onclose=null;if(!d.open)d.showModal();return d}
+function addDialog(inText){const d=modal(inText?"Link in text":"Add a source",h=>picker(h,{inText,onPick:s=>{if(inText){d2.onclose=null;d2.close();if(inText==="[["){const t=caret.startContainer,o=caret.startOffset;if(t.nodeType===3&&t.data.slice(o-2,o)==="[["){t.deleteData(o-2,2);caret.setStart(t,o-2);caret.collapse(true)}}linkText(s)}else{attach(s);d2.close()}}}));const d2=d;d.querySelector("input").focus();if(inText)d.onclose=back}
+
+const row=s=>`<li class="src"><button class="o" data-read="${esc(s.id)}">${ic(KIND[s.type][1],"")}<span class="tx"><b>${esc(s.title)}</b><small>${KIND[s.type][0]}${s.info?" · "+esc(s.info):""}</small></span></button><button class="icb" data-text="${esc(s.id)}" title="Link in text" aria-label="Link ${esc(s.title)} in the text">${ic("link")}</button><button class="icb" data-rm="${esc(s.id)}" title="Remove" aria-label="Remove ${esc(s.title)}">${ic("x")}</button></li>`;
+function pageHtml(s){const t=TEXT[s.id];return`<h3>${esc(t?t[0]:s.title)}</h3>`+(t?t.slice(1).map((p,i)=>`<div class="para"><p>${esc(p)}</p><button class="ghost" data-q="${i+1}" data-of="${s.id}" aria-label="Quote paragraph ${i+1} in your note">Quote in note</button></div>`).join(""):`<p class="fine">${s.url?"Only the link is saved. The page is not opened for you.":"This mock has no preview for this item."}</p>`)}
+/* Sources redraw on their own, so typing is never interrupted. */
+function sources(){const list=src(),c=list.length;
+ const p=$("panel");p.hidden=!panel;const s=read&&byId(read);p.classList.toggle("read",!!s);
+  if(s){p.innerHTML=`<div class="ph"><button class="icb" data-unread aria-label="Back to sources">${ic("left")}</button><h2>${esc(s.title)}</h2></div>${pageHtml(s)}`}
+  else{const typed=p.querySelector("input")===document.activeElement;p.innerHTML=`<div class="ph"><h2>Sources${c?`<small>${c}</small>`:""}</h2><button class="icb" data-hide aria-label="Hide sources">${ic("x")}</button></div>${c?`<ul style="margin-bottom:16px">${list.map(row).join("")}</ul>`:`<p class="fine" style="margin-bottom:12px">Add the PDFs and links this note is about.</p>`}<div id="pk"></div>`;picker($("pk"),{onPick:attach,focus:typed})}
+ bar()}
+function bar(){const c=note.sources.length,k=document.activeElement?.id;$("bar").innerHTML=`<i class="sw" style="--s:var(--${sub().colour})"></i><a href="subject-space.html?subject=${note.subject}">${esc(sub().name)}</a><span>/</span><span class="loc">${esc(note.title.trim()||"New note")}</span><span class="end"><span role="status" style="white-space:nowrap">${phone()?saved.replace(" on this device",""):saved}</span><button class="ghost" id="srcbtn" aria-expanded="${panel}">${ic("clip")}Sources${c?" "+c:""}</button></span>`;if(k==="srcbtn")$("srcbtn").focus()}
+function side(){$("side").innerHTML=`<a class="nav" href="subjects-graph.html?subject=${note.subject}">${ic("graph","")}Graph</a><a class="nav" href="study.html?subject=${note.subject}">${ic("cards","")}Study</a><h2 class="grp">Subjects</h2>${Object.entries(SUB).map(([id,s])=>`<a class="nav" href="subject-space.html?subject=${id}"${id===note.subject?' aria-current="true"':""}><i class="sw" style="--s:var(--${s.colour})"></i>${esc(s.name)}</a>`).join("")}`}
+const meta=()=>`<div class="meta"><label class="pick"><i class="sw" style="--s:var(--${sub().colour})"></i><select id="subj" aria-label="Subject">${Object.entries(SUB).map(([i,s])=>`<option value="${i}"${i===note.subject?" selected":""}>${esc(s.name)}</option>`).join("")}</select></label><label class="pick"><select id="topic" aria-label="Topic"><option value="">No topic</option>${sub().topics.map(t=>`<option${t===note.topic?" selected":""}>${t}</option>`).join("")}</select></label></div>`;
+const editor=()=>`<div class="ed" id="ed"><textarea id="title" rows="1" placeholder="Title" aria-label="Note title" maxlength="200">${esc(note.title)}</textarea>${meta()}<div id="body" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Note text" data-ph="Write here. Type [[ to link a source.">${note.html}</div></div>`;
+function grow(){const t=$("title");if(t){t.style.height="auto";t.style.height=t.scrollHeight+"px"}}
+function render(focus){$("toast").hidden=true;caret=null;read=null;side();
+ $("work").innerHTML=editor()+'<aside class="panel" id="panel" aria-label="Sources"></aside>';
+ const b=$("body");if(b){b.classList.toggle("blank",!b.textContent.trim());grow()}sources();if(focus&&$("title"))$("title").focus()}
+function move(to){const go=()=>{note.subject=to;note.topic="";const old=note.sources;note.sources=[];document.querySelectorAll("#body [data-ref]").forEach(r=>r.classList.add("off"));if($("body"))note.html=$("body").innerHTML;read=null;render();touch()};
+ if(!note.sources.length)return go();const c=note.sources.length,from=sub().name;
+ modal(`Move to ${SUB[to].name}?`,(h,d)=>{h.innerHTML=`<p class="fine" style="font-size:13px;margin:6px 0 16px">${c===1?"1 source stays":c+" sources stay"} in ${from} and will be removed from this note. Your text moves.</p><div class="end" style="justify-content:flex-end"><button class="ghost">Cancel</button><button class="btn">Move note</button></div>`;const[a,b]=h.querySelectorAll("button");a.onclick=()=>d.close();b.onclick=()=>{d.onclose=null;d.close();go();$("subj").focus()}}).onclose=()=>{$("subj").value=note.subject}}
+
+document.addEventListener("click",e=>{const t=e.target.closest("button,[data-ref],#ed"),d=t?.dataset;if(!t)return;
+ if(d.t)return theme(d.t);
+ if(t.id==="srcbtn"){panel=!panel;return sources()}
+ if("hide"in d){panel=false;sources();return $("srcbtn").focus()}
+ if("unread"in d){const id=read;read=null;sources();return $("panel").querySelector(`[data-read="${id}"]`)?.focus()}
+ if(d.rm){detach(d.rm);return $("panel").querySelector("[data-rm],input")?.focus()}
+ if(d.text)return linkText(byId(d.text));
+ if(d.q){const p=t.previousElementSibling,s=getSelection(),sel=s.toString().trim(),part=sel&&p.contains(s.anchorNode)&&p.contains(s.focusNode)?sel:p.textContent;return quote(d.of,part)}
+ const id=d.read||(d.ref&&!t.classList.contains("off")&&d.ref);
+ if(id){if(!byId(id)||!note.sources.includes(id))return;read=id;panel=true;sources();return $("panel").querySelector("button").focus()}
+ if(t.id==="ed"&&e.target===t)$("body").focus()});
+$("work").addEventListener("input",e=>{if(e.target.id==="title"){note.title=e.target.value.replace(/\n/g," ");grow();touch()}
+ if(e.target.id==="body"){e.target.classList.toggle("blank",!e.target.textContent&&!e.target.querySelector("li,blockquote"));touch();const s=getSelection();if(s.rangeCount&&!e.isComposing){const r=s.getRangeAt(0);caret=r.cloneRange();if(r.startContainer.nodeType===3&&r.startContainer.data.slice(0,r.startOffset).endsWith("[["))addDialog("[[")}}});
+$("work").addEventListener("change",e=>{if(e.target.id==="subj")move(e.target.value);if(e.target.id==="topic"){note.topic=e.target.value;if(real())touch()}});
+$("work").addEventListener("keydown",e=>{if(e.target.id==="title"&&e.key==="Enter"&&!e.isComposing){e.preventDefault();$("body").focus()}});
+$("work").addEventListener("paste",e=>{const b=e.target.closest?.("#body");if(!b)return;const f=[...e.clipboardData.files];e.preventDefault();if(f.length)return files(f).forEach(attach);
+ const text=e.clipboardData.getData("text/plain"),u=url(text.trim());document.execCommand("insertText",false,text);
+ if(u&&!sub().items.some(i=>i.url===u.href&&note.sources.includes(i.id)))toast("Add this link as a source?","Add",()=>{let s=sub().items.find(i=>i.url===u.href);if(!s){s={...it("new-"+ ++n,"link",u.host+(u.pathname==="/"?"":u.pathname)),url:u.href};sub().items.unshift(s)}attach(s)})});
+document.addEventListener("selectionchange",()=>{const s=getSelection(),b=$("body");if(b&&s.rangeCount&&b.contains(s.anchorNode)&&!$("dlg").open)caret=s.getRangeAt(0).cloneRange()});
+let depth=0;const hasFile=e=>[...e.dataTransfer.types].includes("Files");
+addEventListener("dragenter",e=>{if(hasFile(e)){depth++;$("drop").hidden=false}});addEventListener("dragleave",e=>{if(hasFile(e)&&--depth<=0){depth=0;$("drop").hidden=true}});
+addEventListener("dragover",e=>{if(hasFile(e))e.preventDefault()});addEventListener("drop",e=>{if(!hasFile(e))return;e.preventDefault();depth=0;$("drop").hidden=true;files(e.dataTransfer.files).forEach(attach)});
+function reset(full){for(const s of Object.values(SUB))s.items=s.items.filter(i=>!i.id.startsWith("new-"));note=blank();read=null;saved="Not saved yet";clearTimeout(timer);panel=!phone();
+ if(!full&&!reset.used)note.topic=sub().topics.find(t=>t.toLowerCase().replace(/ /g,"-")===P.get("topic"))||"";
+ const first=!full&&P.get("source");if(first&&byId(first)&&!reset.used){note.sources=[first];saved="Not saved yet"}reset.used=true;
+ if(full){note.subject="biology";note.title="How cells release energy";note.topic="Respiration";note.sources=["chapter-5","krebs-link"];note.html=`<p>Cells break glucose down in stages, so the energy comes out in small steps.</p><p>The best diagram is in ${refHtml(byId("krebs-link"))} and the full version is in ${refHtml(byId("chapter-5"))}.</p>`;saved="Saved on this device"}render(!full&&!phone())}
+$("m-blank").onclick=()=>reset(false);$("m-full").onclick=()=>reset(true);
+function theme(t){document.documentElement.dataset.theme=t;for(const b of $("themes").children)b.setAttribute("aria-pressed",b.dataset.t===t);try{sessionStorage.setItem("orbyn-mock-theme",t)}catch{}}
+let was;try{was=sessionStorage.getItem("orbyn-mock-theme")}catch{}was=P.get("theme")||was;theme(["light","dark","dim"].includes(was)?was:matchMedia("(prefers-color-scheme:dark)").matches?"dark":"light");
+reset(P.get("state")==="example");
+</script>
+</body>
+</html>
