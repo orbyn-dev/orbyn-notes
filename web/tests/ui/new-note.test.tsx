@@ -176,7 +176,7 @@ it("never hands off an older committed Quick revision after copying a failed new
 
 it.each([false, true])("files the first save once, retaining text and topic on failure (%s)", async fail => {
   const snapshot: FilingProps["snapshot"] = {
-    token: { epoch: "one", revision: 1 }, notes: [], metadata: [], tags: [], memberships: [],
+    token: { epoch: "one", revision: 1 }, notes: [], metadata: [], tags: [], memberships: [], materials: [], quizzes: [], attempts: [],
     subjects: [{ id: "bio", name: "Biology", topics: [{ id: "a", name: "Cells" }],
       state: "active", order: 0, revision: 1, createdAt: "", updatedAt: "", examDate: null, color: "green" }],
     preferences: { sort: "edited" },

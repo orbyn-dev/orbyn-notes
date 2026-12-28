@@ -9,7 +9,7 @@ const biology: Subject = {
 };
 const snapshot: LibrarySnapshot = {
   token: { epoch: "workspace", revision: 1 }, subjects: [biology], notes: [],
-  memberships: [], tags: [], metadata: [], preferences: { sort: "edited" },
+  memberships: [], materials: [], quizzes: [], attempts: [], tags: [], metadata: [], preferences: { sort: "edited" },
 };
 function setup() {
   const library = { createSubject: vi.fn(), updateSubject: vi.fn(), deleteSubject: vi.fn() };
@@ -75,6 +75,8 @@ it("edits the existing subject and focuses a name clash returned by storage", as
   expect(screen.getByDisplayValue("Biology")).toBeTruthy();
   change("History");
   click("Save changes");
+  expect(screen.getByRole("status").textContent).toBe("Saving…");
+  expect(screen.getByRole("button", { name: "Saving…" })).toBeTruthy();
   await screen.findByText("You already have a subject called History.");
   expect(document.activeElement).toBe(screen.getByDisplayValue("History"));
   expect(props.library.updateSubject).toHaveBeenCalledWith("b", expect.objectContaining({ name: "History" }),

@@ -8,6 +8,8 @@ import {
   invalid,
   LIBRARY_LIMITS,
   validateLibrary,
+  validateStagedLibrary,
+  type QuizValidation,
   normalizeLibrary,
   validateLibraryCommon,
 } from "./validation";
@@ -61,11 +63,12 @@ export function readLibrary(
 export function readLibraryCommon(
   value: unknown,
   notes: Note[],
+  quizzes?: QuizValidation,
 ): LibraryCommonState | null {
   if (value === null) return null;
   const { version } = value as { version?: unknown };
   return version === 3 || version === 4 || version === 5 || version === 6
-    ? validateLibraryCommon(value, notes)
+    ? validateLibraryCommon(value, notes, quizzes)
     : normalizeLibrary(value, notes);
 }
 export function adopt(
@@ -98,8 +101,9 @@ export function stageLibrary(
   state: LibraryState,
   notes: Note[],
   exists: boolean,
+  quizzes?: QuizValidation,
 ): void {
-  validateLibrary(state, notes);
+  validateStagedLibrary(state, notes, quizzes);
   if (!exists) engine.createZoneKey(LIBRARY_ZONE);
   engine.stage(
     LIBRARY_ZONE,

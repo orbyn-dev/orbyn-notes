@@ -1,4 +1,6 @@
 // @vitest-environment node
+import * as storage from "../../src/library/storage";
+import * as quizzes from "../../src/library/quizzes";
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { readFile } from "node:fs/promises";
 import { IDBFactory } from "fake-indexeddb";
@@ -10,7 +12,7 @@ import { lock } from "../../src/account/session";
 import { mutateRecord, readRecord, wrappingSecret, type DeviceRecord } from "../../src/data/database";
 import { LibraryCapacityError, type NotesLibraryStore, type QuizInput, type QuizLibraryState } from "../../src/library/contracts";
 import { quizForAttempt, QuizStorageError } from "../../src/library/quizzes";
-import { validateLibrary } from "../../src/library/validation";
+import { jsonBytes, validateLibrary } from "../../src/library/validation";
 import { LIBRARY_ZONE } from "../../src/library/storage";
 import { resumeAttempt, startAttempt } from "../../src/quiz/attempt";
 import { scoreAttempt } from "../../src/quiz/score";
@@ -71,17 +73,17 @@ async function fixture(material = false) {
   expect((await stored()).version).toBe(6);
   expect((await lib.createQuiz(fields, guard, op)).replayed).toBe(true);
   const session = startAttempt(quiz!, id(), 0, () => 0);
-  await lib.saveAttempt(session.save(), 0, snapshot.token, id());
+  await lib.saveAttempt(session.save(), 0, null, snapshot.token, id());
   return { lib, note, fields, quiz: quiz!, session, subjectId, topicId };
 }
 
 it("resumes and scores the original exam after edit, topic deletion and quiz deletion", async () => {
   const { lib, quiz, session, fields, subjectId, topicId } = await fixture();
   const guard = (await read()).token;
-  await expect(lib.saveAttempt({ ...session.save(), id: id() }, 0, guard, id())).rejects.toThrow("attempt_conflict");
+  await expect(lib.saveAttempt({ ...session.save(), id: id() }, 0, null, guard, id())).rejects.toThrow("attempt_conflict");
   const bad = { ...fields, questions: fields.questions.map(q => ({ ...q, topicId: id() })) };
   await expect(lib.updateQuiz(quiz.id, bad, guard, id())).rejects.toMatchObject({ code: "topic_missing" });
-  await expect(lib.saveAttempt({ ...session.save(), quizId: id() }, 0, guard, id())).rejects.toBeInstanceOf(QuizStorageError);
+  await expect(lib.saveAttempt({ ...session.save(), quizId: id() }, 0, 1, guard, id())).rejects.toBeInstanceOf(QuizStorageError);
   expect(store.persistence()).toEqual({ status: "ready" });
   await lib.updateQuiz(quiz.id, { ...fields, title: "New", kind: "quiz" }, guard, id());
   const cleared = await lib.deleteTopic(subjectId, topicId, (await read()).token, id());
@@ -90,11 +92,11 @@ it("resumes and scores the original exam after edit, topic deletion and quiz del
   const row = (await read()).attempts[0]!, source = quizForAttempt(row);
   expect(source).toMatchObject({ title: "Practice", kind: "exam", questions: [{ topicId: null }] });
   const done = resumeAttempt(source, row.attempt, row.index, 1).step({ type: "finish" }, 2).save();
-  const op = id(), save = () => lib.saveAttempt(done, 0, deleted.snapshot.token, op);
+  const op = id(), save = () => lib.saveAttempt(done, 0, row.revision, deleted.snapshot.token, op);
   const saved = await save();
   expect((await save()).replayed).toBe(true);
   expect(scoreAttempt(source, saved.snapshot.attempts[0]!.attempt).unanswered).toBe(1);
-  await expect(lib.saveAttempt(done, 0, saved.snapshot.token, id())).rejects.toThrow("attempt_finished");
+  await expect(lib.saveAttempt(done, 0, 2, saved.snapshot.token, id())).rejects.toThrow("attempt_finished");
   expect(JSON.stringify((await stored()).receipts)).not.toContain("Private");
   expect((await lib.deleteAttempt(done.id, saved.snapshot.token, id())).snapshot.attempts).toEqual([]);
 });
@@ -137,4 +139,89 @@ it("bounds both lists and their combined encoded size", async () => {
   expect(store.persistence()).toEqual({ status: "ready" });
   await store.erase();
   expect(await read()).toMatchObject({ quizzes: [], attempts: [] });
+});
+
+const single = 512 * 1024;
+function sizedQuiz(base: QuizLibraryState["quizzes"][number], bytes: number) {
+  const quiz = { ...base, id: id(), questions: Array.from({ length: 45 }, () =>
+    ({ ...base.questions[0]!, id: id(), prompt: "a" })) };
+  let left = bytes - jsonBytes(quiz);
+  for (const q of quiz.questions) {
+    const n = Math.min(left, 3999 * 3);
+    q.prompt += "界".repeat(Math.floor(n / 3)) + "a".repeat(n % 3);
+    left -= n;
+  }
+  expect(jsonBytes(quiz)).toBe(bytes);
+  return quiz;
+}
+
+it("rejects broken Unicode before staging and measures each quiz in UTF-8", async () => {
+  const { lib, fields, quiz } = await fixture();
+  const guard = (await read()).token;
+  await expect(lib.createQuiz({ ...fields, title: "x\ud83d" }, guard, id()))
+    .rejects.toMatchObject({ code: "invalid_quiz" });
+  const input = (n: number) => ({ ...fields, questions: sizedQuiz(quiz, n).questions });
+  await expect(lib.createQuiz(input(single + 1), guard, id())).rejects.toBeInstanceOf(LibraryCapacityError);
+  const result = await lib.createQuiz(input(single), guard, id());
+  expect(jsonBytes(result.quiz)).toBe(single);
+});
+
+it("reserves completion space at the exact 4 MiB boundary and checks it on read", async () => {
+  const { lib, session, quiz, fields, note } = await fixture();
+  // One blank answer. Three safe integers, null to extended ISO, null to "unsure".
+  const growth = 3 * 15 + 25 + 4;
+  const state = await stored(s => {
+    for (let i = 0; i < 7; i++) s.quizzes.push(sizedQuiz(quiz, single));
+    const used = jsonBytes({ quizzes: s.quizzes, attempts: s.attempts });
+    s.quizzes.push(sizedQuiz(quiz, 4 * 1024 * 1024 - used - 1 - growth));
+    s.attempts = [];
+  });
+  const longer = { ...quiz, title: quiz.title + "!" };
+  const token = (await read()).token;
+  const blank = session.save();
+  await expect(lib.saveAttempt({ ...blank, id: blank.id + "x" }, 0, null, token, id()))
+    .rejects.toBeInstanceOf(LibraryCapacityError);
+  const started = await lib.saveAttempt(blank, 0, null, token, id());
+  const guard = started.snapshot.token;
+  await expect(lib.updateQuiz(quiz.id, { ...fields, title: longer.title }, guard, id()))
+    .rejects.toBeInstanceOf(LibraryCapacityError);
+  state.attempts = started.snapshot.attempts;
+  state.quizzes[0] = { ...longer, revision: 2 };
+  expect(() => validateLibrary(state, [note])).toThrow(LibraryCapacityError);
+  const done = session.step({ type: "confidence", value: "unsure" }, 1).step({ type: "finish" }, 12345).save();
+  await lib.saveAttempt(done, 0, 1, guard, id());
+  expect((await read()).attempts[0]!.attempt).toEqual(done);
+});
+
+it("validates stored quizzes once for a title edit and reports staging failures", async () => {
+  const { note } = await fixture();
+  const validation = vi.spyOn(quizzes, "validateQuizzes");
+  const stage = vi.spyOn(storage, "stageLibrary");
+  try {
+    stage.mockImplementationOnce(() => { throw new LibraryCapacityError(); });
+    await expect(store.update(note.id, { title: "Edit" }, note.revision)).rejects.toBeInstanceOf(LibraryCapacityError);
+    expect.soft(store.persistence().status).toBe("failed");
+    validation.mockClear();
+    const edited = await store.update(note.id, { title: "Edit" }, note.revision);
+    expect(validation).toHaveBeenCalledTimes(1);
+    await stored(s => { s.attempts[0]!.revision = 0; });
+    await expect(store.update(note.id, { title: "Again" }, edited.revision)).rejects.toThrow("library_invalid");
+  } finally { vi.restoreAllMocks(); }
+});
+
+it("guards autosaves even with a refreshed library token", async () => {
+  const { lib, session } = await fixture();
+  const row = (await read()).attempts[0]!;
+  expect(row.revision).toBe(1);
+  const changed = session.step({ type: "answer", choice: 2 }, 1).save();
+  const token = (await read()).token, op = id();
+  const saved = await lib.saveAttempt(changed, 0, row.revision, token, op);
+  await expect(lib.saveAttempt(changed, 0, 2, token, op)).rejects.toThrow("operation_conflict");
+  expect(saved.snapshot.attempts[0]!.revision).toBe(2);
+  for (const stale of [null, 1])
+    await expect(lib.saveAttempt(row.attempt, 0, stale, saved.snapshot.token, id())).rejects.toThrow("attempt_conflict");
+  expect((await read()).attempts[0]!.attempt).toEqual(changed);
+  const removed = await lib.deleteAttempt(changed.id, saved.snapshot.token, id());
+  await expect(lib.saveAttempt(changed, 0, 2, removed.snapshot.token, id())).rejects.toThrow("attempt_missing");
+  expect((await read()).attempts).toEqual([]);
 });

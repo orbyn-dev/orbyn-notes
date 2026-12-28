@@ -7,7 +7,7 @@ import type {
 } from "../study/sourceContracts";
 import type { Quiz, QuizAttempt } from "../quiz/contracts";
 export type QuizInput = Omit<Quiz, "id" | "createdAt" | "updatedAt" | "revision">;
-export type SavedAttempt = { attempt: QuizAttempt; index: number; quiz: Omit<QuizInput, "questions"> };
+export type SavedAttempt = { revision: number; attempt: QuizAttempt; index: number; quiz: Omit<QuizInput, "questions"> };
 export type QuizAction = "quiz-create" | "quiz-update" | "quiz-delete" | "attempt-save" | "attempt-delete";
 export type LibraryToken = { epoch: string; revision: number };
 export type NoteSort = "edited" | "created" | "title";
@@ -258,7 +258,7 @@ export interface NotesLibrary {
   createQuiz(input: QuizInput, expected: LibraryToken, operationId: string): Promise<LibraryMutationResult>;
   updateQuiz(id: string, input: QuizInput, expected: LibraryToken, operationId: string): Promise<LibraryMutationResult>;
   deleteQuiz(id: string, expected: LibraryToken, operationId: string): Promise<LibraryMutationResult>;
-  saveAttempt(attempt: QuizAttempt, index: number, expected: LibraryToken, operationId: string): Promise<LibraryMutationResult>;
+  saveAttempt(attempt: QuizAttempt, index: number, attemptRevision: number | null, expected: LibraryToken, operationId: string): Promise<LibraryMutationResult>;
   deleteAttempt(id: string, expected: LibraryToken, operationId: string): Promise<LibraryMutationResult>;
   createMaterial(input: MaterialInput, expected: LibraryToken, operationId: string): Promise<LibraryMutationResult>;
   updateMaterial(id: string, input: MaterialInput, expected: LibraryToken, operationId: string): Promise<LibraryMutationResult>;

@@ -17,7 +17,7 @@ function setup(n: number, long = false) {
       id, name: id, state: "active", color: "blue", order: 0, revision: 1,
       examDate: null, createdAt: time, updatedAt: time, topics: [],
     })),
-    memberships: [], notes: [],
+    memberships: [], materials: [], quizzes: [], attempts: [], notes: [],
   };
   for (let i = 0; i <= n; i++) {
     const id = i === n ? "foreign" : String(i);
