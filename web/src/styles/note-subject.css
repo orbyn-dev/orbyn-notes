@@ -1,0 +1,93 @@
+.note-filing {
+  display:flex; flex-wrap:wrap; gap:8px; align-items:center;
+  margin-bottom:12px; font-size:12px; color:var(--t2);
+  --green:#16a34a; --blue:#3b82f6; --purple:#a855f7;
+}
+:is([data-theme="dark"], [data-theme="dim"]) .note-filing {
+  --green:#4ade80; --blue:#60a5fa; --purple:#c084fc;
+}
+.note-filing label {
+  display:flex; align-items:center; position:relative; max-width:100%;
+  background:var(--raise); border-radius:999px;
+}
+.note-filing i {
+  position:absolute; left:11px; width:8px; height:8px; border-radius:3px;
+  pointer-events:none; background:var(--green);
+}
+.note-filing i[data-color="blue"] { background:var(--blue) }
+.note-filing i[data-color="purple"] { background:var(--purple) }
+.note-filing label svg { position:absolute; right:11px; pointer-events:none }
+.note-filing label select {
+  appearance:none; field-sizing:content; height:28px; min-width:0; max-width:100%;
+  font:inherit; color:inherit; padding:0 29px 0 11px; text-overflow:ellipsis;
+  border:0; border-radius:inherit; background:transparent; cursor:pointer;
+}
+.note-filing label i + select { padding-left:25px }
+.note-filing option { background:var(--main); color:var(--t1) }
+.note-filing select:disabled { cursor:default }
+.note-filing :focus-visible, .note-sources button:focus-visible, .note-sources label:focus-within {
+  outline:2px solid var(--t1); outline-offset:2px;
+}
+.note-sources, dialog.filing-dialog {
+  display:grid; grid-template-columns:minmax(0,1fr) auto; align-content:start;
+  align-items:center; gap:10px; background:var(--main); color:var(--t1);
+  font:400 13px/1.5 Geist,system-ui,sans-serif; overflow-wrap:anywhere;
+}
+aside.note-sources {
+  width:320px; flex:none; padding:4px 16px 20px; min-height:0;
+  border-left:1px solid var(--line); overflow-y:auto; scrollbar-width:none;
+}
+.note-sources h2, dialog.filing-dialog h2 {
+  display:flex; align-items:center; margin:0; font-size:13px; font-weight:500; min-height:40px;
+}
+.note-sources > :is(label,div,p), dialog.filing-dialog > :is(p,div) { grid-column:1/-1; margin:0 }
+.note-sources button, .filing-dialog .filing-close {
+  border-radius:8px; background:transparent; margin:0; padding:0;
+}
+.note-sources button:hover, .filing-dialog .filing-close:hover { background:var(--raise) }
+.note-sources .filing-close, .filing-dialog .filing-close {
+  width:28px; min-height:28px; color:var(--t3);
+}
+.note-sources label {
+  display:flex; gap:8px; align-items:center; height:36px; border:1px solid var(--line2);
+  border-radius:10px; padding:0 12px; color:var(--t3);
+}
+.note-sources label input {
+  flex:1; min-width:0; font:inherit; color:var(--t1); background:transparent;
+  padding:0; border:0; outline:none; box-shadow:none;
+}
+.note-sources input::placeholder, .note-sources p { color:var(--t3) }
+.note-sources h3, .note-sources span { font-size:12px; font-weight:400; color:var(--t3) }
+.note-sources h3 { margin:4px 0 2px }
+.note-sources div button { width:100%; gap:10px; min-height:40px; padding:4px 6px; text-align:left }
+.note-sources b { flex:1; font-weight:500; overflow:hidden; text-overflow:ellipsis; white-space:nowrap }
+.source-count { position:absolute; width:1px; height:1px; overflow:hidden; clip-path:inset(50%) }
+dialog.filing-dialog {
+  gap:12px; padding:20px 22px; border:0;
+  box-shadow:0 16px 48px rgba(0,0,0,.18),0 0 0 1px var(--line2);
+}
+dialog.filing-dialog h2 { font-size:16px; min-height:28px }
+.filing-dialog > div { display:flex; justify-content:flex-end; gap:6px }
+.filing-dialog div button { min-height:30px; font-size:12.5px }
+:is(.note-sources,.filing-dialog)::backdrop { background:rgba(0,0,0,.16) }
+dialog.note-sources { max-height:78dvh; gap:8px; scrollbar-width:none }
+@media (max-width:899px) {
+  .note-filing label select { height:40px; font-size:13px }
+  .filing-dialog div button { flex:1; height:44px; border-radius:12px }
+  dialog.filing-dialog { gap:14px }
+  dialog.note-sources, dialog.filing-dialog {
+    margin:auto 0 0; width:100%; max-width:100%; border:0;
+    border-radius:22px 22px 0 0; padding:14px 18px max(22px,env(safe-area-inset-bottom));
+    box-shadow:0 -10px 40px rgba(0,0,0,.18),0 0 0 1px var(--line2);
+  }
+  dialog .filing-close, dialog.note-sources .filing-close { width:44px; min-height:44px }
+  dialog.note-sources div button { min-height:48px }
+  dialog.note-sources label { height:44px }
+}
+:is([data-theme="dark"], [data-theme="dim"]) :is(.note-sources,.filing-dialog)::backdrop {
+  background:rgba(0,0,0,.5);
+}
+dialog.filing-dialog button:focus-visible { outline:2px solid var(--t1); outline-offset:2px }
+@media (prefers-reduced-motion:reduce) {
+  :is(.note-sources,.filing-dialog) button:not(:disabled):active { transform:none }
+}
