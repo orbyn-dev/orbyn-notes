@@ -1,6 +1,8 @@
 import { readFile, readdir } from "node:fs/promises";
 import { normalizePath, type Plugin } from "vite";
 
+import pkg from "pdfjs-dist/package.json" with { type: "json" };
+export const pdfRoot = "pdfjs/" + pkg.version + "/";
 const root = new URL("../node_modules/pdfjs-dist/", import.meta.url);
 const decoders = [
   "jbig2.wasm",
@@ -18,14 +20,17 @@ const decoders = [
 
 // Classify before Vite folds worker chunks into the parent bundle as assets.
 export function chunkFileNames({ moduleIds }: { moduleIds: string[] }) {
-  return moduleIds.some((id) =>
-    /(?:^|\/)(?:pdfjs-dist|src\/pdf)\//.test(normalizePath(id)),
-  )
+  const sources = moduleIds.filter(id => !/^\0?(vite|rolldown):/.test(id));
+  // Vite turns ?worker&url into a URL stub in the importing app chunk.
+  const pdf = sources.filter(id => normalizePath(id).includes("/node_modules/pdfjs-dist/") && !id.includes("?worker"));
+  if (pdf.length && pdf.length !== sources.length)
+    throw new Error("Mixed PDF.js chunk: " + sources.join(", "));
+  return pdf.length
     ? "assets/pdfjs/[name]-[hash].js"
     : "assets/[name]-[hash].js";
 }
 
-async function files() {
+export async function files() {
   const paths = ["LICENSE", ...decoders.map((name) => "wasm/" + name)];
   for (const dir of ["cmaps", "standard_fonts", "iccs"]) {
     for (const name of await readdir(new URL(dir + "/", root))) {
@@ -33,7 +38,7 @@ async function files() {
         paths.push(dir + "/" + name);
     }
   }
-  return new Map(paths.map((path) => ["pdfjs/" + path, new URL(path, root)]));
+  return new Map(paths.map((path) => [pdfRoot + path, new URL(path, root)]));
 }
 
 export function pdfAssets(): Plugin {
