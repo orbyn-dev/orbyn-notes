@@ -1,4 +1,4 @@
-import type { LibrarySnapshot } from "../library/contracts";
+import type { LibrarySnapshot, Subject } from "../library/contracts";
 import type { NoteGraph } from "../links/contracts";
 
 export type GraphNote = {
@@ -9,11 +9,17 @@ export type GraphNote = {
   outgoing: number;
   /** Has at least one line. */
   linked: boolean;
+  subject?: Subject;
+  topic?: string;
+  connections?: number;
   tag: { name: string; color: string | null } | null;
 };
 /** Notes are numbered so that layout and drawing never need an ID or a title. */
 export type GraphModel = {
   notes: GraphNote[];
+  subjects?: Subject[];
+  /** Ranked note indices per subject, then unfiled. */
+  groups?: number[][];
   /** [a0, b0, a1, b1, ...] */
   links: Uint32Array;
   neighbors: readonly (readonly number[])[];
@@ -49,10 +55,23 @@ export function buildModel(
     index = new Map(source.map((note, i) => [note.noteId, i])),
     neighbors: number[][] = source.map(() => []),
     pairs: [number, number][] = [];
+  const subjects = snapshot?.subjects?.filter(s => s.state === "active").sort((a,b) => a.order - b.order);
+  const groups = subjects?.length ? Array.from({ length: subjects.length + 1 }, (): number[] => []) : undefined;
+  const filing = new Map<number, { subject: Subject; topic?: string }>();
+  if (groups && snapshot && subjects) {
+    const active = new Map(subjects.map(subject => [subject.id, subject]));
+    const topics = new Map(subjects.flatMap(s => s.topics.map(t => [t.id, t.name] as const)));
+    for (const { noteId, subjectId, topicId } of snapshot.memberships) {
+      const i = index.get(noteId), subject = active.get(subjectId);
+      if (i !== undefined && subject)
+        filing.set(i, { subject, topic: topicId ? topics.get(topicId) : undefined });
+    }
+  }
   for (const link of graph.links) {
     const a = index.get(link.a),
       b = index.get(link.b);
     if (a === undefined || b === undefined) continue;
+    if (groups && filing.get(a)?.subject !== filing.get(b)?.subject) continue;
     pairs.push(a < b ? [a, b] : [b, a]);
   }
   pairs.sort((x, y) => x[0] - y[0] || x[1] - y[1]);
@@ -71,20 +90,30 @@ export function buildModel(
     }),
   );
   const compare = new Intl.Collator().compare;
-  return {
-    notes,
-    links: Uint32Array.from(pairs.flat()),
-    neighbors,
-    ranked: notes
+  // NoteGraph supplies undirected pairs. Directional totals cannot be
+  // apportioned across subjects, so this view uses connection counts.
+  const ranked = notes
       .map((_, i) => i)
       .sort(
         (a, b) =>
-          notes[b]!.incoming - notes[a]!.incoming ||
-          notes[b]!.outgoing - notes[a]!.outgoing ||
+          (groups
+            ? neighbors[b]!.length - neighbors[a]!.length
+            : notes[b]!.incoming - notes[a]!.incoming ||
+              notes[b]!.outgoing - notes[a]!.outgoing) ||
           compare(notes[a]!.title, notes[b]!.title) ||
           a - b,
-      ),
-  };
+      );
+  if (groups && subjects) {
+    const order = new Map(subjects.map((s,i) => [s, i]));
+    for (const i of ranked) {
+      const entry = filing.get(i), subject = entry?.subject;
+      notes[i]!.subject = subject;
+      notes[i]!.topic = entry?.topic;
+      notes[i]!.connections = neighbors[i]!.length;
+      groups[subject ? order.get(subject)! : subjects.length]!.push(i);
+    }
+  }
+  return { notes, links: Uint32Array.from(pairs.flat()), neighbors, ranked, ...(groups && { subjects, groups }) };
 }
 
 export function shown(
@@ -109,14 +138,21 @@ export function matches(
     : [];
 }
 
-export function countOf(count: number, noun: "note" | "link"): string {
+export function countOf(count: number, noun: "note" | "link" | "connection" | "subject"): string {
   return `${count.toLocaleString("en")} ${noun}${count === 1 ? "" : "s"}`;
 }
 
 export function countText(
   model: GraphModel,
   visible: readonly number[],
+  selected = model.subjects?.length,
 ): string {
+  if (model.subjects) {
+    const total = model.subjects.length;
+    const connections = visible.reduce((sum, i) => sum + model.neighbors[i]!.length, 0) / 2;
+    return (selected === total ? "" : `${selected} of `) + countOf(total, "subject") +
+      ` · ${countOf(visible.length, "note")} · ${countOf(connections, "connection")}`;
+  }
   const links = model.links.length / 2,
     notes = countOf(model.notes.length, "note");
   return (
@@ -129,5 +165,5 @@ export function countText(
 
 /** Dot size grows with the number of notes linking to it, up to a limit. */
 export function radius(note: GraphNote): number {
-  return note.linked ? Math.min(16, 4 + 2.2 * Math.sqrt(note.incoming)) : 3.6;
+  return note.linked ? Math.min(16, 4 + 2.2 * Math.sqrt(note.connections ?? note.incoming)) : 3.6;
 }

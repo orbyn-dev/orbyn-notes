@@ -26,14 +26,14 @@ const snapshot = {
 } as unknown as LibrarySnapshot;
 let narrow = false;
 
-function setup(read: () => Promise<NoteGraphQuery>, memory = newMemory()) {
+function setup(read: () => Promise<NoteGraphQuery>, memory = newMemory(), library = snapshot) {
   let changed = () => {};
   const service = {
     graph: vi.fn(read),
     subscribe: (listener: () => void) => { changed = listener; return () => {}; },
   } as unknown as NoteLinkService;
   const calls = { onOpen: vi.fn(), onContinue: vi.fn(), onRepair: vi.fn(), onShowAll: vi.fn(), onNewNote: vi.fn() };
-  const view = render(<GraphView service={service} snapshot={snapshot} memory={memory} heading={undefined} readOnly={false} {...calls} />);
+  const view = render(<GraphView service={service} snapshot={library} memory={memory} heading={undefined} readOnly={false} {...calls} />);
   return { ...view, ...calls, service, memory, change: () => act(async () => changed()) };
 }
 const rows = () => screen.getAllByRole("row").slice(1).map((row) => within(row).getAllByRole("cell").map((cell) => cell.textContent));
@@ -273,4 +273,21 @@ it("comes back to the list chosen while the picture was still arriving at a note
   setup(async () => ready(graph), memory);
   expect(await screen.findByRole("table")).toBeInTheDocument();
   expect(screen.queryByRole("application")).toBeNull();
+});
+
+it("toggles a subject across graph and list and shows only its notes", async () => {
+  const library: LibrarySnapshot = { ...snapshot,
+    subjects: [{ id: "bio", name: "Biology", color: "green", state: "active", topics: [],
+      order: 0, examDate: null, revision: 1, createdAt: "", updatedAt: "" }],
+    memberships: [{ noteId: "b", subjectId: "bio", topicId: null }],
+  };
+  setup(async () => ready(graph), newMemory(), library);
+  await screen.findByRole("application");
+  fireEvent.click(screen.getByRole("button", { name: "Biology" }));
+  expect(canvas.props!.visible).not.toContain(1);
+  fireEvent.click(screen.getByRole("button", { name: "Only Biology" }));
+  expect(canvas.props!.visible).toEqual([1]);
+  fireEvent.click(screen.getByRole("button", { name: "List" }));
+  expect(screen.getByRole("button", { name: "Biology: chapter 5" })).toBeVisible();
+  expect(screen.queryByText("Lisbon trip, May")).toBeNull();
 });
