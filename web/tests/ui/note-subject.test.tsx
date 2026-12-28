@@ -1,4 +1,8 @@
-import { fireEvent, render, screen, waitFor } from "@testing-library/react";
+import type { TiptapEditorHTMLElement } from "@tiptap/core";
+import type { NotesStore } from "../../src/domain/contracts";
+import type { NoteLinkService } from "../../src/links/contracts";
+import { NewNote } from "../../src/ui/NewNote";
+import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import type { LibrarySnapshot } from "../../src/library/contracts";
 import { NoteSubject } from "../../src/ui/NoteSubject";
@@ -80,4 +84,36 @@ it("prompts an unfiled draft and returns focus when the phone sheet closes", () 
   view.unmount();
   expect(document.activeElement).toBe(opener);
   opener.remove();
+});
+
+it("adds Sources after saving without disturbing the editor and inserts at the caret", async () => {
+  Object.defineProperty(Range.prototype, "getClientRects", { configurable: true, value: () => [] });
+  Object.defineProperty(Range.prototype, "getBoundingClientRect", { configurable: true, value: () => new DOMRect() });
+  const target = { kind: "note", accountId: crypto.randomUUID(), libraryEpoch: crypto.randomUUID(), noteId: "1" };
+  const token = { epoch: target.libraryEpoch, revision: 4 };
+  const service = {
+    admission: async () => ({ mode: "current" }), subscribe: () => vi.fn(), onInvalidate: () => vi.fn(),
+    reference: async () => ({ token, target }), resolve: async () => ({ status: "available", title: "Cell structure", target, token }),
+  } as unknown as NoteLinkService;
+  const update = vi.fn(async () => snapshot.notes[0]!);
+  const store = { create: async () => snapshot.notes[0], update } as unknown as NotesStore;
+  const { container } = render(<NewNote store={store} onBack={vi.fn()} onSaved={vi.fn()}
+    filing={{ snapshot: { ...snapshot, token }, library: { read: vi.fn(), setNoteSubject: vi.fn() },
+      disabled: false, onSaved: vi.fn() }} noteLinks={{ service, onOpen: vi.fn() }} />);
+  expect(screen.queryByLabelText("Sources")).toBeNull();
+  const node = container.querySelector<TiptapEditorHTMLElement>(".tiptap")!;
+  node.focus();
+  act(() => { node.editor!.chain().insertContent("AB").setTextSelection(2).run(); });
+  const trigger = await screen.findByLabelText("Sources");
+  expect(node).toHaveFocus();
+  expect(node.editor!.state.selection.from).toBe(2);
+  fireEvent.click(trigger);
+  expect(screen.getByLabelText("Search Biology")).toHaveFocus();
+  fireEvent.click(screen.getByText("Cell structure"));
+  await waitFor(() => expect(update).toHaveBeenCalled());
+  expect(node.editor!.getJSON().content?.[0]?.content).toMatchObject([
+    { text: "A" }, { type: "noteLink", attrs: { target } }, { text: "B" },
+  ]);
+  fireEvent.keyDown(screen.getByLabelText("Search Biology"), { key: "Escape" });
+  expect(trigger).toHaveFocus();
 });

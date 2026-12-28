@@ -39,9 +39,10 @@ function setup(n: number, long = false, topics = false) {
   }
   const save = vi.fn<QuizBuilderProps["onSave"]>().mockResolvedValue("saved");
   const close = vi.fn();
-  render(<QuizBuilder initialChoice={topics ? { kind: "topics", topicIds: ["Cells"] } : undefined}
-    library={library} study={study} now={now} random={() => 0} onSave={save} onClose={close} />);
-  return { save, close };
+  const view = () => <QuizBuilder initialChoice={topics ? { kind: "topics", topicIds: ["Cells"] } : undefined}
+    library={library} study={{ ...study }} now={now} random={() => 0} onSave={save} onClose={close} />;
+  const { rerender } = render(view());
+  return { save, close, study, refresh: () => rerender(view()) };
 }
 const click = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
 const type = (label: string, value: string) => fireEvent.change(screen.getByLabelText(label), { target: { value } });
@@ -121,14 +122,16 @@ it("keeps oversized cards out of questions and wrong answers", () => {
   click("Turn 3 cards into questions");
   expect(screen.getAllByText("Add wrong answers")).toHaveLength(3);
 });
-it("starts with the weak topic and scopes counts, questions and wrong answers to the current selection", () => {
+it("starts with the weak topic and scopes questions to selected topics and answers to the subject", () => {
   const { save } = setup(5, false, true);
   expect(screen.getByRole("checkbox", { name: "Cells" })).toBeChecked();
   expect(screen.queryByText("Algebra")).toBeNull();
   expect(screen.getByText("All cards (2)")).toHaveAttribute("aria-pressed", "true");
-  expect(screen.getByText("0 questions")).toBeVisible();
-  expect(screen.getByText(/Add wrong answers on/)).toBeVisible();
-  expect(screen.queryByText("Back 2")).toBeNull();
+  expect(screen.getByText("2 questions")).toBeVisible();
+  expect(screen.queryByText(/Not enough different/)).toBeNull();
+  expect(screen.getByText(/other cards in this subject/)).toBeVisible();
+  expect(screen.getByText("Back 2")).toBeVisible();
+  expect(screen.queryByText("Front 2")).toBeNull();
   fireEvent.click(screen.getByRole("checkbox", { name: "Genes" }));
   expect(screen.getByText("4 questions")).toBeVisible();
   click("Turn 4 cards into questions");
@@ -149,4 +152,21 @@ it("can switch to a different topic or the whole subject and resets on subject c
   type("Subject", "two");
   expect(screen.queryByText("Plants")).toBeNull();
   expect(screen.getByText("All cards (1)")).toBeVisible();
+});
+it("blocks a topic draft when a wrong answer from another topic changes or disappears", () => {
+  const { study, refresh } = setup(4, false, true);
+  click("Turn 2 cards into questions");
+  expect(screen.getAllByRole("article")).toHaveLength(2);
+  expect(screen.getAllByText(/Back 3/)).toHaveLength(2);
+  click("Continue with 2 questions");
+  const entry = study.entries[3]!;
+  if (entry.type !== "basic") throw Error("Expected basic card");
+  study.entries[3] = { ...entry, back: "Changed" };
+  refresh();
+  expect(screen.getByRole("alert")).toHaveTextContent("source cards changed");
+  expect(screen.queryByText("Save for later")).toBeNull();
+  study.entries[3] = entry;
+  study.cards.splice(3, 1);
+  refresh();
+  expect(screen.getByRole("alert")).toHaveTextContent("source cards changed");
 });

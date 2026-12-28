@@ -23,7 +23,7 @@ export type QuizBuilderProps = {
   onSave: (quiz: Quiz) => Promise<"saved" | "conflict" | "failed">;
 };
 
-const fold = (s: string) => s.trim().normalize().toLowerCase();
+const fold = (s: string) => s.trim().normalize().toUpperCase().toLowerCase();
 const distinctOptions = (options: string[]) => new Set(options.map(fold)).size === 4;
 function fits({ entry, card }: QuizCard) {
   const { front, back } = cardText(entry, card.key);
@@ -52,7 +52,7 @@ function Editor({ item, close, accept }: {
   const [options, setOptions] = useState(manual ? [text.back, "", "", ""] : item.options);
   const answer = manual ? 0 : item.answer;
   const valid = prompt.trim() && prompt.length <= 4000 && options.every(s => s.trim() && s.length <= 2000) &&
-    distinctOptions(options) && (!manual || new Set(options.map(s => s.trim().normalize().toUpperCase().toLowerCase())).size === 4);
+    distinctOptions(options);
   return <Dialog title={manual ? "Add wrong answers" : "Edit question"} onClose={close} className="qb-editor">
     <label>Question<textarea maxLength={4000} readOnly={manual} value={prompt} onChange={e => setPrompt(e.target.value)} /></label>
     {options.map((s, i) => <label key={i}>{i === answer ? "Right answer" : "Wrong answer " + (i < answer ? i + 1 : i)}
@@ -99,7 +99,7 @@ export function QuizBuilder({ library, study, now, random, initialSubjectId, ini
   const sources = useRef<QuizCard[]>([]);
   const undo = useRef<HTMLButtonElement>(null);
   const at = +now;
-  const { all, due, distinct, usable, counts } = useMemo(() => {
+  const { all, due, distinct, usable, counts, live } = useMemo(() => {
     const subjectCards = resolveQuizSource(library, study, subjectId,
       { kind: "cards", cardIds: study.cards.map(c => c.id) }).cards;
     const counts = new Map<string, number>();
@@ -110,20 +110,24 @@ export function QuizBuilder({ library, study, now, random, initialSubjectId, ini
     const includes = (c: QuizCard) => !ids || (c.topicId !== null && ids.has(c.topicId));
     const all = subjectCards.filter(includes);
     const due = resolveQuizSource(library, study, subjectId, { kind: "due", at: new Date(at) }).cards.filter(includes);
-    const usable = new Set(all.filter(fits).map(c => c.card.id));
-    const distinct = new Map<string, string>();
-    for (const { entry, card } of all) {
+    const usable = new Set(subjectCards.filter(fits).map(c => c.card.id));
+    const live = new Map(subjectCards.map(c => [c.card.id, c]));
+    const distinct = new Map<string, QuizCard>();
+    for (const c of subjectCards) {
+      const { entry, card } = c;
       if (!usable.has(card.id)) continue;
       const back = cardText(entry, card.key).back;
-      if (fold(back)) distinct.set(fold(back), back);
+      if (!distinct.has(fold(back))) distinct.set(fold(back), c);
       if (distinct.size === 4) break;
     }
-    return { all, due, distinct, usable, counts };
+    return { all, due, distinct, usable, counts, live };
   }, [library, study, subjectId, at, topicIds]);
-  const live = new Map(all.map(c => [c.card.id, c]));
   const stale = step > 0 && (!subject || epoch.current !== library.token.epoch || sources.current.some(c => {
     const current = live.get(c.card.id);
-    return !current || current.entry.id !== c.entry.id || current.topicId !== c.topicId ||
+    return !current || current.entry.id !== c.entry.id || current.card.key !== c.card.key ||
+      current.entry.revision !== c.entry.revision || current.card.revision !== c.card.revision ||
+      (current.entry !== c.entry && cardText(current.entry, current.card.key).back !== cardText(c.entry, c.card.key).back) ||
+      current.topicId !== c.topicId ||
       current.entry.source?.noteId !== c.entry.source?.noteId;
   }));
   const cards = scope === "due" ? due : all;
@@ -156,9 +160,8 @@ export function QuizBuilder({ library, study, now, random, initialSubjectId, ini
     const generated: QuizQuestion[] = [];
     const missing: QuizCard[] = [];
     epoch.current = library.token.epoch;
-    sources.current = all;
+    const usedSources = new Set(ordered);
     // Four distinct backs suffice even when one matches the target. Preserve topic preference.
-    const global = new Map<string, QuizCard>();
     const topics = new Map<string | null, Map<string, QuizCard>>();
     for (const c of all) {
       if (!usable.has(c.card.id)) continue;
@@ -166,14 +169,21 @@ export function QuizBuilder({ library, study, now, random, initialSubjectId, ini
       topics.set(c.topicId, group);
       const key = fold(cardText(c.entry, c.card.key).back);
       if (key && group.size < 4 && !group.has(key)) group.set(key, c);
-      if (key && global.size < 4 && !global.has(key)) global.set(key, c);
     }
     for (const c of ordered) {
-      const answers = [...topics.get(c.topicId)!.values(), ...global.values()];
+      const local = topics.get(c.topicId)!;
+      const answers = [...local.values(), ...distinct.values()];
       const result = ready && questionFromCard(c, c.card.id, level(c), { cards: answers }, random);
-      if (result && result.ok && distinctOptions(result.question.options)) generated.push(result.question);
-      else if (chosen.has(c.card.id)) missing.push(c);
+      if (result && result.ok && distinctOptions(result.question.options)) {
+        generated.push(result.question);
+        result.question.options.forEach((option, index) => {
+          if (index === result.question.answer) return;
+          const key = fold(option);
+          usedSources.add(local.get(key) ?? distinct.get(key)!);
+        });
+      } else if (chosen.has(c.card.id)) missing.push(c);
     }
+    sources.current = [...usedSources];
     setPool(generated);
     setHistory([{ questions: generated.filter(q => chosen.has(q.id)), pending: missing }]);
     quizId.current = crypto.randomUUID();
@@ -270,7 +280,7 @@ export function QuizBuilder({ library, study, now, random, initialSubjectId, ini
           <div className="qb-grid"><div className="qb-card">Flashcard<b>{sample.front}</b>{sample.back}</div>
             <div className="qb-card">Multiple choice question<b>{sample.front}</b>
               <span className="qb-right">{sample.back}<small>From the back of your card</small></span>
-              {[...distinct.values()].filter(s => fold(s) !== fold(sample.back)).slice(0, 3).map(s =>
+              {[...distinct.values()].map(c => cardText(c.entry, c.card.key).back).filter(s => fold(s) !== fold(sample.back)).slice(0, 3).map(s =>
                 <span key={s}>{s}</span>)}
             </div></div></>}
         <h5>Cards to use</h5>
@@ -347,9 +357,8 @@ export function QuizBuilder({ library, study, now, random, initialSubjectId, ini
         </div>
       </fieldset>}
     </div>
-    <footer><span role="status">{status || [topicIds
-      ? "Wrong answers come from other cards in the selected topics. You can change them."
-      : "Wrong answers come from other cards in this subject. You can change them.",
+    <footer><span role="status">{status || [
+      "Wrong answers come from other cards in this subject. You can change them.",
       "Nothing is saved until you finish."][step]}</span>
       {!step && <button className="primary" disabled={!selected.length} onClick={build}>Turn {count(selected.length, "card")} into questions</button>}
       {!stale && step === 1 && <button className="primary" disabled={!questions.length} onClick={() => go(2)}>Continue with {size}</button>}
