@@ -396,7 +396,7 @@ dialog.workspace-search::backdrop { background: rgba(0, 0, 0, .16); }
 :root[data-theme="dark"] dialog.workspace-search::backdrop,
 :root[data-theme="dim"] dialog.workspace-search::backdrop { background: rgba(0, 0, 0, .5); }
 dialog.workspace-search > h2 { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
-.workspace-search .search-active-announcement { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+:is(.workspace-search, .subject-search) .search-active-announcement { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 .workspace-search .search-heading { padding: 12px 14px 0; }
 .workspace-search .search-heading h1 { font-size: 15px; }
 .workspace-search .search-content { padding: 0; gap: 4px; }

@@ -39,6 +39,14 @@
 .qb footer { justify-content:space-between; gap:12px; padding:12px 28px; border-top:1px solid var(--line) }
 .qb footer span { color:var(--t3); flex:1 }
 .qb-editor { max-height:90dvh; overflow:auto }
+.qb-editor .qb-topic {
+  display:grid; grid-template-columns:auto minmax(0,1fr) auto; align-items:center;
+  gap:10px; min-height:46px; border-top:1px solid var(--line); overflow-wrap:anywhere;
+}
+.subject-dialog.qb-editor .qb-topic input[type="checkbox"] {
+  width:15px; height:15px; padding:0; margin:0; accent-color:var(--t1);
+}
+.qb-editor .qb-topic input:focus-visible { outline:2px solid var(--t1); outline-offset:2px }
 .qb-editor textarea { resize:vertical }
 @media (max-width:650px) {
   .qb header { padding:4px 20px 8px }

@@ -1,4 +1,4 @@
-import { useMemo, useState, type ReactNode } from "react";
+import { useMemo, useState, type ReactNode, type Ref } from "react";
 import { studyProgress, type ProgressInput } from "../quiz/progress";
 import type { QuizChoice } from "../quiz/source";
 import { studyDay } from "../study/scheduler";
@@ -12,6 +12,8 @@ export type StudyHomeProps = ProgressInput & {
   subjectId?: string | null;
   timeZone: string;
   cards?: ReactNode;
+  headingRef?: Ref<HTMLHeadingElement>;
+  onNewDeck?: () => void;
   onSubject?: (id: string | null) => void;
   onStudyCards?: (id: string | null, cardIds: string[]) => void;
   onMakeQuiz?: (id: string | null, choice?: QuizChoice) => void;
@@ -73,8 +75,10 @@ export function StudyHome(p: StudyHomeProps) {
   const tabs = ["Today", ...(p.cards != null ? ["Cards"] : []), "Quizzes", "History"];
   const active = tabs.includes(tab) ? tab : "Today";
   const filter = single?.byTopic.find(t => t.id === topic)?.id;
-  const make = p.onMakeQuiz && <button className="sh-main" onClick={() => p.onMakeQuiz?.(id)}><Plus/>Make a quiz</button>;
+  const quizSubject = groups.find(g => g.cards.length)?.subject.id;
+  const make = quizSubject && p.onMakeQuiz && <button className="sh-main" onClick={() => p.onMakeQuiz?.(quizSubject)}><Plus/>Make a quiz</button>;
   const canExam = groups.some(g => g.rows.reduce((n,r) => n + r.quiz.questions.length, 0) >= 3);
+  const exam = active === "Quizzes" && canExam && p.onNewExam && <button onClick={() => p.onNewExam?.(id)}>New mock exam</button>;
   const suggested = groups.some(g => g.outstanding.length || g.repeated.length);
   const empty = groups.every(g => !g.cards.length && !g.rows.length && !g.results.length);
 
@@ -105,16 +109,13 @@ export function StudyHome(p: StudyHomeProps) {
   if (p.loading) return <div role="status">Loading Study…</div>;
   if (!subjects.length) return <div role="status">No subjects yet.</div>;
   return <section className="study-home" aria-label="Study">
-    <header><h2>Study</h2>
+    <header><h1 ref={p.headingRef}>Study</h1>
       <select data-color={single?.subject.color} aria-label="Subject" value={id ?? ""} disabled={p.subjectId !== undefined && !p.onSubject}
         onChange={e => { const next = e.target.value || null; pick(next); p.onSubject?.(next); setTopic(""); setSearch(""); }}>
         <option value="">All subjects</option>
         {subjects.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
       </select>
-      {groups.length > 0 && <div>
-        {active === "Quizzes" && canExam && p.onNewExam && <button onClick={() => p.onNewExam?.(id)}>New mock exam</button>}
-        {make}
-      </div>}
+      {(make || exam) && <div>{exam}{make}</div>}
     </header>
     <nav aria-label="Study">{tabs.map(t => <button key={t} aria-pressed={active === t}
       onClick={() => { switchTab(t); setTopic(""); setSearch(""); }}>{t}</button>)}</nav>
@@ -155,7 +156,8 @@ export function StudyHome(p: StudyHomeProps) {
         <div className="sh-hero" role="status">{empty ? <>
           <b>Nothing to study yet</b>
           {!!notes && <>You have {count(notes,"note")} in {count(groups.length,"subject")}.</>}
-          {make && <>You check every question before it is saved.<div>{make}</div></>}
+          <span>You can turn cards made from a note filed in a subject into a quiz.</span>
+          {p.onNewDeck && <div><button className="sh-main" onClick={p.onNewDeck}><Plus/>New deck</button></div>}
         </> : <>
           <b>{count(due.length,"card")} due today</b>
           {(single ? single.byTopic.filter(t => t.due).map(t => t.name + " " + t.due)

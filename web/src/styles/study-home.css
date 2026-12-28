@@ -6,7 +6,8 @@
   }
   & > header { gap: 12px; padding: 12px 22px 10px; }
   & > header > div { margin-left: auto; }
-  & h2 { font-size: 14.5px; margin: 0; font-weight: 500; }
+  & > header > select { width: auto; max-width: 50%; text-overflow: ellipsis; }
+  & > header > h1 { font-size: 14.5px; margin: 0; font-weight: 500; }
   & > nav { gap: 2px; padding: 0 28px 8px; border-bottom: 1px solid var(--line); }
   & > :where(header, nav, .sh-body) :is(button, select, input) {
     display: inline-flex; gap: 6px; align-items: center; max-width: 100%; min-height: 30px;
@@ -36,8 +37,10 @@
   & .sh-body svg[role=img] { display: block; width: 100%; max-width: 480px; fill: var(--t1); font-size: 11px; }
   & .sh-tools { margin-bottom: 12px; }
   @media (max-width: 760px) {
-    & > header { padding: 0 16px 6px; gap: 10px; }
-    & h2 { font-size: 24px; padding: 8px 4px; letter-spacing: -.02em; }
+    & > header { padding: 0 16px 6px; gap: 6px 10px; justify-content: space-between; }
+    & > header > div { flex-basis: 100%; gap: 6px; }
+    & > header > div button { flex: 1; min-height: 44px; justify-content: center; }
+    & > header > h1 { font-size: 24px; padding: 8px 4px; letter-spacing: -.02em; }
     & > nav { padding: 0 16px 8px; }
     & > nav button, & > header select { min-height: 40px; }
     & .sh-body { padding: 14px 16px 22px; }

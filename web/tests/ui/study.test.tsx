@@ -1041,8 +1041,8 @@ describe("local Study", () => {
   async function press(...names: (string | RegExp)[]) {
     for (const name of names) fireEvent.click((await screen.findAllByRole("button", { name }))[0]!);
   }
-  async function quizWorkspace(subjects = true, exam = false) {
-    const { notes, session, note } = studyWorkspace();
+  async function quizWorkspace(subjects = true, exam = false, cards: "single" | "mixed" | "empty" = "single") {
+    const { notes, session, note, store } = studyWorkspace();
     const subjectId = crypto.randomUUID(), stamp = new Date(note.createdAt).toISOString();
     let snapshot: LibrarySnapshot = {
       token: { epoch: crypto.randomUUID(), revision: 1 }, notes: [note], tags: [], metadata: [],
@@ -1051,6 +1051,22 @@ describe("local Study", () => {
         order: 0, revision: 1, examDate: null, createdAt: stamp, updatedAt: stamp }] : [],
       memberships: subjects ? [{ subjectId, noteId: note.id, topicId: null }] : [],
     };
+    if (cards === "empty") vi.mocked(openCollectionsStore).mockResolvedValue(memoryStore().store);
+    if (cards === "mixed") {
+      const other = { ...note, id: crypto.randomUUID(), title: "Numbers" };
+      const maths = { ...snapshot.subjects[0]!, id: crypto.randomUUID(), name: "Maths" };
+      snapshot.notes.push(other);
+      snapshot.subjects.push(maths);
+      snapshot.memberships.push({ noteId: other.id, subjectId: maths.id, topicId: null });
+      await store.update(await store.read(), current => {
+        const entry = current.study.entries[0]!;
+        for (const source of [{ ...entry.source!, noteId: other.id }, null]) {
+          current.study = saveEntry(current.study, { ...entry, id: crypto.randomUUID(),
+            type: "basic", back: "Answer", source, front: source ? "Maths question" : "Unfiled question" }, new Date());
+        }
+        return current;
+      });
+    }
     if (exam) snapshot.quizzes.push({ id: crypto.randomUUID(), title: "Bank", revision: 1, subjectId,
       createdAt: stamp, updatedAt: stamp, kind: "quiz", timer: { mode: "off" }, reveal: "each",
       questions: ["One", "Two", "Three"].map(prompt => ({ id: prompt, prompt, topicId: null, level: 1,
@@ -1145,6 +1161,47 @@ describe("local Study", () => {
     expect(screen.getByRole("timer")).toBeVisible();
     await press("Leave");
     await screen.findByText("Continue");
+  });
+  it("reviews only Today’s cards and returns to the same subject", async () => {
+    await quizWorkspace(true, false, "mixed");
+    await press("Study 2 cards");
+    expect(screen.getByText("1 of 2")).toBeVisible();
+    await press("End session", "Cards");
+    expect(screen.getAllByRole("heading", { name: "Study" })).toHaveLength(1);
+    await press("Today");
+    await userEvent.selectOptions(screen.getByLabelText("Subject"), "Maths");
+    await press("Study 1 card");
+    expect(screen.getByText("1 of 1")).toBeVisible();
+    expect(screen.getByRole("region", { name: "Card content" })).toHaveTextContent("Maths question");
+    await press("End session");
+    expect(screen.getByLabelText("Subject")).toHaveDisplayValue("Maths");
+    expect(screen.getByRole("button", { name: "Today" })).toHaveFocus();
+    await press("Quiz me on these");
+    expect(await screen.findByRole("checkbox", { name: /Maths question/ })).toBeChecked();
+    expect(screen.getAllByRole("checkbox")).toHaveLength(1);
+  });
+  it("finishes Today without offering cards outside the selection", async () => {
+    await quizWorkspace(true, false, "mixed");
+    await userEvent.selectOptions(await screen.findByLabelText("Subject"), "Science");
+    await press("Study 1 card");
+    await revealAnswer();
+    await press(/^Good/);
+    await screen.findByText(/Graded Good/);
+    await finishMotion("confirmed-exit", "study-card-out");
+    expect(screen.queryByText("Study more")).toBeNull();
+    await press("Done");
+    expect(screen.getByText("0 cards due today")).toBeVisible();
+    expect(screen.getByLabelText("Subject")).toHaveDisplayValue("Science");
+  });
+  it("offers one working deck action before there are cards to quiz", async () => {
+    await quizWorkspace(true, false, "empty");
+    await screen.findByText("Nothing to study yet");
+    expect(screen.queryByText("Make a quiz")).toBeNull();
+    expect(screen.getByText(/note filed in a subject/)).toBeVisible();
+    fireEvent.click(screen.getByRole("button", { name: "New deck" }));
+    fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Cells" } });
+    await press("Create deck");
+    expect(await screen.findByRole("heading", { name: "Cells" })).toBeVisible();
   });
   it("opens the original review directly without subjects", async () => {
     await quizWorkspace(false);
