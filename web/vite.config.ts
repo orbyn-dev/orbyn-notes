@@ -3,8 +3,9 @@ import react from "@vitejs/plugin-react";
 import { createHash } from "node:crypto";
 import type { Plugin } from "vite";
 import { engineNotices } from "./scripts/engine-notices.ts";
-import { chunkFileNames, pdfAssets } from "./scripts/pdf-assets.ts";
+import { chunkFileNames, files, pdfAssets, pdfRoot } from "./scripts/pdf-assets.ts";
 import { serviceWorkerSource } from "./src/ui/offline.ts";
+const workers = new Set<string>();
 const output = { chunkFileNames, entryFileNames: chunkFileNames };
 
 function offlineShell(): Plugin {
@@ -15,7 +16,7 @@ function offlineShell(): Plugin {
     configResolved(config) {
       base = config.base;
     },
-    generateBundle(_options, bundle) {
+    async generateBundle(_options, bundle) {
       if (!base.startsWith("/") || !base.endsWith("/"))
         throw new Error(
           "Offline shell requires an absolute path base ending in /.",
@@ -39,13 +40,19 @@ function offlineShell(): Plugin {
           throw new Error("PDF code must be dynamically imported.");
         for (const dependency of file.imports) eager.add(dependency);
       }
+      const data = await files();
       const install: string[] = [];
       const lazy: string[] = [];
       const hash = createHash("sha256");
       for (const name of names) {
         const file = bundle[name]!;
-        const pdf =
-          name.startsWith("pdfjs/") || name.startsWith("assets/pdfjs/");
+        const pdf = name.startsWith("pdfjs/") || name.startsWith("assets/pdfjs/");
+        if (file.type === "chunk") {
+          if (pdf !== chunkFileNames(file).startsWith("assets/pdfjs/") ||
+              (pdf && file.imports.some(id => !id.startsWith("assets/pdfjs/"))))
+            throw new Error("Invalid PDF chunk: " + name);
+        } else if (pdf && !data.has(name) && !workers.has(name))
+          throw new Error("Unexpected lazy asset: " + name);
         (pdf ? lazy : install).push(base + name);
         hash.update(name);
         hash.update(file.type === "chunk" ? file.code : file.source);
@@ -66,10 +73,19 @@ function offlineShell(): Plugin {
   };
 }
 export default defineConfig({
+  define: { __PDF_ROOT__: JSON.stringify(pdfRoot) },
   plugins: [react(), engineNotices(), pdfAssets(), offlineShell()],
   build: { rolldownOptions: { output } },
   worker: {
     format: "es",
+    plugins: () => [{
+      name: "pdf-worker-files",
+      generateBundle(_, bundle) {
+        for (const file of Object.values(bundle))
+          if (file.type === "chunk" && chunkFileNames(file).startsWith("assets/pdfjs/"))
+            workers.add(file.fileName);
+      },
+    }],
     rolldownOptions: { output },
   },
   test: {

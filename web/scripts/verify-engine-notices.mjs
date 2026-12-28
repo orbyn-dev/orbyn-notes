@@ -55,6 +55,7 @@ assert.ok(
 const source = new URL("node_modules/pdfjs-dist/", root);
 const pkg = JSON.parse(await readFile(new URL("package.json", source), "utf8"));
 assert.ok(notices.includes(`pdfjs-dist ${pkg.version}\nLicense: Apache-2.0`));
+const pdfRoot = "pdfjs/" + pkg.version + "/";
 const expected = ["LICENSE"];
 for (const dir of ["cmaps", "standard_fonts", "iccs", "wasm"]) {
   for (const name of await readdir(new URL(dir + "/", source))) {
@@ -63,7 +64,7 @@ for (const dir of ["cmaps", "standard_fonts", "iccs", "wasm"]) {
 }
 const references = new Set(notices.split(/\s+/));
 for (const path of expected) {
-  const emitted = "pdfjs/" + path;
+  const emitted = pdfRoot + path;
   if (path.includes("LICENSE")) assert.ok(references.has(emitted), emitted);
   assert.deepEqual(
     await readFile(new URL(emitted, dist)),
@@ -79,7 +80,7 @@ const chunks = assets.includes("pdfjs")
 assert.deepEqual(
   lazy.sort(),
   [
-    ...expected.map((path) => "pdfjs/" + path),
+    ...expected.map((path) => pdfRoot + path),
     ...chunks.map((name) => "assets/pdfjs/" + name),
   ].sort(),
   "Expected only PDF resources and chunks on demand",

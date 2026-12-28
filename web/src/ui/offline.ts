@@ -21,7 +21,8 @@ self.addEventListener('fetch',event=>{
     const cached=await cache.match(navigation?ROOT+'index.html':path);
     if(cached)return cached;
     const response=await fetch(request);
-    if(lazy&&response.status===200&&!response.redirected&&response.url===url.href){
+    if(lazy&&response.status===200&&!response.redirected&&response.url===url.href&&
+       !response.headers.get('content-type')?.toLowerCase().includes('text/html')){
       event.waitUntil(cache.put(path,response.clone()).catch(()=>{}));
     }
     return response;
