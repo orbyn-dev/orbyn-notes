@@ -426,3 +426,24 @@ it("keeps paging focus on the stable current-group range, never stealing focus a
   );
   expect(input).toHaveFocus();
 });
+
+it("keeps results hidden until the ready search matches the open subject", () => {
+  const prototype = HTMLDialogElement.prototype;
+  const original = { showModal: prototype.showModal, close: prototype.close };
+  prototype.showModal = function () { this.setAttribute("open", ""); };
+  prototype.close = function () { this.removeAttribute("open"); };
+  const subject = { id: "biology", name: "Biology", onClose: vi.fn() };
+  const view = render(<SearchView {...props()} subject={subject} />);
+  try {
+    expect(screen.queryByText("Actual original match")).toBeNull();
+    expect(screen.queryByRole("button", { name: /Lisbon/ })).toBeNull();
+    view.rerender(<SearchView {...props(ready({ subjectId: subject.id }))} subject={subject} />);
+    expect(screen.getByRole("button", { name: /Lisbon/ })).toBeTruthy();
+    expect(screen.queryByText("Clips")).toBeNull();
+    fireEvent.keyDown(screen.getByRole("textbox", { name: "Search Biology" }), { key: "Escape" });
+    expect(subject.onClose).toHaveBeenCalledOnce();
+  } finally {
+    view.unmount();
+    Object.assign(prototype, original);
+  }
+});

@@ -14,6 +14,7 @@ export type SearchVersions = Readonly<{
   collections: Readonly<{ epoch: string; revision: number }>;
 }>;
 export type SearchNoteView = Readonly<{
+  topicName?: string;
   id: string;
   revision: number;
   title: string;
