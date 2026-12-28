@@ -509,7 +509,9 @@ export function EditorFormatting({
         .split("\n")
         .map(
           (line) =>
-            prefix +
+            (command === "taskList" && /^[-*] \[[xX]\] /.test(line)
+              ? "- [x] "
+              : prefix) +
             line.replace(/^(?:#{1,6} |[-*] \[[ xX]\] |[-*] |\d+\. |> )/, ""),
         )
         .join("\n");
