@@ -139,6 +139,12 @@ sessions or generated exports. New workers wait for old windows to close rather
 than replacing a running editor. IndexedDB schema changes require separate
 compatibility review; changing the shell cache does not migrate user data.
 
+The planned PDF reader loads its code and module worker on demand. Vite
+identifies their chunks by module ID before workers become build assets.
+The same shell cache stores only explicitly listed reader files on first
+successful use. Offline reading may need a previously unused font, CMap,
+colour profile or decoder. PDF document bytes stay outside this cache.
+
 ## Library and local collections
 
 The Notes store optionally supports atomic creation batches of up to ten notes.

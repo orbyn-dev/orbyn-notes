@@ -2335,3 +2335,19 @@ THE SOFTWARE.
 
 
 ---
+
+pdfjs-dist 6.5.438
+License: Apache-2.0
+Source: https://github.com/mozilla/pdf.js.git
+
+See pdfjs/LICENSE for the licence text. Bundled asset licences:
+Adobe CMaps: pdfjs/cmaps/LICENSE
+ICC profile (CC0 1.0): pdfjs/iccs/LICENSE
+Foxit fonts: pdfjs/standard_fonts/LICENSE_FOXIT
+Liberation fonts: pdfjs/standard_fonts/LICENSE_LIBERATION
+JBIG2: pdfjs/wasm/LICENSE_JBIG2 and pdfjs/wasm/LICENSE_PDFJS_JBIG2
+OpenJPEG: pdfjs/wasm/LICENSE_OPENJPEG and pdfjs/wasm/LICENSE_PDFJS_OPENJPEG
+QCMS: pdfjs/wasm/LICENSE_QCMS and pdfjs/wasm/LICENSE_PDFJS_QCMS
+
+
+---
