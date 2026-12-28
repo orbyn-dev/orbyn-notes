@@ -317,6 +317,8 @@ export async function openNotesStore(
       const locks = globalThis.navigator?.locks;
       if (!locks) return;
       await locks.request(fileLock, { mode: "exclusive", signal: session.signal }, async () => {
+        // Most libraries have no PDFs. Do not unseal the library to find that out.
+        if (!(await ownerFileIds(owner)).length) return;
         const ids = await access({ project: ctx => {
           if (!ctx.library || ctx.library.epoch !== epoch) return null;
           // Validated v2 has no file references. Recheck under the lock in case it upgraded.
