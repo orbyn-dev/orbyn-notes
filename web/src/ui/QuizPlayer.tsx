@@ -1,3 +1,4 @@
+import { ClockBehindError } from "../data/stage";
 import { useEffect, useRef, useState } from "react";
 import { resumeAttempt, startAttempt, type QuizAction, type QuizSession } from "../quiz/attempt";
 import type { QuizAttempt } from "../quiz/contracts";
@@ -36,6 +37,7 @@ function Player(props: QuizPlayerProps) {
   const current = useRef(session);
   const stopped = useRef(false);
   const queue = useRef(Promise.resolve());
+  const [clockError, setClockError] = useState("");
   const [failed, setFailed] = useState<"progress" | "leave" | "score" | "conflict" | null>(null);
   const [discard, setDiscard] = useState<(() => void) | null>(null);
   const [leaving, setLeaving] = useState(false);
@@ -79,6 +81,7 @@ function Player(props: QuizPlayerProps) {
       setFailed(null);
       if (leave && !next.result) onLeave();
     }).catch(e => {
+      setClockError(e instanceof ClockBehindError ? e.message : "");
       stopped.current = ["attempt_conflict", "attempt_missing", "attempt_finished", "library_epoch_changed"].includes(e?.code);
       if (stopped.current && current.current?.paused) {
         current.current = current.current.step({ type: "resume" }, now()); setSession(current.current);
@@ -157,7 +160,7 @@ function Player(props: QuizPlayerProps) {
       This quiz changed in another window. Your answers here won’t be saved.
       <button onClick={onLeave}>Leave without saving</button>
     </div> : failed && !leaving && (!result || failed === "score") && <div role="alert" className="qp-row">
-      Couldn’t save {result ? "your score." : "your progress."}
+      {clockError || (result ? "Couldn’t save your score." : "Couldn’t save your progress.")}
       {failed === "progress" ? " You can keep going." : <>
         {failed === "leave" && " Your last answers may be lost."}
         <button onClick={() => persist(session, !result)}>Try again</button>

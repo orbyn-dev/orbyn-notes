@@ -1,3 +1,4 @@
+import { ClockBehindError } from "../data/stage";
 import { useRef, useState } from "react";
 import type { LibrarySnapshot, NotesLibrary } from "../library/contracts";
 import { ChevronDown, X } from "./icons";
@@ -47,8 +48,8 @@ function FilingControls(props: Props) {
       );
       props.onSaved(result.snapshot);
       setMessage("Saved");
-    } catch {
-      setMessage("Couldn’t save the subject or topic. Try again.");
+    } catch (error) {
+      setMessage(error instanceof ClockBehindError ? error.message : "Couldn’t save the subject or topic. Try again.");
     } finally {
       setBusy(false);
     }

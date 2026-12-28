@@ -1,3 +1,4 @@
+import { ClockBehindError } from "../data/stage";
 import type { AccountIdentity, NoteDocument } from "../domain/contracts";
 import { validateDocument } from "../domain/validation";
 import { lockVersion, onLock, requireSession } from "../account/session";
@@ -376,7 +377,7 @@ export async function openJournalVault(
         notify();
       } catch (cause) {
         if (generation === token && phase === "unlocked") {
-          error = conflict
+          error = cause instanceof ClockBehindError ? cause.message : conflict
             ? error
             : "journal_save_failed: Your Journal draft is still in this window. Try again.";
           notify();
@@ -439,7 +440,7 @@ export async function openJournalVault(
     } catch (cause) {
       if (generation === token) {
         if (!draft) phase = "locked";
-        error =
+        error = cause instanceof ClockBehindError ? cause.message :
           "journal_create_failed: Journal setup did not finish. Try again.";
         notify();
       }
