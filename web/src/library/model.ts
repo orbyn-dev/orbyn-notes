@@ -25,15 +25,55 @@ export function emptyLibrary(revision = 0): LibraryState {
     sourceReceipts: [],
   };
 }
-export function internTag(
+// A catalogue can hold two active labels that differ only by case (legacy
+// data). An incoming name then matches the EXACT label, so it keeps the tag it
+// names instead of being rewritten to another tag's casing. Ordinary saves
+// still normalise note tags through validateInput before reaching this match.
+function matchActiveTag(state: LibraryState, name: string): Tag | undefined {
+  const exact = state.tags.find(
+    (tag) => tag.state === "active" && tag.name === name,
+  );
+  if (exact) return exact;
+  const key = name.toLowerCase();
+  return state.tags.find(
+    (tag) => tag.state === "active" && tag.name.toLowerCase() === key,
+  );
+}
+function matchExactActiveTag(
+  state: LibraryState,
+  name: string,
+): Tag | undefined {
+  return state.tags.find((tag) => tag.state === "active" && tag.name === name);
+}
+/** Catalogue labels a tag list would resolve to, in order, without creating tags. */
+export function catalogueTagNames(
+  state: LibraryState,
+  names: string[],
+): string[] {
+  const seen = new Set<string>();
+  const labels: string[] = [];
+  for (const name of names) {
+    const tag = matchActiveTag(state, name);
+    // Existing tags keep their identity even when legacy data holds two tags
+    // that differ only by case; unmatched names would create one tag per
+    // lowercase key, with the first typed form winning.
+    const key = tag ? `tag:${tag.id}` : `name:${name.toLowerCase()}`;
+    if (seen.has(key)) continue;
+    seen.add(key);
+    labels.push(tag?.name ?? name);
+  }
+  return labels;
+}
+function internTagBy(
   state: LibraryState,
   name: string,
   now: string,
-  color: TagColor = null,
+  color: TagColor,
+  exact: boolean,
 ): Tag {
-  const existing = state.tags.find(
-    (tag) => tag.state === "active" && tag.name === name,
-  );
+  const existing = exact
+    ? matchExactActiveTag(state, name)
+    : matchActiveTag(state, name);
   if (existing) return existing;
   if (state.tags.length >= LIBRARY_LIMITS.tags)
     throw new LibraryCapacityError();
@@ -50,12 +90,19 @@ export function internTag(
   state.tags.push(tag);
   return tag;
 }
-export function syncMembership(
+export function internTag(
+  state: LibraryState,
+  name: string,
+  now: string,
+  color: TagColor = null,
+): Tag {
+  return internTagBy(state, name, now, color, false);
+}
+function writeMembership(
   state: LibraryState,
   note: Note,
-  now: string,
+  tagIds: string[],
 ): void {
-  const tagIds = note.tags.map((name) => internTag(state, name, now).id);
   const existing = state.noteMetadata.find((meta) => meta.noteId === note.id);
   if (existing) {
     if (JSON.stringify(existing.tagIds) !== JSON.stringify(tagIds)) {
@@ -70,13 +117,39 @@ export function syncMembership(
       tagIds,
     });
 }
+export function syncMembership(
+  state: LibraryState,
+  note: Note,
+  now: string,
+): void {
+  const seen = new Set<string>();
+  const tags: Tag[] = [];
+  for (const name of note.tags) {
+    const tag = internTag(state, name, now);
+    // Legacy notes can carry two labels that resolve to the same active tag.
+    if (seen.has(tag.id)) continue;
+    seen.add(tag.id);
+    tags.push(tag);
+  }
+  note.tags = tags.map((tag) => tag.name);
+  writeMembership(
+    state,
+    note,
+    tags.map((tag) => tag.id),
+  );
+}
 export function adoptLibrary(
   notes: Note[],
   original: unknown[],
   now: string,
 ): LibraryState {
   const state = emptyLibrary();
-  for (const note of notes) syncMembership(state, note, now);
+  for (const note of notes)
+    writeMembership(
+      state,
+      note,
+      note.tags.map((name) => internTagBy(state, name, now, null, true).id),
+    );
   for (const raw of original) {
     const note = raw as Note;
     if (new Set(note.tags).size !== note.tags.length)
@@ -275,7 +348,9 @@ export function renameTag(
   if (
     state.tags.some(
       (other) =>
-        other.id !== id && other.state === "active" && other.name === name,
+        other.id !== id &&
+        other.state === "active" &&
+        other.name.toLowerCase() === name.toLowerCase(),
     )
   )
     throw new Error(
