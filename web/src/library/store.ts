@@ -349,10 +349,11 @@ export async function openNotesStore(
             : SyncEngine.create(keys, record.accountId, record.deviceId);
           const envelope = readLibraryEnvelope(engine),
             header = envelope.value;
-          const rawVersion =
-            (header as { version?: unknown } | null)?.version ?? 2;
-          if (rawVersion !== 1 && rawVersion !== 2 && rawVersion !== 3)
+          const stored = (header as { version?: unknown } | null)?.version ?? 2;
+          if (stored !== 1 && stored !== 2 && stored !== 3 && stored !== 4)
             invalid();
+          // Version 4 is version 3 plus subjects: link owners see version 3.
+          const rawVersion = stored === 4 ? 3 : stored;
           const core = readCore(engine, rawVersion === 3 ? "notes" : "plain");
           const common = readLibraryCommon(header, core.notes);
           let library: LibraryState | null = null,
@@ -381,7 +382,7 @@ export async function openNotesStore(
           if (common) {
             if (common.version === 2) library = { ...common, version: 2 };
             else if (index.status === "valid")
-              library = { ...common, version: 3, noteLinks: index.rows };
+              library = { ...common, noteLinks: index.rows } as LibraryState;
             else recoveryCommon = common;
           }
           if (
@@ -505,7 +506,7 @@ export async function openNotesStore(
             if (ctx.library.version === 2 && ctx.legacyCertified) {
               ctx.library = { ...ctx.library, version: 3, noteLinks: [] };
             }
-            if (ctx.library.version === 3) {
+            if (ctx.library.version !== 2) {
               const rows = new Map(
                 ctx.library.noteLinks.map((row) => [row.noteId, row]),
               );
@@ -622,7 +623,7 @@ export async function openNotesStore(
               engine,
               ctx.notes,
               !options.erase && core.exists,
-              ctx.library!.version === 3 ? "notes" : "plain",
+              ctx.library!.version === 2 ? "plain" : "notes",
             );
           }
           if (
@@ -783,7 +784,7 @@ export async function openNotesStore(
       updatedAt: new Date().toISOString(),
     });
     checkedNote(ctx, id, expected, attempted);
-    const notesPolicy = library.version === 3 || ctx.legacyCertified;
+    const notesPolicy = library.version !== 2 || ctx.legacyCertified;
     if (notesPolicy) validateNotes([attempted], "notes");
     else {
       try {
@@ -829,7 +830,7 @@ export async function openNotesStore(
           )
         : 0;
       const graphUnits =
-        documentChanged && (library.version === 3 || ctx.legacyCertified)
+        documentChanged && (library.version !== 2 || ctx.legacyCertified)
           ? (JSON.stringify(current.document).length +
               JSON.stringify(attempted.document).length) *
             6
@@ -1682,11 +1683,11 @@ export async function openNotesStore(
             !sameOwnerState(current, command.certificate.snapshot)
           )
             throw new NoteLinkConflictError(linkToken(current));
-          const state = {
-            ...common,
-            version: 3 as const,
-            noteLinks: structuredClone(command.certificate.rows),
-          };
+          const noteLinks = structuredClone(command.certificate.rows);
+          const state =
+            common.version === 4
+              ? { ...common, noteLinks }
+              : { ...common, version: 3 as const, noteLinks };
           ctx.library = state;
           ctx.recoveryCommon = null;
           validateLinkRows(state.noteLinks, ctx.notes);

@@ -145,6 +145,8 @@ const a = note("A"),
     notes: [a, b],
     metadata: [],
     tags: [],
+    subjects: [],
+    memberships: [],
     preferences: { sort: "edited" },
   };
 const target = (noteId: string): NoteTarget => ({

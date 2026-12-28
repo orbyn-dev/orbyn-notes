@@ -54,6 +54,8 @@ const snapshot: LibrarySnapshot = {
   notes: [note],
   tags: [],
   metadata: [],
+  subjects: [],
+  memberships: [],
   preferences: { sort: "edited" },
 };
 function library(): NotesLibrary {

@@ -89,6 +89,8 @@ const snapshot: LibrarySnapshot = {
   metadata: [
     { noteId: note.id, pinned: false, tagIds: ["tag-1"], revision: 1 },
   ],
+  subjects: [],
+  memberships: [],
   preferences: { sort: "edited" },
 };
 const result: LibraryMutationResult = {
