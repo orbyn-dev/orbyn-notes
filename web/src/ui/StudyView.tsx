@@ -1,4 +1,13 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { StudyHome } from "./StudyHome";
+import { QuizBuilder } from "./QuizBuilder";
+import { QuizPlayer } from "./QuizPlayer";
+import { QuizScore } from "./QuizScore";
+import { LibraryCapacityError, LibraryConflictError, LibraryEpochError, type LibraryMutationResult,
+  type LibraryToken, type NotesLibrary, type LibrarySnapshot, type QuizInput, type SavedAttempt } from "../library/contracts";
+import { quizForAttempt, QuizStorageError } from "../library/quizzes";
+import type { Quiz, QuizAttempt, QuizOrigin } from "../quiz/contracts";
+import type { SettingsLeaveGuard } from "./studySettingsTypes";
+import { createContext, useContext, type ReactNode, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { useRouteHeading, type HeadingPresentation } from "./routeHeadingMotion";
 import { flushSync } from "react-dom";
 import { onLock, lockVersion } from "../account/session";
@@ -150,6 +159,7 @@ export function StudyView({
     expectedCollectionsEpoch: string,
   ) => Promise<CollectionsState>;
 }) {
+  const workspace = useContext(StudyLibrary);
   const headingLive = useRef(heading);
   headingLive.current = heading;
   const headingOwner = useRef({ store, accountId });
@@ -1095,7 +1105,7 @@ export function StudyView({
           state.preferences.dayStartHour,
         ));
 
-  return (
+  const review = (
     <section
       className={`study-view${coldLoading.entering ? " study-content-enter" : ""}`}
       aria-label="Study"
@@ -1854,6 +1864,9 @@ export function StudyView({
       )}
     </section>
   );
+  if (!workspace || openEntry || openCard || form || session || deckId || page !== "decks") return review;
+  return <StudyScreens key={workspace.snapshot.token.epoch} {...workspace} study={state} now={now}
+    cards={review} onOpenNote={onOpenNote}/>;
 }
 
 function Stat({ label, value }: { label: string; value: string | number }) {
@@ -2403,4 +2416,249 @@ function CsvExport({
       </div>
     </div>
   );
+}
+
+export const StudyLibrary = createContext<{
+  library: NotesLibrary;
+  snapshot: LibrarySnapshot;
+  accept: (snapshot: LibrarySnapshot) => void;
+} | null>(null);
+
+type StudyScreen =
+  | { kind: "build"; subjectId?: string }
+  | { kind: "exam"; subjectId: string }
+  | { kind: "delete"; quiz: Quiz }
+  | { kind: "play"; quiz: Quiz; saved?: SavedAttempt; retryOf?: QuizAttempt; key: string }
+  | { kind: "score"; quiz: Quiz; attempt: QuizAttempt };
+
+type StudyProps = NonNullable<React.ContextType<typeof StudyLibrary>> & {
+  study: StudyState; now: Date; cards: ReactNode; onOpenNote?: (id: string) => void;
+};
+
+// design: notes-subject-study/study-today-all
+function StudyScreens({ library, snapshot, accept, study, now, cards, onOpenNote }: StudyProps) {
+  const [screen, show] = useState<StudyScreen>();
+  const [passage, read] = useState("");
+  const [picked, select] = useState<string | null>(null);
+  const subjectId = snapshot.subjects.some(s => s.id === picked && s.state === "active") ? picked : null;
+  const [error, report] = useState("");
+  const [busy, setBusy] = useState(false);
+  const builder = useRef<SettingsLeaveGuard>(null);
+  const token = useRef(snapshot.token);
+  const pending = useRef<{ key: string; run: () => Promise<LibraryMutationResult> } | null>(null);
+  const { quizzes, attempts, subjects } = snapshot;
+  useLayoutEffect(() => {
+    if (snapshot.token.revision > token.current.revision) token.current = snapshot.token;
+  }, [snapshot]);
+  useLayoutEffect(() => {
+    const allowed = () => !busy && screen?.kind !== "play" && (builder.current?.canClose() ?? true);
+    const stop = registerCloseGuard(() => {
+      if (allowed()) return true;
+      if (screen?.kind === "build") builder.current?.requestLeave(close);
+      return false;
+    });
+    const warn = (e: BeforeUnloadEvent) => { if (!allowed()) { e.preventDefault(); e.returnValue = true; } };
+    window.addEventListener("beforeunload", warn);
+    return () => { stop(); window.removeEventListener("beforeunload", warn); };
+  }, [screen, busy]);
+
+  function close() {
+    pending.current = null;
+    show(undefined);
+    report("");
+    if (screen?.kind === "exam") return;
+    requestAnimationFrame(() => document.querySelector<HTMLElement>(".study-home nav button[aria-pressed=true]")?.focus());
+  }
+  // QuizPlayer serializes transitions. Resolve a lost acknowledgement before writing a later one.
+  async function write(key: string, mutation: (t: LibraryToken, op: string) => Promise<LibraryMutationResult>) {
+    async function commit() {
+      const operation = pending.current!;
+      try {
+        const { snapshot: next } = await trackOperation(operation.run);
+        pending.current = null;
+        if (next.token.revision >= token.current.revision) token.current = next.token;
+        accept(next);
+      } catch (e) {
+        if (e instanceof LibraryConflictError || e instanceof LibraryCapacityError ||
+            e instanceof LibraryEpochError || e instanceof QuizStorageError) pending.current = null;
+        if (e instanceof LibraryConflictError && e.current.token.epoch === token.current.epoch) {
+          if (e.current.token.revision > token.current.revision) token.current = e.current.token;
+          accept(e.current);
+        }
+        throw e;
+      }
+    }
+    if (pending.current) {
+      const previous = pending.current.key;
+      await commit();
+      if (previous === key) return;
+    }
+    const expected = token.current, op = crypto.randomUUID();
+    pending.current = { key, run: () => mutation(expected, op) };
+    await commit();
+  }
+  async function create(input: QuizInput) {
+    try {
+      await write(JSON.stringify(input), (t, op) => library.createQuiz(input, t, op));
+      return "saved" as const;
+    } catch (e) {
+      if (e instanceof LibraryConflictError || e instanceof LibraryEpochError) return "conflict" as const;
+      return "failed" as const;
+    }
+  }
+  function play(quiz: Quiz, saved?: SavedAttempt, retryOf?: QuizAttempt) {
+    pending.current = null;
+    show({ kind: "play", quiz, saved, retryOf, key: crypto.randomUUID() });
+  }
+  function open(id: string) {
+    const row = attempts.find(r => r.attempt.id === id)!;
+    const quiz = quizForAttempt(row);
+    if (row.attempt.finishedAt) show({ kind: "score", quiz, attempt: row.attempt });
+    else play(quiz, row);
+  }
+  if (screen?.kind === "build") return <QuizBuilder library={snapshot} study={study} now={now}
+    random={Math.random} initialSubjectId={screen.subjectId} leaveGuard={builder} onClose={close}
+    onSave={({ subjectId, title, questions, kind, timer, reveal }) => create({ subjectId, title, questions, kind, timer, reveal })}/>;
+  if (screen?.kind === "play" || screen?.kind === "score") {
+    const { quiz } = screen;
+    const subject = subjects.find(s => s.id === quiz.subjectId);
+    function source(origin: QuizOrigin) {
+      const entry = origin.kind === "card" ? study.entries.find(e => e.id === origin.entryId)?.source : null;
+      if (entry && "libraryEpoch" in entry && entry.libraryEpoch !== snapshot.token.epoch) return;
+      const id = origin.kind === "note" ? origin.noteId : entry?.noteId;
+      return id && snapshot.memberships.some(m => m.subjectId === quiz.subjectId && m.noteId === id)
+        && snapshot.notes.some(n => n.id === id && !n.trashedAt) ? id : undefined;
+    }
+    const context = { quiz, subjectName: subject?.name, onLeave: close,
+      topicNames: new Map(subject?.topics.map(t => [t.id, t.name])),
+      onOpenSource(origin: QuizOrigin) {
+        const id = source(origin);
+        if (id) onOpenNote?.(id);
+        else if (origin.kind === "note") read(origin.passage);
+        else report("This note is no longer available.");
+      },
+      onRetry(retry?: QuizAttempt) {
+        const current = quizzes.find(q => q.id === quiz.id);
+        if (!current || (retry && current.revision !== quiz.revision)) return report("The original quiz is unavailable.");
+        if (attempts.some(r => r.attempt.quizId === quiz.id && !r.attempt.finishedAt))
+          return report("Continue your unfinished attempt first.");
+        report("");
+        play(current, undefined, retry);
+      },
+    };
+    const save = (a: QuizAttempt, i: number) => write(JSON.stringify([a, i]), (t, op) => library.saveAttempt(a, i, t, op));
+    return <div className="qp" style={{ flex: 1 }}>
+      {error && <p role="status">{error}</p>}
+      {passage && <Dialog title="Saved passage" onClose={() => read("")}>
+        <blockquote>{passage}</blockquote><button onClick={() => read("")}>Close</button>
+      </Dialog>}
+      {screen.kind === "score" ? <QuizScore {...context} attempt={screen.attempt}/> :
+        <QuizPlayer {...context} key={screen.key} saved={screen.saved} retryOf={screen.retryOf}
+          now={Date.now} random={Math.random} onSave={save} onFinish={async attempt => {
+            await save(attempt, 0);
+            show({ kind: "score", quiz, attempt });
+          }}/>}
+    </div>;
+  }
+  const sizes = new Map<string, number>();
+  for (const q of quizzes) sizes.set(q.subjectId, (sizes.get(q.subjectId) ?? 0) + q.questions.length);
+  const eligible = [...sizes].find(([, n]) => n >= 3)?.[0];
+  const live = new Set(quizzes.map(q => q.id));
+  const orphaned = attempts.filter(r => !r.attempt.finishedAt && !live.has(r.attempt.quizId) &&
+    (!subjectId || r.quiz.subjectId === subjectId));
+  return <>
+    <StudyHome library={snapshot} study={study} now={now} timeZone={study.preferences.timezone}
+      quizzes={quizzes}
+      attempts={attempts.map(r => ({ ...r.attempt, subjectId: r.quiz.subjectId }))}
+      subjectId={subjectId} onSubject={select} cards={subjectId ? undefined : cards}
+      onMakeQuiz={id => show({ kind: "build", subjectId: id ?? undefined })}
+      onStart={id => play(quizzes.find(q => q.id === id)!)} onContinue={open} onReview={open}
+      onNewExam={id => show({ kind: "exam", subjectId: id ?? eligible! })}
+      onDeleteQuiz={id => show({ kind: "delete", quiz: quizzes.find(q => q.id === id)! })}/>
+    {orphaned.map(row => <div key={row.attempt.id} className="qp-row">
+      {subjects.find(s => s.id === row.quiz.subjectId)?.name} · {row.quiz.title}
+      <button onClick={() => open(row.attempt.id)}>Continue</button>
+    </div>)}
+    {screen?.kind === "delete" && <Dialog title="Delete quiz?" onClose={() => { if (!busy) close(); }}>
+      <p>{screen.quiz.title}</p>
+      {error && <p role="alert">{error}</p>}
+      <button disabled={busy} onClick={close}>Cancel</button>
+      <button className="danger" disabled={busy} onClick={async () => {
+        setBusy(true);
+        try { await write(screen.quiz.id, (t, op) => library.deleteQuiz(screen.quiz.id, t, op)); close(); }
+        catch { report("Couldn’t delete this quiz. Try again."); }
+        finally { setBusy(false); }
+      }}>Delete</button>
+    </Dialog>}
+    {screen?.kind === "exam" && <ExamSetup snapshot={snapshot} initial={screen.subjectId} busy={busy}
+      close={close} save={async input => {
+        setBusy(true);
+        const result = await create(input);
+        setBusy(false);
+        if (result === "saved") close();
+        return result;
+      }}/>}
+  </>;
+}
+
+// design: notes-subject-study/exam-setup
+// design: notes-subject-study/exam-setup-phone
+function ExamSetup({ snapshot, initial, busy, close, save }: {
+  snapshot: StudyProps["snapshot"]; initial: string; busy: boolean; close: () => void;
+  save: (input: QuizInput) => Promise<"saved" | "failed" | "conflict">;
+}) {
+  const [id, select] = useState(initial);
+  const [excluded, exclude] = useState<(string | null)[]>([]);
+  const [minutes, setMinutes] = useState(15);
+  const [count, setCount] = useState(100);
+  const [error, report] = useState("");
+  const subjects = snapshot.subjects.filter(s => s.state === "active");
+  const subject = subjects.find(s => s.id === id);
+  const rows = snapshot.quizzes.filter(q => q.subjectId === id)
+    .sort((a,b) => Number(a.kind === "exam") - Number(b.kind === "exam"));
+  const unique = new Map<string, Quiz["questions"][number]>();
+  for (const q of rows.flatMap(row => row.questions)) if (!unique.has(q.id)) unique.set(q.id, q);
+  const all = [...unique.values()];
+  const selected = all.filter(q => !excluded.includes(q.topicId));
+  const questions = selected.slice(0, count);
+  return <Dialog title="New mock exam" className="subject-dialog qb-editor" onClose={() => { if (!busy) close(); }}>
+    <form onSubmit={async e => {
+      e.preventDefault();
+      if (busy || !questions.length) return;
+      const result = await save({ title: "Mock exam", subjectId: id, questions, kind: "exam",
+        timer: { mode: "total", seconds: minutes * 60 }, reveal: "end" });
+      if (result !== "saved") report("Couldn’t save. Try again.");
+    }}>
+      <p>One clock, no hints, and answers only after you submit.</p>
+      <label>Subject<select disabled={busy} value={id} onChange={e => { select(e.target.value); exclude([]); setCount(100); }}>
+        {subjects.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
+      </select></label>
+      <div><span>Topics</span>
+        {[...new Set(all.map(q => q.topicId))].map(t => <label key={t ?? ""}
+          style={{ display: "flex", alignItems: "center", gap: 8, borderTop: "1px solid var(--line)" }}>
+          <input type="checkbox" disabled={busy} style={{ width: 15, accentColor: "var(--t1)" }}
+            checked={!excluded.includes(t)} onChange={e => {
+              exclude(e.target.checked ? excluded.filter(v => v !== t) : [...excluded, t]);
+              setCount(100);
+            }}/>
+          {subject?.topics.find(topic => topic.id === t)?.name ?? "No topic"}
+          <span style={{ marginLeft: "auto" }}>{countText(all.filter(q => q.topicId === t).length, "question")}</span>
+        </label>)}
+      </div>
+      <div><span>Questions</span><section className="qb-options" aria-label="Questions">
+        {[5,10,100].map(n => <button type="button" key={n} aria-pressed={n === count}
+          disabled={busy || (n !== 100 && n > selected.length)} onClick={() => setCount(n)}>
+          {n === 100 ? selected.length > 100 ? "100" : "All " + selected.length : n}
+        </button>)}
+      </section></div>
+      <label>Minutes<input type="number" disabled={busy} min={1} max={1440} required value={minutes || ""}
+        onChange={e => setMinutes(+e.target.value)}/></label>
+      <p role="status">{error || "Questions from earlier mock exams come last."}</p>
+      <footer>
+        <button type="button" disabled={busy} onClick={close}>Cancel</button>
+        <button className="subject-primary" disabled={busy || !questions.length || !Number.isInteger(minutes) ||
+          minutes < 1 || minutes > 1440}>Create exam</button>
+      </footer>
+    </form>
+  </Dialog>;
 }
