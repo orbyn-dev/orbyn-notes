@@ -8,7 +8,7 @@ beforeEach(() => {
   HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
   HTMLDialogElement.prototype.close = function () { this.removeAttribute("open"); };
 });
-function setup(n: number, long = false) {
+function setup(n: number, long = false, topics = false) {
   const now = new Date("2026-10-03T14:00Z"), time = now.toISOString();
   const study = emptyStudy();
   const library: LibrarySnapshot = {
@@ -32,9 +32,15 @@ function setup(n: number, long = false) {
   }
   if (n > 100) study.cards.push(study.cards.shift()!);
   study.cards.find(c => c.id === "0")!.schedule.state = "review";
+  if (topics) {
+    library.subjects[0]!.topics = ["Cells", "Genes", "Plants"].map(name => ({ id: name, name }));
+    library.subjects[1]!.topics = [{ id: "other", name: "Algebra" }];
+    library.memberships.forEach((m, i) => { m.topicId = i === n ? "other" : i < 2 ? "Cells" : i < 4 ? "Genes" : "Plants"; });
+  }
   const save = vi.fn<QuizBuilderProps["onSave"]>().mockResolvedValue("saved");
   const close = vi.fn();
-  render(<QuizBuilder library={library} study={study} now={now} random={() => 0} onSave={save} onClose={close} />);
+  render(<QuizBuilder initialChoice={topics ? { kind: "topics", topicIds: ["Cells"] } : undefined}
+    library={library} study={study} now={now} random={() => 0} onSave={save} onClose={close} />);
   return { save, close };
 }
 const click = (name: string | RegExp) => fireEvent.click(screen.getByRole("button", { name }));
@@ -114,4 +120,33 @@ it("keeps oversized cards out of questions and wrong answers", () => {
   expect(screen.getAllByText(/Needs editing/)).toHaveLength(2);
   click("Turn 3 cards into questions");
   expect(screen.getAllByText("Add wrong answers")).toHaveLength(3);
+});
+it("starts with the weak topic and scopes counts, questions and wrong answers to the current selection", () => {
+  const { save } = setup(5, false, true);
+  expect(screen.getByRole("checkbox", { name: "Cells" })).toBeChecked();
+  expect(screen.queryByText("Algebra")).toBeNull();
+  expect(screen.getByText("All cards (2)")).toHaveAttribute("aria-pressed", "true");
+  expect(screen.getByText("0 questions")).toBeVisible();
+  expect(screen.getByText(/Add wrong answers on/)).toBeVisible();
+  expect(screen.queryByText("Back 2")).toBeNull();
+  fireEvent.click(screen.getByRole("checkbox", { name: "Genes" }));
+  expect(screen.getByText("4 questions")).toBeVisible();
+  click("Turn 4 cards into questions");
+  click("Continue with 4 questions");
+  click("Save for later");
+  const questions = save.mock.calls[0]![0].questions;
+  expect(questions.map(q => q.topicId)).toEqual(["Cells", "Cells", "Genes", "Genes"]);
+  for (const q of questions) expect(q.options.sort()).toEqual(["Back 0", "Back 1", "Back 2", "Back 3"]);
+});
+it("can switch to a different topic or the whole subject and resets on subject change", () => {
+  setup(5, false, true);
+  for (const name of ["Cells", "Plants"]) fireEvent.click(screen.getByRole("checkbox", { name }));
+  expect(screen.getByText("Due now (0)")).toBeVisible();
+  expect(screen.getByLabelText(/Front 4/)).toBeChecked();
+  click("Flashcards");
+  expect(screen.getByText("All cards (5)")).toBeVisible();
+  click("Topics");
+  type("Subject", "two");
+  expect(screen.queryByText("Plants")).toBeNull();
+  expect(screen.getByText("All cards (1)")).toBeVisible();
 });
