@@ -95,6 +95,7 @@ beforeEach(async () => {
 afterEach(() => {
   for (const store of handles) store.close();
   handles.clear();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   lock();
 });
@@ -212,4 +213,48 @@ it("allows edits at 2,000 materials but rejects another create without a write",
   expect(store.persistence()).toEqual({ status: "ready" });
   const edit = await lib.updateMaterial(material!.id, { ...link, title: "New" }, snapshot.token, id());
   expect(edit.material?.title).toBe("New");
+});
+
+it("rejects stale note and link writes atomically until the clock catches up", async () => {
+  const store = await open(), lib = store.library;
+  const subject = await lib.createSubject(biology, await token(store), id());
+  const now = Date.now(), future = now + 72 * 3600_000;
+  const clock = vi.spyOn(Date, "now").mockReturnValue(future);
+  const note = await store.create(input);
+  const link = await lib.createMaterial({
+    kind: "link", title: "Reading", note: "", url: "https://example.test",
+    subjectId: subject.subject!.id, topicId: null,
+  }, await token(store), id());
+  const before = await read(store);
+  clock.mockReturnValue(now);
+  const behind = { code: "clock_behind" };
+  await expect(store.create({ ...input, tags: ["new"] })).rejects.toMatchObject(behind);
+  await expect(store.update(note.id, { title: "Edit" }, note.revision)).rejects.toMatchObject(behind);
+  await expect(lib.deleteMaterial(link.material!.id, before.token, id())).rejects.toMatchObject(behind);
+  expect(await read(store)).toEqual(before);
+  expect(await read(await open())).toEqual(before);
+  clock.mockReturnValue(future + 1);
+  await lib.deleteMaterial(link.material!.id, before.token, id());
+  expect(store.persistence().status).toBe("ready");
+  expect((await read(await open())).materials).toEqual([]);
+});
+
+it("accepts an hour of skew when the engine advances its clock", async () => {
+  const store = await open(), now = Date.now();
+  const clock = vi.spyOn(Date, "now").mockReturnValue(now + 3600_000);
+  const note = await store.create(input);
+  clock.mockReturnValue(now);
+  await store.update(note.id, { title: "Edit" }, note.revision);
+  expect((await read(await open())).notes).toMatchObject([{ title: "Edit" }]);
+});
+
+it("rolls back a newly staged core when only library metadata is ahead", async () => {
+  const now = Date.now();
+  const clock = vi.spyOn(Date, "now").mockReturnValue(now + 72 * 3600_000);
+  const store = await open();
+  const before = await readRecord<DeviceRecord>("devices", identity.email);
+  clock.mockReturnValue(now);
+  await expect(store.create(input)).rejects.toMatchObject({ code: "clock_behind" });
+  expect((await readRecord<DeviceRecord>("devices", identity.email))!.generation).toBe(before!.generation);
+  expect((await read(await open())).notes).toEqual([]);
 });

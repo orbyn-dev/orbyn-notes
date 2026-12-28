@@ -1,3 +1,4 @@
+import { stageChecked } from "../data/stage";
 import { SyncEngine } from "../data/engine";
 import { validateNotes } from "../domain/validation";
 import type { Note } from "../domain/contracts";
@@ -87,13 +88,14 @@ export function stageCore(
 ): void {
   validateNotes(notes, policy);
   if (!exists) engine.createZoneKey(CORE_ZONE);
-  engine.stage(
+  stageChecked(
+    engine,
     CORE_ZONE,
     "notes_library",
     CORE_RECORD,
-    JSON.stringify({
+    {
       notes: { value: notes, stamp: JSON.parse(engine.tick(Date.now())) },
-    }),
+    },
   );
 }
 export function stageLibrary(
@@ -105,12 +107,13 @@ export function stageLibrary(
 ): void {
   validateStagedLibrary(state, notes, quizzes);
   if (!exists) engine.createZoneKey(LIBRARY_ZONE);
-  engine.stage(
+  stageChecked(
+    engine,
     LIBRARY_ZONE,
     "notes_library_metadata",
     LIBRARY_RECORD,
-    JSON.stringify({
+    {
       library: { value: state, stamp: JSON.parse(engine.tick(Date.now())) },
-    }),
+    },
   );
 }

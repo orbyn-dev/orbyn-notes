@@ -1,3 +1,4 @@
+import { ClockBehindError } from "../data/stage";
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import { flushSync } from "react-dom";
 import type {
@@ -445,7 +446,11 @@ function LoadedStudySettings({
         revoke();
         return;
       }
-      if (error instanceof CollectionsRevisionConflictError) {
+      if (error instanceof ClockBehindError) {
+        attemptRef.current = null;
+        setPhase("failed");
+        setNotice(error.message);
+      } else if (error instanceof CollectionsRevisionConflictError) {
         attemptRef.current = null;
         setPhase("conflict");
         setNotice(

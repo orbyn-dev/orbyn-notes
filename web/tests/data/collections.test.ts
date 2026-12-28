@@ -1065,3 +1065,16 @@ describe("real WASM encrypted collections", () => {
     ).toThrow();
   });
 });
+
+it("keeps Study readable and retryable after a three-day clock correction", async () => {
+  const store = await open(), now = Date.now(), future = now + 72 * 3600_000;
+  const clock = vi.spyOn(Date, "now").mockReturnValue(future);
+  const saved = await store.update(await store.read(), deck);
+  clock.mockReturnValue(now);
+  await expect(store.update(saved, card)).rejects.toMatchObject({ code: "clock_behind" });
+  expect(await store.read()).toEqual(saved);
+  expect(await (await open()).read()).toEqual(saved);
+  clock.mockReturnValue(future + 1);
+  expect((await store.update(saved, card)).study.cards).toHaveLength(1);
+  expect(store.persistence().status).toBe("ready");
+});

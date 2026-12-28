@@ -1,3 +1,4 @@
+import { ClockBehindError } from "../data/stage";
 import { PlannerLinks, useEcosystemEnabled } from "../sync/Provider";
 import { useEffect, useRef, useState } from "react";
 import {
@@ -162,6 +163,7 @@ export function NewNote({
   });
   const ecosystem = useEcosystemEnabled();
   const [choice, setChoice] = useState(initialFiling);
+  const [filingError, setFilingError] = useState("");
   const [filingState, setFilingState] = useState<"draft" | "pending" | "failed" | "done">("draft");
   const firstSave = useRef(true);
   const pending = useRef(false);
@@ -188,6 +190,7 @@ export function NewNote({
       setFilingState("done");
     } catch (error) {
       if (error instanceof LibraryConflictError) receipt.current = null;
+      setFilingError(error instanceof ClockBehindError ? error.message : "");
       needsRetry.current = true;
       setFilingState("failed");
     } finally {
@@ -428,7 +431,7 @@ export function NewNote({
           : <NoteSubject snapshot={filing.snapshot} value={choice}
               disabled={filing.disabled || filingState !== "draft"} onChange={setChoice} />)}
         {filingState === "failed" && state.note && <div role="alert" className="banner">
-          Note saved. Couldn’t file it in the subject.
+          Note saved. Couldn’t file it in the subject. {filingError}
           {filing && <button disabled={filing.disabled} onClick={() => void file(state.note!)}>Retry filing</button>}
           <button onClick={() => { needsRetry.current = false; setFilingState("done"); }}>Dismiss</button>
         </div>}
