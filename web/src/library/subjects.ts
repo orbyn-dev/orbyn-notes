@@ -1,3 +1,4 @@
+import { detachNotes, touch } from "./materials";
 import type { Note } from "../domain/contracts";
 import {
   LibraryCapacityError,
@@ -11,6 +12,8 @@ import {
   type SubjectColor,
   type SubjectInput,
   type SubjectLibraryState,
+  type MaterialLibraryState,
+  type MaterialAction,
   type Topic,
 } from "./contracts";
 import {
@@ -132,13 +135,13 @@ export function validateSubjects(
 }
 
 type Result = LibraryOperationReceipt["result"];
-type SubjectContext = {
+export type SubjectContext = {
   notes: Note[];
   library: LibraryState | null;
   skipWrite: boolean;
 };
-type Command = (
-  kind: SubjectAction,
+export type Command = (
+  kind: SubjectAction | MaterialAction,
   args: unknown[],
   operationId: string,
   expected: LibraryToken,
@@ -147,9 +150,9 @@ type Command = (
 
 // The first subject is the only write that moves a library to version 4. Version
 // 2 documents were read under the plain policy, so they hold no note links.
-function upgrade(ctx: SubjectContext): SubjectLibraryState {
+function upgrade(ctx: SubjectContext): SubjectLibraryState | MaterialLibraryState {
   const state = ctx.library!;
-  if (state.version === 4) return state;
+  if ("subjects" in state) return state;
   const next: SubjectLibraryState = {
     ...state,
     version: 4,
@@ -160,9 +163,9 @@ function upgrade(ctx: SubjectContext): SubjectLibraryState {
   ctx.library = next;
   return next;
 }
-function activeSubject(ctx: SubjectContext, id: string) {
+export function activeSubject(ctx: SubjectContext, id: string) {
   const state = ctx.library!;
-  if (state.version === 4) {
+  if ("subjects" in state) {
     const subject = state.subjects.find(
       (row) => row.id === id && row.state === "active",
     );
@@ -170,18 +173,18 @@ function activeSubject(ctx: SubjectContext, id: string) {
   }
   throw new Error("subject_missing: This subject is unavailable.");
 }
-function findTopic(subject: Subject, id: string): Topic {
+export function findTopic(subject: Subject, id: string): Topic {
   const topic = subject.topics.find((row) => row.id === id);
   if (!topic) throw new Error("topic_missing: This topic is unavailable.");
   return topic;
 }
-function revise(subject: Subject): Result {
+function revise(subject: Subject) {
   subject.revision++;
   // A clock set backwards must not leave updatedAt before createdAt.
   subject.updatedAt = new Date(
     Math.max(Date.now(), Date.parse(subject.createdAt)),
   ).toISOString();
-  return { type: "subject", subjectId: subject.id, topicId: null };
+  return { type: "subject" as const, subjectId: subject.id, topicId: null };
 }
 function checkedName(value: unknown, kind: "subject" | "topic"): string {
   text(value, 100);
@@ -220,7 +223,7 @@ export function subjectResult(
   result: Result,
 ): { subject: Subject | null; topic: Topic | null } {
   const subject =
-    state.version === 4 && result.type === "subject"
+    "subjects" in state && result.type === "subject"
       ? state.subjects.find((row) => row.id === result.subjectId)
       : undefined;
   const topic =
@@ -304,7 +307,11 @@ export function subjectOperations(
           state.memberships = state.memberships.filter(
             (row) => row.subjectId !== id,
           );
-          return revise(subject);
+          const result = revise(subject);
+          if (state.version !== 5) return result;
+          const count = state.materials.length;
+          state.materials = state.materials.filter(m => m.subjectId !== id);
+          return { ...result, removedCount: count - state.materials.length };
         },
       );
     },
@@ -368,6 +375,12 @@ export function subjectOperations(
           const { state, subject } = activeSubject(ctx, subjectId);
           findTopic(subject, topicId);
           subject.topics = subject.topics.filter((row) => row.id !== topicId);
+          if (state.version === 5)
+            for (const m of state.materials)
+              if (m.topicId === topicId) {
+                m.topicId = null;
+                touch(m);
+              }
           for (const row of state.memberships)
             if (row.topicId === topicId) row.topicId = null;
           return revise(subject);
@@ -397,10 +410,11 @@ export function subjectOperations(
             if (target.topicId !== null) findTopic(subject, target.topicId);
           }
           const state = ctx.library!;
-          if (state.version === 4) {
+          if ("subjects" in state) {
             state.memberships = state.memberships.filter(
               (row) => row.noteId !== id,
             );
+            if (state.version === 5) detachNotes(state.materials, new Set([id]), target?.subjectId);
             if (target) state.memberships.push({ noteId: id, ...target });
           } else {
             // Versions 1–3 have nothing to clear, so no receipt remembers the operation ID.

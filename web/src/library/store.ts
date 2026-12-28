@@ -99,6 +99,7 @@ import {
   snapshot,
   syncMembership,
 } from "./model";
+import { materialOperations } from "./materials";
 import { subjectOperations, subjectResult } from "./subjects";
 import {
   adopt,
@@ -351,10 +352,10 @@ export async function openNotesStore(
           const envelope = readLibraryEnvelope(engine),
             header = envelope.value;
           const stored = (header as { version?: unknown } | null)?.version ?? 2;
-          if (stored !== 1 && stored !== 2 && stored !== 3 && stored !== 4)
+          if (stored !== 1 && stored !== 2 && stored !== 3 && stored !== 4 && stored !== 5)
             invalid();
-          // Version 4 is version 3 plus subjects: link owners see version 3.
-          const rawVersion = stored === 4 ? 3 : stored;
+          // Versions 4 and 5 retain the same link index: link owners see version 3.
+          const rawVersion = stored === 4 || stored === 5 ? 3 : stored;
           const core = readCore(engine, rawVersion === 3 ? "notes" : "plain");
           const common = readLibraryCommon(header, core.notes);
           let library: LibraryState | null = null,
@@ -931,8 +932,11 @@ export async function openNotesStore(
             )
           : null,
       ...subjectResult(state, r),
+      material: state.version === 5 && r.type === "material"
+        ? structuredClone(state.materials.find(m => m.id === r.materialId) ?? null)
+        : null,
       undo: canUndo ? structuredClone(r.type === "note" ? r.undo : null) : null,
-      removedCount: r.type === "empty-trash" ? r.removedCount : 0,
+      removedCount: "removedCount" in r ? r.removedCount ?? 0 : 0,
       replayed,
     };
   }
@@ -1272,6 +1276,7 @@ export async function openNotesStore(
       );
     },
     ...subjectOperations(command),
+    ...materialOperations(command),
     history: async (id) => {
       noteId(id);
       return access({
@@ -1688,7 +1693,7 @@ export async function openNotesStore(
             throw new NoteLinkConflictError(linkToken(current));
           const noteLinks = structuredClone(command.certificate.rows);
           const state =
-            common.version === 4
+            "subjects" in common
               ? { ...common, noteLinks }
               : { ...common, version: 3 as const, noteLinks };
           ctx.library = state;
