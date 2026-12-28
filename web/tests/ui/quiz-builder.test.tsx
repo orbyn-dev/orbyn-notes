@@ -8,7 +8,7 @@ beforeEach(() => {
   HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
   HTMLDialogElement.prototype.close = function () { this.removeAttribute("open"); };
 });
-function setup(n: number) {
+function setup(n: number, long = false) {
   const now = new Date("2026-10-03T14:00Z"), time = now.toISOString();
   const study = emptyStudy();
   const library: LibrarySnapshot = {
@@ -24,12 +24,14 @@ function setup(n: number) {
     library.memberships.push({ noteId: id, subjectId: i === n ? "two" : "one", topicId: null });
     library.notes.push({ id, title: id, tags: [], document: { type: "doc", content: [] },
       revision: 1, createdAt: time, updatedAt: time, trashedAt: null });
-    study.entries.push({ id, deckId: "deck", type: "basic", front: "Front " + id, back: "Back " + id,
+    study.entries.push({ id, deckId: "deck", type: "basic",
+      front: long && i === 1 ? "x".repeat(4001) : "Front " + id, back: long && i === 2 ? "y".repeat(2001) : "Back " + id,
       tags: [], revision: 1, source: { noteId: id, noteRevision: 1, quote: id } });
     study.cards.push({ id, entryId: id, key: "basic:forward", revision: 1,
       schedule: initialSchedule(new Date(+now + Number(i > 0))) });
   }
-  study.cards[0]!.schedule.state = "review";
+  if (n > 100) study.cards.push(study.cards.shift()!);
+  study.cards.find(c => c.id === "0")!.schedule.state = "review";
   const save = vi.fn<QuizBuilderProps["onSave"]>().mockResolvedValue("saved");
   const close = vi.fn();
   render(<QuizBuilder library={library} study={study} now={now} random={() => 0} onSave={save} onClose={close} />);
@@ -45,6 +47,10 @@ it("uses only subject answers and keeps an exam intact across a conflict and a r
   type("Quiz name", "Practice");
   click("Per question");
   click("Exam");
+  expect(screen.getByLabelText("Quiz name")).toHaveProperty("maxLength", 256);
+  type("Total minutes", "1441");
+  expect(screen.getByText(/1,440/)).toBeTruthy();
+  expect(screen.getByText("Save for later")).toHaveProperty("disabled", true);
   type("Total minutes", "3");
   click("Save for later");
   await screen.findByText(/Changes conflict/);
@@ -62,11 +68,13 @@ it("requires distinct manual answers, guards leaving and undoes removal after ed
   setup(3);
   click(/Turn 1/);
   click("Add wrong answers");
-  ["a", "b", " A "].forEach((s, i) => type("Wrong answer " + (i + 1), s));
+  ["é", "b", " E\u0301 "].forEach((s, i) => type("Wrong answer " + (i + 1), s));
   expect(screen.getByRole("button", { name: "Add question" }).hasAttribute("disabled")).toBe(true);
   type("Wrong answer 3", "c");
   click("Add question");
   click("Edit");
+  expect(screen.getByLabelText("Question")).toHaveProperty("maxLength", 4000);
+  expect(screen.getByLabelText("Right answer")).toHaveProperty("maxLength", 2000);
   type("Question", "Revised");
   click("Done");
   click("Back");
@@ -87,4 +95,23 @@ it("reorders all cards and swaps with a harder reserve from the same subject", (
   expect(second()).toContain("Front 3");
   click("Undo");
   expect(second()).toContain("Front 0");
+});
+it("prioritises due cards and allows swapping at the limit", () => {
+  setup(101);
+  click("All cards (101)");
+  const due = screen.getByLabelText(/Front 0/), reserve = screen.getByLabelText(/Front 100/);
+  expect(reserve).toHaveProperty("disabled", true);
+  fireEvent.click(due);
+  fireEvent.click(reserve);
+  click("Turn 100 cards into questions");
+  expect(screen.queryByText("Front 0")).toBeNull();
+  expect(screen.getByText("Front 100")).toBeTruthy();
+  expect(screen.getByText("Continue with 100 questions")).toBeTruthy();
+});
+it("keeps oversized cards out of questions and wrong answers", () => {
+  setup(5, true);
+  click("All cards (5)");
+  expect(screen.getAllByText(/Needs editing/)).toHaveLength(2);
+  click("Turn 3 cards into questions");
+  expect(screen.getAllByText("Add wrong answers")).toHaveLength(3);
 });

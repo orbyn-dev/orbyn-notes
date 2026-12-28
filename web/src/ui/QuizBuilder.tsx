@@ -22,7 +22,12 @@ export type QuizBuilderProps = {
   onSave: (quiz: Quiz) => Promise<"saved" | "conflict" | "failed">;
 };
 
-const fold = (s: string) => s.trim().normalize().toUpperCase().toLowerCase();
+const fold = (s: string) => s.trim().normalize().toLowerCase();
+const distinctOptions = (options: string[]) => new Set(options.map(fold)).size === 4;
+function fits({ entry, card }: QuizCard) {
+  const { front, back } = cardText(entry, card.key);
+  return front.trim() && back.trim() && front.length <= 4000 && back.length <= 2000;
+}
 const level = ({ card }: QuizCard) =>
   card.schedule.state === "review" ? 1 : card.schedule.state === "learning" ? 2 : 3;
 const count = (n: number, word: string) => n + " " + word + (n === 1 ? "" : "s");
@@ -45,11 +50,12 @@ function Editor({ item, close, accept }: {
   const [prompt, setPrompt] = useState(text.front);
   const [options, setOptions] = useState(manual ? [text.back, "", "", ""] : item.options);
   const answer = manual ? 0 : item.answer;
-  const valid = prompt.trim() && options.every(s => s.trim()) && new Set(options.map(fold)).size === 4;
+  const valid = prompt.trim() && prompt.length <= 4000 && options.every(s => s.trim() && s.length <= 2000) &&
+    distinctOptions(options) && (!manual || new Set(options.map(s => s.trim().normalize().toUpperCase().toLowerCase())).size === 4);
   return <Dialog title={manual ? "Add wrong answers" : "Edit question"} onClose={close} className="qb-editor">
-    <label>Question<textarea readOnly={manual} value={prompt} onChange={e => setPrompt(e.target.value)} /></label>
+    <label>Question<textarea maxLength={4000} readOnly={manual} value={prompt} onChange={e => setPrompt(e.target.value)} /></label>
     {options.map((s, i) => <label key={i}>{i === answer ? "Right answer" : "Wrong answer " + (i < answer ? i + 1 : i)}
-      <textarea value={s} readOnly={manual && !i}
+      <textarea maxLength={2000} value={s} readOnly={manual && !i}
         onChange={e => setOptions(options.map((v, j) => i === j ? e.target.value : v))} />
     </label>)}
     <p role="status">{!valid && "Enter a question and four different answers."}</p>
@@ -65,7 +71,7 @@ export function QuizBuilder({ library, study, now, random, initialSubjectId, lea
   const [subjectId, select] = useState(initialSubjectId ?? subjects[0]?.id ?? "");
   const subject = subjects.find(s => s.id === subjectId);
   const [scope, setScope] = useState<"due" | "all">("due");
-  const [excluded, exclude] = useState<string[]>([]);
+  const [picked, pick] = useState<Set<string>>();
   const [step, go] = useState(0);
   const [pool, setPool] = useState<QuizQuestion[]>([]);
   const [history, setHistory] = useState<Draft[]>([]);
@@ -86,17 +92,19 @@ export function QuizBuilder({ library, study, now, random, initialSubjectId, lea
   const sources = useRef<QuizCard[]>([]);
   const undo = useRef<HTMLButtonElement>(null);
   const at = +now;
-  const { all, due, distinct } = useMemo(() => {
+  const { all, due, distinct, usable } = useMemo(() => {
     const all = resolveQuizSource(library, study, subjectId,
       { kind: "cards", cardIds: study.cards.map(c => c.id) }).cards;
     const due = resolveQuizSource(library, study, subjectId, { kind: "due", at: new Date(at) }).cards;
+    const usable = new Set(all.filter(fits).map(c => c.card.id));
     const distinct = new Map<string, string>();
     for (const { entry, card } of all) {
+      if (!usable.has(card.id)) continue;
       const back = cardText(entry, card.key).back;
       if (fold(back)) distinct.set(fold(back), back);
       if (distinct.size === 4) break;
     }
-    return { all, due, distinct };
+    return { all, due, distinct, usable };
   }, [library, study, subjectId, at]);
   const live = new Map(all.map(c => [c.card.id, c]));
   const stale = step > 0 && (!subject || epoch.current !== library.token.epoch || sources.current.some(c => {
@@ -105,9 +113,15 @@ export function QuizBuilder({ library, study, now, random, initialSubjectId, lea
       current.entry.source?.noteId !== c.entry.source?.noteId;
   }));
   const cards = scope === "due" ? due : all;
-  const selected = cards.filter(c => !excluded.includes(c.card.id));
+  const eligible = cards.filter(c => usable.has(c.card.id));
+  const dueIds = new Set(due.map(c => c.card.id));
+  const ordered = eligible.length > 100 ? eligible.sort((a, b) =>
+    Number(dueIds.has(b.card.id)) - Number(dueIds.has(a.card.id))) : eligible;
+  const selected = ordered.filter(c => !picked || picked.has(c.card.id)).slice(0, 100);
+  const chosen = new Set(selected.map(c => c.card.id));
   const ready = distinct.size === 4;
   const total = kind === "exam" || mode === "total";
+  const invalidTime = total && (!Number.isInteger(+minutes) || +minutes < 1 || +minutes > 1440);
   const duration = +seconds * questions.length;
   const size = count(questions.length, "question");
   useEffect(() => { heading.current?.focus(); announce(""); }, [step]);
@@ -133,28 +147,28 @@ export function QuizBuilder({ library, study, now, random, initialSubjectId, lea
     const global = new Map<string, QuizCard>();
     const topics = new Map<string | null, Map<string, QuizCard>>();
     for (const c of all) {
+      if (!usable.has(c.card.id)) continue;
       const group = topics.get(c.topicId) ?? new Map<string, QuizCard>();
       topics.set(c.topicId, group);
       const key = fold(cardText(c.entry, c.card.key).back);
       if (key && group.size < 4 && !group.has(key)) group.set(key, c);
       if (key && global.size < 4 && !global.has(key)) global.set(key, c);
     }
-    for (const c of cards) {
+    for (const c of ordered) {
       const answers = [...topics.get(c.topicId)!.values(), ...global.values()];
       const result = ready && questionFromCard(c, c.card.id, level(c), { cards: answers }, random);
-      if (result && result.ok) generated.push(result.question);
-      else if (!excluded.includes(c.card.id)) missing.push(c);
+      if (result && result.ok && distinctOptions(result.question.options)) generated.push(result.question);
+      else if (chosen.has(c.card.id)) missing.push(c);
     }
     setPool(generated);
-    setHistory([{ questions: generated.filter(q => !excluded.includes(q.id)), pending: missing }]);
+    setHistory([{ questions: generated.filter(q => chosen.has(q.id)), pending: missing }]);
     quizId.current = crypto.randomUUID();
-    name(subject!.name + " quiz");
+    name(subject!.name.slice(0, 251) + " quiz");
     go(1);
   }
   function update(next: QuizQuestion[], message: string, remaining = pending) {
     setHistory([...history, { questions: next, pending: remaining }]);
     announce(message);
-
   }
   useEffect(() => {
     if (step === 1 && document.activeElement === document.body) {
@@ -204,7 +218,7 @@ export function QuizBuilder({ library, study, now, random, initialSubjectId, lea
       <button aria-label="Back" disabled={saving} onClick={() => step === 2 && !stale ? go(1) : requestLeave(step ?
         () => { setHistory([]); setPool([]); edit(undefined); sources.current = []; go(0); } : onClose)}><ChevronLeft /></button>
       <h1 tabIndex={-1} ref={heading}>{["New quiz", "Your questions", "Name and set up"][step]}</h1>
-      {!step ? <select aria-label="Subject" value={subjectId} onChange={e => { select(e.target.value); exclude([]); }}>
+      {!step ? <select aria-label="Subject" value={subjectId} onChange={e => { select(e.target.value); pick(undefined); }}>
         {!subject && <option value="">Choose a subject</option>}
         {subjects.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
       </select> : <span>{size} · {subject?.name}</span>}
@@ -217,7 +231,7 @@ export function QuizBuilder({ library, study, now, random, initialSubjectId, lea
       {/* design: notes-subject-study/quiz-source-cards-phone */}
       {!step && <div className="qb-source"><div>
         <h4>What should it cover?</h4>
-        <Choices label="Which cards" value={scope} change={v => { setScope(v); exclude([]); }}
+        <Choices label="Which cards" value={scope} change={v => { setScope(v); pick(undefined); }}
           options={{ due: "Due now (" + due.length + ")", all: "All cards (" + all.length + ")" }} />
         {sample && <><h5>How a card becomes a question</h5>
           <p>The front becomes the question. The back becomes the right answer.</p>
@@ -229,12 +243,22 @@ export function QuizBuilder({ library, study, now, random, initialSubjectId, lea
             </div></div></>}
         <h5>Cards to use</h5>
         {!cards.length && <p>{scope === "due" ? "No cards due." : "No flashcards in this subject."}</p>}
-        {excluded.length > 0 && <p>Unchecked cards can be used for replacements.</p>}
-        {cards.map(({ card, entry }) => {
+        {eligible.length > chosen.size && <p>Unchecked cards can be used for replacements.</p>}
+        {eligible.length > 100 && <p role="status">Choose up to 100 cards. Due cards are selected first. Uncheck one to choose another.</p>}
+        {cards.map(c => {
+          const { card, entry } = c;
           const { front, back } = cardText(entry, card.key);
-          return <label key={card.id}><input type="checkbox" checked={!excluded.includes(card.id)}
-            onChange={e => exclude(e.target.checked ? excluded.filter(id => id !== card.id) : [...excluded, card.id])} />
-            <span><b>{front}</b><br />{back}</span>{Date.parse(card.schedule.due) <= at && "Due"}</label>;
+          return <label key={card.id}><input type="checkbox" checked={chosen.has(card.id)}
+            disabled={!usable.has(card.id) || (chosen.size === 100 && !chosen.has(card.id))}
+            onChange={e => {
+              const next = new Set(chosen);
+              if (e.target.checked) next.add(card.id); else next.delete(card.id);
+              pick(next);
+            }} />
+            <span>{usable.has(card.id) ? <><b>{front}</b><br />{back}</> : <>
+              <b>{front.slice(0, 40)}{front.length > 40 && "…"}</b><br />
+              <small>Needs editing. Use 1–4,000 characters on the front and 1–2,000 on the back.</small>
+            </>}</span>{Date.parse(card.schedule.due) <= at && "Due"}</label>;
         })}
       </div><div className="qb-card" role="status"><b>Selected</b>{count(selected.length, "flashcard")}
         <strong>{count(ready ? selected.length : 0, "question")}</strong>
@@ -266,18 +290,19 @@ export function QuizBuilder({ library, study, now, random, initialSubjectId, lea
       {/* design: notes-subject-study/quiz-finish */}
       {/* design: notes-subject-study/quiz-finish-phone */}
       {!stale && step === 2 && <fieldset disabled={saving}>
-        <label>Quiz name<input value={title} onChange={e => name(e.target.value)} /></label>
+        <label>Quiz name<input maxLength={256} value={title} onChange={e => name(e.target.value)} /></label>
         <Choices label="Type" options={{ quiz: "Quiz", exam: "Exam" }} value={kind} change={setKind} />
         <div>Timer
           {kind === "quiz" && <Choices label="Timer" value={mode} change={setMode}
             options={{ off: "Off", total: "Whole quiz", question: "Per question" }} />}
-          {total ? <label>Total minutes<input type="number" min="1" value={minutes}
+          {total ? <label>Total minutes<input type="number" min="1" max="1440" aria-invalid={invalidTime} value={minutes}
             onChange={e => setMinutes(e.target.value)} /></label> : mode === "question" && <>
             <Choices label="Seconds" value={seconds} change={setSeconds}
               options={{ "15": "15 s", "30": "30 s", "45": "45 s", "60": "1 min" }} />
             <small>Up to {Math.floor(duration / 60)}:{String(duration % 60).padStart(2, "0")} in all. When a question’s time ends it closes and the next one opens.</small>
           </>}
         </div>
+        {invalidTime && <p role="alert">Enter a whole number from 1 to 1,440 minutes.</p>}
         <div>Show the right answer
           {kind === "exam" ? <p>At the end</p> : <Choices label="Show the right answer" value={reveal}
             change={setReveal} options={{ each: "After each question", end: "At the end" }} />}
@@ -288,8 +313,7 @@ export function QuizBuilder({ library, study, now, random, initialSubjectId, lea
       "Nothing is saved until you finish."][step]}</span>
       {!step && <button className="primary" disabled={!selected.length} onClick={build}>Turn {count(selected.length, "card")} into questions</button>}
       {!stale && step === 1 && <button className="primary" disabled={!questions.length} onClick={() => go(2)}>Continue with {size}</button>}
-      {!stale && step === 2 && <button className="primary" disabled={saving || !subject || !title.trim() ||
-        (total && (!Number.isSafeInteger(+minutes) || +minutes < 1 || !Number.isSafeInteger(+minutes * 60)))}
+      {!stale && step === 2 && <button className="primary" disabled={saving || !subject || !title.trim() || title.length > 256 || invalidTime}
         onClick={save}>Save for later</button>}
     </footer>
     {!stale && editing && <Editor item={editing} close={() => edit(undefined)} accept={accept} />}
