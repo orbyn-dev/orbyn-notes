@@ -1038,7 +1038,9 @@ describe("local Study", () => {
     // The fixture Collections writer never ran: the source owner owned the delete.
     expect(state().study.entries).toHaveLength(1);
   });
-  const press = async (name: string | RegExp) => fireEvent.click((await screen.findAllByRole("button", { name }))[0]!);
+  async function press(...names: (string | RegExp)[]) {
+    for (const name of names) fireEvent.click((await screen.findAllByRole("button", { name }))[0]!);
+  }
   async function quizWorkspace(subjects = true, exam = false) {
     const { notes, session, note } = studyWorkspace();
     const subjectId = crypto.randomUUID(), stamp = new Date(note.createdAt).toISOString();
@@ -1068,58 +1070,75 @@ describe("local Study", () => {
     const library = { ...operations, read: async () => ({ mode: "ready", snapshot }) } as NotesLibrary;
     render(<Workspace store={notes} library={library} session={session} onSignOut={vi.fn()}/>);
     await press("Study");
-    return saveAttempt;
+    return Object.assign(saveAttempt, { remove: vi.spyOn(library, "deleteAttempt") });
   }
   async function buildAndLeave() {
     const save = await quizWorkspace();
-    await press("Make a quiz");
-    await press(/Turn 1 card/);
+    await press("Make a quiz", /Turn 1 card/);
     fireEvent.click(screen.getByRole("button", { name: "Study" }));
-    await press("Keep editing");
-    await press("Add wrong answers");
+    await press("Keep editing", "Add wrong answers");
     ["A", "B", "C"].forEach((value,i) => fireEvent.change(screen.getByLabelText("Wrong answer " + (i+1)), { target: { value } }));
-    await press("Add question");
-    await press("Continue with 1 question");
+    await press("Add question", "Continue with 1 question");
     fireEvent.change(screen.getByLabelText("Quiz name"), { target: { value: "Cells" } });
-    await press("Save for later");
-    await press("Start");
-    save.mockRejectedValueOnce(new Error("Lost acknowledgement"));
+    await press("Save for later", "Start");
+    const original = save.getMockImplementation()!;
+    save.mockImplementationOnce(async (...args) => {
+      const result = await original(...args);
+      save.mockResolvedValueOnce({ ...result, replayed: true });
+      throw Error("Lost acknowledgement");
+    });
     await press(/In the cytoplasm/);
     expect(checkClose()).toBe("draft");
     await press("Leave");
     await screen.findByText("Continue");
     expect(save.mock.calls[1]).toEqual(save.mock.calls[0]);
+    expect(save.mock.calls.map(c => c[2])).toEqual([null, null, 1]);
     return save;
   }
+  it.each(["attempt_conflict", "attempt_missing"])("keeps answers and stops writes on %s", async code => {
+    const save = await buildAndLeave();
+    await press("Continue", "Resume");
+    save.mockRejectedValueOnce({ code });
+    await press("Leave");
+    await screen.findByText(/changed in another window/);
+    expect(screen.getByRole("button", { name: /In the cytoplasm/ })).toHaveAttribute("aria-pressed", "true");
+    await press("Flag", "Leave without saving");
+    expect(save).toHaveBeenCalledTimes(5);
+  });
+  it("restarts only after confirming and deleting the unfinished attempt", async () => {
+    const save = await buildAndLeave();
+    save.remove.mockRejectedValueOnce(Error());
+    await press("Continue", "Start over");
+    expect(save.remove).not.toHaveBeenCalled();
+    const confirm = () => fireEvent.click(within(screen.getByRole("dialog")).getByText("Start over"));
+    confirm();
+    await screen.findByText(/Couldn’t delete/);
+    expect(screen.getByText(/1 of 1 answered/)).toBeVisible();
+    confirm();
+    await screen.findByText("Flag"); await press("Leave"); await screen.findByText("Continue");
+    expect(save.mock.calls.at(-1)![2]).toBeNull();
+  });
   it("builds, resumes and scores a saved Study quiz through Workspace", async () => {
     const save = await buildAndLeave();
-    await press("Continue");
-    await press("Resume");
-    await press("Check answer");
-    await press("Finish test");
+    await press("Continue", "Resume", "Check answer", "Finish test");
     fireEvent.click(within(screen.getByRole("dialog")).getByText("Finish test"));
     await screen.findByText("1 of 1 · 100%");
     await waitFor(() => expect(save.mock.calls.at(-1)?.[0].finishedAt).toBeTruthy());
     const finished = save.mock.calls.at(-1)![0];
-    await press(/Take it again/);
-    await press("Leave");
+    await press(/Take it again/, "Leave");
     await screen.findByText("Continue");
     expect(save.mock.calls.at(-1)![0].id).not.toBe(finished.id);
   });
   it("continues the saved questions and answers after deleting the quiz", async () => {
     await buildAndLeave();
-    await press("Quizzes");
-    await press("Delete Cells");
-    await press("Delete");
+    await press("Quizzes", "Delete Cells", "Delete");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    await press("Continue");
-    await press("Resume");
+    await press("Continue", "Resume");
     expect(await screen.findByRole("button", { name: /In the cytoplasm/ })).toHaveAttribute("aria-pressed", "true");
   });
   it("creates a timed exam from saved questions", async () => {
     await quizWorkspace(true, true);
-    await press("Set up");
-    await press("Create exam");
+    await press("Set up", "Create exam");
     await screen.findByText(/3 questions · 15:00 timer/);
     fireEvent.click(screen.getAllByRole("button", { name: "Start" }).at(-1)!);
     await press("Start exam");

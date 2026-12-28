@@ -9,6 +9,7 @@ export type QuizContext = {
   topicNames: ReadonlyMap<string, string>;
   subjectName?: string;
   onLeave: () => void;
+  canOpenSource?: (origin: QuizOrigin) => boolean;
   onOpenSource: (origin: QuizOrigin) => void;
   onRetry: (missesFrom?: QuizAttempt) => void;
 };
@@ -18,7 +19,7 @@ export function duration(seconds: number) {
 }
 
 // design: notes-subject-study/quiz-score, quiz-review, exam-score, exam-time-up (and -phone)
-export function QuizScore({ quiz, attempt, saving, topicNames, subjectName, onLeave, onOpenSource, onRetry }:
+export function QuizScore({ quiz, attempt, saving, topicNames, subjectName, onLeave, canOpenSource, onOpenSource, onRetry }:
   QuizContext & { attempt: QuizAttempt; saving?: boolean }) {
   const score = scoreAttempt(quiz, attempt);
   const { questions, answers, elapsedMs } = attempt;
@@ -76,7 +77,7 @@ export function QuizScore({ quiz, attempt, saving, topicNames, subjectName, onLe
         <span>Right answer {q.options[q.answer]}</span>
         {q.explanation}
         {q.origin.kind === "note" && <blockquote>{q.origin.passage}</blockquote>}
-        <div className="qp-row"><button onClick={() => onOpenSource(q.origin)}>{subjectName ? "Open in " + subjectName : "Open source"}</button>
+        <div className="qp-row">{canOpenSource?.(q.origin) !== false && <button onClick={() => onOpenSource(q.origin)}>{subjectName ? "Open in " + subjectName : "Open source"}</button>}
           <small>{topic(q.topicId)} · {levels[q.level]} · {duration(Math.round(a.elapsedMs / 1000))}{a.hintUsed && " · Hint used"}</small></div>
       </article>;
     })}

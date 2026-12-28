@@ -2419,8 +2419,7 @@ function CsvExport({
 }
 
 export const StudyLibrary = createContext<{
-  library: NotesLibrary;
-  snapshot: LibrarySnapshot;
+  library: NotesLibrary; snapshot: LibrarySnapshot; interrupted: () => void;
   accept: (snapshot: LibrarySnapshot) => void;
 } | null>(null);
 
@@ -2436,15 +2435,16 @@ type StudyProps = NonNullable<React.ContextType<typeof StudyLibrary>> & {
 };
 
 // design: notes-subject-study/study-today-all
-function StudyScreens({ library, snapshot, accept, study, now, cards, onOpenNote }: StudyProps) {
+function StudyScreens({ library, snapshot, interrupted, accept, study, now, cards, onOpenNote }: StudyProps) {
   const [screen, show] = useState<StudyScreen>();
-  const [passage, read] = useState("");
+  const [passage, read] = useState(""), [restart, ask] = useState(false);
   const [picked, select] = useState<string | null>(null);
-  const subjectId = snapshot.subjects.some(s => s.id === picked && s.state === "active") ? picked : null;
-  const [error, report] = useState("");
-  const [busy, setBusy] = useState(false);
+  const subjectId = snapshot.subjects.find(s => s.id === picked && s.state === "active")?.id ?? null;
+  const [error, report] = useState(""), [busy, setBusy] = useState(false);
   const builder = useRef<SettingsLeaveGuard>(null);
-  const token = useRef(snapshot.token);
+  const token = useRef(snapshot.token), revision = useRef<number | null>(null);
+  const playing = useRef(false);
+  useLayoutEffect(() => () => { if (playing.current) { playing.current = false; interrupted(); } }, [library]);
   const pending = useRef<{ key: string; run: () => Promise<LibraryMutationResult> } | null>(null);
   const { quizzes, attempts, subjects } = snapshot;
   useLayoutEffect(() => {
@@ -2463,27 +2463,34 @@ function StudyScreens({ library, snapshot, accept, study, now, cards, onOpenNote
   }, [screen, busy]);
 
   function close() {
-    pending.current = null;
-    show(undefined);
-    report("");
+    playing.current = false; pending.current = null;
+    show(undefined); report("");
     if (screen?.kind === "exam") return;
     requestAnimationFrame(() => document.querySelector<HTMLElement>(".study-home nav button[aria-pressed=true]")?.focus());
   }
   // QuizPlayer serializes transitions. Resolve a lost acknowledgement before writing a later one.
-  async function write(key: string, mutation: (t: LibraryToken, op: string) => Promise<LibraryMutationResult>) {
+  async function write(key: string, mutation: (t: LibraryToken, op: string) => Promise<LibraryMutationResult>, id?: string) {
     async function commit() {
+      if (id && !playing.current) throw new LibraryEpochError();
       const operation = pending.current!;
       try {
         const { snapshot: next } = await trackOperation(operation.run);
         pending.current = null;
         if (next.token.revision >= token.current.revision) token.current = next.token;
         accept(next);
+        if (id) {
+          const row = next.attempts.find(r => r.attempt.id === id);
+          if (!row || row.revision !== (revision.current ?? 0) + 1) throw new QuizStorageError("attempt_conflict");
+          revision.current = row.revision;
+        }
       } catch (e) {
         if (e instanceof LibraryConflictError || e instanceof LibraryCapacityError ||
             e instanceof LibraryEpochError || e instanceof QuizStorageError) pending.current = null;
         if (e instanceof LibraryConflictError && e.current.token.epoch === token.current.epoch) {
           if (e.current.token.revision > token.current.revision) token.current = e.current.token;
           accept(e.current);
+          if (id && (e.current.attempts.find(r => r.attempt.id === id)?.revision ?? null) !== revision.current)
+            throw new QuizStorageError("attempt_conflict");
         }
         throw e;
       }
@@ -2498,16 +2505,18 @@ function StudyScreens({ library, snapshot, accept, study, now, cards, onOpenNote
     await commit();
   }
   async function create(input: QuizInput) {
+    setBusy(true);
     try {
       await write(JSON.stringify(input), (t, op) => library.createQuiz(input, t, op));
+      if (screen?.kind === "exam") close();
       return "saved" as const;
     } catch (e) {
-      if (e instanceof LibraryConflictError || e instanceof LibraryEpochError) return "conflict" as const;
-      return "failed" as const;
-    }
+      return e instanceof LibraryConflictError || e instanceof LibraryEpochError ? "conflict" as const : "failed" as const;
+    } finally { setBusy(false); }
   }
   function play(quiz: Quiz, saved?: SavedAttempt, retryOf?: QuizAttempt) {
-    pending.current = null;
+    playing.current = true; pending.current = null;
+    revision.current = saved?.revision ?? null;
     show({ kind: "play", quiz, saved, retryOf, key: crypto.randomUUID() });
   }
   function open(id: string) {
@@ -2516,6 +2525,26 @@ function StudyScreens({ library, snapshot, accept, study, now, cards, onOpenNote
     if (row.attempt.finishedAt) show({ kind: "score", quiz, attempt: row.attempt });
     else play(quiz, row);
   }
+  const current = screen && "quiz" in screen ? quizzes.find(q => q.id === screen.quiz.id) : undefined;
+  const saved = screen?.kind === "play" ? screen.saved : undefined;
+  const cancel = () => { if (!busy) { report(""); ask(false); if (!restart) close(); } };
+  const confirmation = (restart || screen?.kind === "delete") && <Dialog title={restart ? "Start over?" : "Delete quiz?"} onClose={cancel}>
+    <p>{restart ? "This deletes your unfinished attempt and its answers." : current?.title}</p>
+    {error && <p role="alert">{error}</p>}
+    <button disabled={busy} onClick={cancel}>Cancel</button>
+    <button disabled={busy || !current} className="danger" onClick={async () => {
+      if (!current) return;
+      setBusy(true);
+      try {
+        if (saved) {
+          if (!attempts.some(r => r.attempt.id === saved.attempt.id && r.revision === saved.revision)) throw Error();
+          const result = await trackOperation(() => library.deleteAttempt(saved.attempt.id, token.current, crypto.randomUUID()));
+          accept(result.snapshot); report(""); ask(false); play(current);
+        } else { await write(current.id, (t, op) => library.deleteQuiz(current.id, t, op)); close(); }
+      } catch { report(restart ? "Couldn’t delete this attempt." : "Couldn’t delete this quiz. Try again."); }
+      finally { setBusy(false); }
+    }}>{restart ? "Start over" : "Delete"}</button>
+  </Dialog>;
   if (screen?.kind === "build") return <QuizBuilder library={snapshot} study={study} now={now}
     random={Math.random} initialSubjectId={screen.subjectId} leaveGuard={builder} onClose={close}
     onSave={({ subjectId, title, questions, kind, timer, reveal }) => create({ subjectId, title, questions, kind, timer, reveal })}/>;
@@ -2531,14 +2560,13 @@ function StudyScreens({ library, snapshot, accept, study, now, cards, onOpenNote
     }
     const context = { quiz, subjectName: subject?.name, onLeave: close,
       topicNames: new Map(subject?.topics.map(t => [t.id, t.name])),
+      canOpenSource: (o: QuizOrigin) => !!(onOpenNote && source(o)) || (o.kind === "note" && !!o.passage.trim()),
       onOpenSource(origin: QuizOrigin) {
         const id = source(origin);
-        if (id) onOpenNote?.(id);
+        if (id && onOpenNote) onOpenNote(id);
         else if (origin.kind === "note") read(origin.passage);
-        else report("This note is no longer available.");
       },
       onRetry(retry?: QuizAttempt) {
-        const current = quizzes.find(q => q.id === quiz.id);
         if (!current || (retry && current.revision !== quiz.revision)) return report("The original quiz is unavailable.");
         if (attempts.some(r => r.attempt.quizId === quiz.id && !r.attempt.finishedAt))
           return report("Continue your unfinished attempt first.");
@@ -2546,16 +2574,19 @@ function StudyScreens({ library, snapshot, accept, study, now, cards, onOpenNote
         play(current, undefined, retry);
       },
     };
-    const save = (a: QuizAttempt, i: number) => write(JSON.stringify([a, i]), (t, op) => library.saveAttempt(a, i, t, op));
-    return <div className="qp" style={{ flex: 1 }}>
-      {error && <p role="status">{error}</p>}
+    const save = (a: QuizAttempt, i: number) => write(JSON.stringify([a, i]), (t, op) => library.saveAttempt(a, i, revision.current, t, op), a.id);
+    return <div className="qp study-view">
+      {error && !restart && <p role="status">{error}</p>}
+      {confirmation}
       {passage && <Dialog title="Saved passage" onClose={() => read("")}>
         <blockquote>{passage}</blockquote><button onClick={() => read("")}>Close</button>
       </Dialog>}
       {screen.kind === "score" ? <QuizScore {...context} attempt={screen.attempt}/> :
         <QuizPlayer {...context} key={screen.key} saved={screen.saved} retryOf={screen.retryOf}
+          onRestart={current ? () => ask(true) : undefined}
           now={Date.now} random={Math.random} onSave={save} onFinish={async attempt => {
             await save(attempt, 0);
+            playing.current = false;
             show({ kind: "score", quiz, attempt });
           }}/>}
     </div>;
@@ -2568,8 +2599,7 @@ function StudyScreens({ library, snapshot, accept, study, now, cards, onOpenNote
     (!subjectId || r.quiz.subjectId === subjectId));
   return <>
     <StudyHome library={snapshot} study={study} now={now} timeZone={study.preferences.timezone}
-      quizzes={quizzes}
-      attempts={attempts.map(r => ({ ...r.attempt, subjectId: r.quiz.subjectId }))}
+      quizzes={quizzes} attempts={attempts.map(r => ({ ...r.attempt, subjectId: r.quiz.subjectId }))}
       subjectId={subjectId} onSubject={select} cards={subjectId ? undefined : cards}
       onMakeQuiz={id => show({ kind: "build", subjectId: id ?? undefined })}
       onStart={id => play(quizzes.find(q => q.id === id)!)} onContinue={open} onReview={open}
@@ -2579,25 +2609,8 @@ function StudyScreens({ library, snapshot, accept, study, now, cards, onOpenNote
       {subjects.find(s => s.id === row.quiz.subjectId)?.name} · {row.quiz.title}
       <button onClick={() => open(row.attempt.id)}>Continue</button>
     </div>)}
-    {screen?.kind === "delete" && <Dialog title="Delete quiz?" onClose={() => { if (!busy) close(); }}>
-      <p>{screen.quiz.title}</p>
-      {error && <p role="alert">{error}</p>}
-      <button disabled={busy} onClick={close}>Cancel</button>
-      <button className="danger" disabled={busy} onClick={async () => {
-        setBusy(true);
-        try { await write(screen.quiz.id, (t, op) => library.deleteQuiz(screen.quiz.id, t, op)); close(); }
-        catch { report("Couldn’t delete this quiz. Try again."); }
-        finally { setBusy(false); }
-      }}>Delete</button>
-    </Dialog>}
-    {screen?.kind === "exam" && <ExamSetup snapshot={snapshot} initial={screen.subjectId} busy={busy}
-      close={close} save={async input => {
-        setBusy(true);
-        const result = await create(input);
-        setBusy(false);
-        if (result === "saved") close();
-        return result;
-      }}/>}
+    {confirmation}
+    {screen?.kind === "exam" && <ExamSetup snapshot={snapshot} initial={screen.subjectId} busy={busy} close={close} save={create}/>}
   </>;
 }
 
@@ -2609,16 +2622,14 @@ function ExamSetup({ snapshot, initial, busy, close, save }: {
 }) {
   const [id, select] = useState(initial);
   const [excluded, exclude] = useState<(string | null)[]>([]);
-  const [minutes, setMinutes] = useState(15);
-  const [count, setCount] = useState(100);
+  const [minutes, setMinutes] = useState(15), [count, setCount] = useState(100);
   const [error, report] = useState("");
   const subjects = snapshot.subjects.filter(s => s.state === "active");
   const subject = subjects.find(s => s.id === id);
   const rows = snapshot.quizzes.filter(q => q.subjectId === id)
     .sort((a,b) => Number(a.kind === "exam") - Number(b.kind === "exam"));
-  const unique = new Map<string, Quiz["questions"][number]>();
-  for (const q of rows.flatMap(row => row.questions)) if (!unique.has(q.id)) unique.set(q.id, q);
-  const all = [...unique.values()];
+  const seen = new Set<string>();
+  const all = rows.flatMap(row => row.questions).filter(q => !seen.has(q.id) && seen.add(q.id));
   const selected = all.filter(q => !excluded.includes(q.topicId));
   const questions = selected.slice(0, count);
   return <Dialog title="New mock exam" className="subject-dialog qb-editor" onClose={() => { if (!busy) close(); }}>
@@ -2633,18 +2644,16 @@ function ExamSetup({ snapshot, initial, busy, close, save }: {
       <label>Subject<select disabled={busy} value={id} onChange={e => { select(e.target.value); exclude([]); setCount(100); }}>
         {subjects.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
       </select></label>
-      <div><span>Topics</span>
-        {[...new Set(all.map(q => q.topicId))].map(t => <label key={t ?? ""}
-          style={{ display: "flex", alignItems: "center", gap: 8, borderTop: "1px solid var(--line)" }}>
-          <input type="checkbox" disabled={busy} style={{ width: 15, accentColor: "var(--t1)" }}
-            checked={!excluded.includes(t)} onChange={e => {
+      <section className="qp-stack">Topics
+        {[...new Set(all.map(q => q.topicId))].map(t => <label key={t ?? ""} className="sv-row sv-bar"><span className="qp-row">
+          <input type="checkbox" disabled={busy} style={{ width: 15, accentColor: "var(--t1)" }} checked={!excluded.includes(t)} onChange={e => {
               exclude(e.target.checked ? excluded.filter(v => v !== t) : [...excluded, t]);
               setCount(100);
             }}/>
-          {subject?.topics.find(topic => topic.id === t)?.name ?? "No topic"}
-          <span style={{ marginLeft: "auto" }}>{countText(all.filter(q => q.topicId === t).length, "question")}</span>
+          {subject?.topics.find(topic => topic.id === t)?.name ?? "No topic"}</span>
+          <span>{countText(all.filter(q => q.topicId === t).length, "question")}</span>
         </label>)}
-      </div>
+      </section>
       <div><span>Questions</span><section className="qb-options" aria-label="Questions">
         {[5,10,100].map(n => <button type="button" key={n} aria-pressed={n === count}
           disabled={busy || (n !== 100 && n > selected.length)} onClick={() => setCount(n)}>

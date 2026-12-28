@@ -2770,7 +2770,8 @@ export function Workspace({
                   }
                 >
                   <StudyProvider value={view === "study" && library && snapshot && !readOnly && subjects.length
-                    ? { library, snapshot, accept: acceptSubject } : null}>
+                    ? { library, snapshot, accept: acceptSubject,
+                        interrupted: () => setNotice("The library changed. Your last quiz answers may not have been saved.") } : null}>
                   <CollectionsHost
                     heading={headingFor(view)}
                     session={session}
