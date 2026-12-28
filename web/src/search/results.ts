@@ -33,6 +33,7 @@ export type SearchLocator =
       key: CardKey;
     }>;
 export type SearchHit = Readonly<{
+  topicName?: string;
   locator: SearchLocator;
   entityRevision: number;
   primary: SearchExcerpt;
@@ -89,6 +90,7 @@ export type SearchState =
       status: "ready";
       raw: string;
       handle: SearchHandle;
+      subjectId?: string;
       versions: SearchVersions;
       counts: SearchCounts;
       groups: readonly SearchGroup[];
@@ -102,6 +104,7 @@ export interface LocalSearchService {
     raw: string,
     signal?: AbortSignal,
     initialPages?: SearchPageIntent,
+    subjectId?: string,
   ): Promise<void>;
   continue(handle: SearchHandle, signal?: AbortSignal): Promise<void>;
   page(cursor: SearchCursor, signal?: AbortSignal): Promise<void>;

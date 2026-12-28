@@ -172,6 +172,10 @@ it("searches a real encrypted mixed corpus, reuses the engine projection and rev
   await search.query("strasse");
   expect(ready(search.getSnapshot()).counts.all).toBe(1);
   expect(restores).not.toHaveBeenCalled();
+  await search.query("lisbon", undefined, undefined, crypto.randomUUID());
+  expect(ready(search.getSnapshot()).counts).toEqual({ notes: 0, clips: 0, cards: 0, all: 0 });
+  await search.query("strasse");
+  expect(restores).not.toHaveBeenCalled();
   const events: string[] = [];
   search.onInvalidate((reason) => {
     events.push(reason);
@@ -190,4 +194,43 @@ it("searches a real encrypted mixed corpus, reuses the engine projection and rev
   expect(search.getSnapshot()).toEqual({ status: "idle", raw: "" });
   expect(events).toContain("changed");
   expect(events).toContain("closed");
+});
+
+it("limits tags and counts to one subject and revokes results on reassignment", async () => {
+  const { notes, collections } = await owners();
+  const create = (tag: string) => notes.create({
+    title: "Shared", tags: [tag], document: { type: "doc", content: [] },
+  });
+  const a = await create("cells"), b = await create("algebra");
+  const read = await notes.library.read();
+  if (read.mode !== "ready") throw Error("Missing library");
+  const biology = await notes.library.createSubject(
+    { name: "Biology", color: "green", examDate: null }, read.snapshot.token, crypto.randomUUID(),
+  );
+  const maths = await notes.library.createSubject(
+    { name: "Maths", color: "blue", examDate: null }, biology.snapshot.token, crypto.randomUUID(),
+  );
+  const subjectId = biology.subject!.id;
+  const other = { subjectId: maths.subject!.id, topicId: null };
+  const topic = await notes.library.createTopic(subjectId, "Respiration", maths.snapshot.token, crypto.randomUUID());
+  const first = await notes.library.setNoteSubject(
+    a.id, { subjectId, topicId: topic.topic!.id }, topic.snapshot.token, crypto.randomUUID(),
+  );
+  const second = await notes.library.setNoteSubject(b.id, other, first.snapshot.token, crypto.randomUUID());
+  const search = createLocalSearchService(notes, collections);
+  handles.add(search);
+  const scoped = async (raw: string) => {
+    await search.query(raw, undefined, undefined, subjectId);
+    return ready(search.getSnapshot());
+  };
+  expect((await scoped("algebra")).counts.all).toBe(0);
+  expect((await scoped("Shared")).counts).toEqual({ notes: 1, clips: 0, cards: 0, all: 1 });
+  const match = await scoped("cells");
+  expect(match.subjectId).toBe(subjectId);
+  expect(match.groups[0]?.items).toMatchObject([{ topicName: "Respiration" }]);
+  await notes.library.setNoteSubject(a.id, other, second.snapshot.token, crypto.randomUUID());
+  expect(search.getSnapshot().status).toBe("changed");
+  expect((await scoped("Shared")).counts.all).toBe(0);
+  await search.query("Shared");
+  expect(ready(search.getSnapshot()).counts.all).toBe(2);
 });
