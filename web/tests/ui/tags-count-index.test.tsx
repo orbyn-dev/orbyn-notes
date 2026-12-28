@@ -134,6 +134,7 @@ describe("tags note counts", () => {
         tags,
         metadata: countedRows.proxy,
         preferences: { sort: "edited" },
+        subjects: [], memberships: [], materials: [], quizzes: [], attempts: [],
       };
     const view = renderTags(value);
     expect(screen.getAllByText("5 notes")).toHaveLength(tagCount);
@@ -151,6 +152,7 @@ describe("tags note counts", () => {
         tags: tags.slice(0, 2),
         metadata: fewerRows.proxy,
         preferences: { sort: "edited" },
+        subjects: [], memberships: [], materials: [], quizzes: [], attempts: [],
       };
     view.unmount();
     renderTags(fewer);
@@ -188,6 +190,7 @@ describe("tags note counts", () => {
           metadata("fresh", ["tag-gamma"]),
         ],
         preferences: { sort: "edited" },
+        subjects: [], memberships: [], materials: [], quizzes: [], attempts: [],
       };
       renderTags(value);
       // The trashed note is the newest one and still leaves the last use of
@@ -242,6 +245,7 @@ describe("tags note counts", () => {
           metadata("only-trashed", ["tag-trashed"]),
         ],
         preferences: { sort: "edited" },
+        subjects: [], memberships: [], materials: [], quizzes: [], attempts: [],
       };
       renderTags(value);
       // The note is counted, but its date gives the tag no last use.
@@ -273,6 +277,7 @@ describe("tags note counts", () => {
         tags: [tag("tag-alpha", "Alpha")],
         metadata: countedRows.proxy,
         preferences: { sort: "edited" },
+        subjects: [], memberships: [], materials: [], quizzes: [], attempts: [],
       };
     const view = renderTags(value);
     const reads = countedNotes.reads.fields + countedRows.reads.fields;
@@ -295,6 +300,7 @@ describe("tags note counts", () => {
         tags: [tag("tag-alpha", "Alpha")],
         metadata: nextRows.proxy,
         preferences: { sort: "edited" },
+        subjects: [], memberships: [], materials: [], quizzes: [], attempts: [],
       };
     view.rerender(
       <TagsView
