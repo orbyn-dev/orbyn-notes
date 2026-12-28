@@ -211,6 +211,22 @@ receipts retain only a SHA-256 digest of the normalized arguments for replay.
 Deleting a subject removes its materials, deleting
 a topic clears their topic, and homework retains only notes filed in its subject.
 
+Planned PDF storage upgrades the library to version 7 on the first PDF.
+Up to 100 of the 2,000 materials may be PDFs, each at most 25 MiB.
+Only the sealed material holds the random file key. The separate local
+`orbyn-notes-files-v1` database binds ciphertext to the workspace account ID,
+file ID, size and format. Neither file references nor bytes enter note sync,
+search or export. Retrying an operation uses its metadata, size and original
+token within the receipt window. No digest of file contents is kept.
+
+Adds hold a shared workspace lock from file write through library commit.
+Deletion replaces the local library zone to discard queued copies of old keys
+before removing ciphertext. Note history cannot restore materials. Erase
+captures existing file IDs before committing so cleanup cannot delete a new
+epoch's files. With Web Locks, an exclusive sweep after a validated open or
+erase removes unreferenced files older than 24 hours. Lock and sign-out
+cancel reads and keep files on this device.
+
 Planned quiz storage uses version 6. Only creating a quiz upgrades version 4
 or 5. Earlier versions expose empty lists. Up to 500 quizzes and 2,000 attempts
 share 4 MiB of UTF-8 JSON within the library cap. Each quiz, including its

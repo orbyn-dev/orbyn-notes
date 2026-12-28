@@ -11,6 +11,8 @@ import { useRouteHeading, type HeadingPresentation } from "./routeHeadingMotion"
 import { Dialog } from "./primitives";
 import "../styles/subject.css";
 
+// PDF screens are not built yet.
+type Shown = Exclude<Material, { kind: "pdf" }>;
 export type SubjectViewProps = {
   snapshot: LibrarySnapshot;
   subjectId: string;
@@ -91,8 +93,8 @@ function Page({ heading, onManage, snapshot, subject, library, onSnapshot, onOpe
     const lastTopic = topics.find(t => t.id === membership.get(last?.id ?? ""));
     const tags = new Map(snapshot.tags.filter(t => t.state === "active").map(t => [t.id, t.name]));
     const metadata = new Map(snapshot.metadata.map(m => [m.noteId, m.tagIds]));
-    const extras = new Map<string | null, Material[]>([...groups.keys()].map(key => [key, []]));
-    const items = snapshot.materials.filter(m => m.subjectId === id);
+    const extras = new Map<string | null, Shown[]>([...groups.keys()].map(key => [key, []]));
+    const items = snapshot.materials.filter((m): m is Shown => m.subjectId === id && m.kind !== "pdf");
     for (const m of items) extras.get(m.topicId)?.push(m);
     return { extras, items, groups, notes, lastTopic, tags, metadata };
   }, [snapshot, id, topics]);
@@ -185,7 +187,7 @@ function Page({ heading, onManage, snapshot, subject, library, onSnapshot, onOpe
 
   // design: notes-subjects/subject-homework
   // design: notes-subjects/subject-homework-phone
-  function row(item: Material) {
+  function row(item: Shown) {
     const { kind, title } = item;
     const address = kind === "link" && webAddress(item.url);
     return <div key={item.id} className="sv-row">

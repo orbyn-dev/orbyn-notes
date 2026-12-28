@@ -1,4 +1,4 @@
-import type { LibraryToken, Material, MaterialAction, MaterialInput, NotesLibrary, NoteSubject, Subject } from "./contracts";
+import type { LibraryToken, Material, StoredMaterial, MaterialAction, MaterialInput, NotesLibrary, NoteSubject, Subject } from "./contracts";
 import { LibraryCapacityError } from "./contracts";
 import { activeSubject, findTopic, isExamDate, type Command, type SubjectContext } from "./subjects";
 import { array, integer, invalid, LIBRARY_LIMITS, noteId, object, text, timestamp, token, uuid } from "./validation";
@@ -15,7 +15,7 @@ export async function digest(args: unknown[], limit: number = LIBRARY_LIMITS.mat
   return [Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, "0")).join("")];
 }
 
-function checkTarget(ctx: SubjectContext, input: MaterialInput) {
+export function checkTarget(ctx: SubjectContext, input: MaterialInput) {
   const { state, subject } = activeSubject(ctx, input.subjectId);
   if (input.topicId !== null) findTopic(subject, input.topicId);
   if (input.kind === "homework" && input.noteIds.length) {
@@ -26,13 +26,14 @@ function checkTarget(ctx: SubjectContext, input: MaterialInput) {
   return state;
 }
 
-function checked(value: unknown, stored = false): MaterialInput {
-  const link = (value as { kind?: unknown } | null)?.kind === "link";
+export function checked(value: unknown, stored = false): MaterialInput {
+  const kind = (value as { kind?: unknown } | null)?.kind;
+  const link = kind === "link", pdf = kind === "pdf";
   const row = object(value, [
     "kind", "subjectId", "topicId", "title", "note",
-    ...(link ? ["url"] : ["dueDate", "noteIds"]),
+    ...(pdf ? (stored ? ["fileId", "key", "size"] : []) : link ? ["url"] : ["dueDate", "noteIds"]),
     ...(stored ? ["id", "createdAt", "updatedAt", "revision"] : []),
-    ...(stored && !link ? ["doneAt"] : []),
+    ...(stored && !link && !pdf ? ["doneAt"] : []),
   ]);
   const { subjectId, topicId, title, note, dueDate, noteIds } = row;
   uuid(subjectId);
@@ -41,6 +42,7 @@ function checked(value: unknown, stored = false): MaterialInput {
   text(note, LIBRARY_LIMITS.materialNote);
   if (!title.trim() || (stored && title !== title.trim())) invalid();
   const fields = { subjectId, topicId, title: title.trim(), note };
+  if (pdf) return { ...fields, kind: "pdf" };
   if (link) {
     text(row.url, LIBRARY_LIMITS.materialUrl);
     const url = row.url.trim();
@@ -64,7 +66,8 @@ function checked(value: unknown, stored = false): MaterialInput {
 }
 
 // Called only after subjects and memberships pass validation.
-export function validateMaterials(value: unknown, subjects: Subject[], memberships: NoteSubject[]) {
+export function validateMaterials(value: unknown, subjects: Subject[], memberships: NoteSubject[], allowPdf = false) {
+  const files = new Set<string>();
   array(value, LIBRARY_LIMITS.materials);
   const active = new Map(subjects.filter(s => s.state === "active")
     .map(s => [s.id, new Set(s.topics.map(t => t.id))]));
@@ -81,6 +84,16 @@ export function validateMaterials(value: unknown, subjects: Subject[], membershi
     if (!topics || (input.topicId !== null && !topics.has(input.topicId)) ||
         ids.has(row.id) || Date.parse(row.updatedAt) < Date.parse(row.createdAt)) invalid();
     ids.add(row.id);
+    if (input.kind === "pdf") {
+      const { fileId, size, key } = row;
+      integer(size, 5);
+      if (!allowPdf || size > 25 * 1024 * 1024 || typeof fileId !== "string" ||
+          !/^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(fileId) ||
+          files.has(fileId) || typeof key !== "string" || key.length !== 44 ||
+          !/^[A-Za-z0-9+/]{42}[AEIMQUYcgkosw048]=$/.test(key)) invalid();
+      files.add(fileId);
+      if (files.size > LIBRARY_LIMITS.pdfs) throw new LibraryCapacityError();
+    }
     if (input.kind === "homework") {
       if (row.doneAt !== null) timestamp(row.doneAt);
       if (input.noteIds.some(id => owners.get(id) !== input.subjectId)) invalid();
@@ -109,11 +122,12 @@ export function materialOperations(command: Command): Pick<NotesLibrary,
   return {
     async createMaterial(input, expected, op) {
       const fields = checked(input), guard = token(expected);
+      if (fields.kind === "pdf") invalid();
       return command("material-create", await digest([fields, guard]), op, guard, ctx => {
         const state = checkTarget(ctx, fields);
         if ("materials" in state && state.materials.length >= LIBRARY_LIMITS.materials)
           throw new LibraryCapacityError();
-        const next = "materials" in state ? state : { ...state, version: 5 as const, materials: [] as Material[] };
+        const next = "materials" in state ? state : { ...state, version: 5 as const, materials: [] as StoredMaterial[] };
         ctx.library = next;
         const id = crypto.randomUUID(), now = new Date().toISOString();
         const base = { id, createdAt: now, updatedAt: now, revision: 1 };

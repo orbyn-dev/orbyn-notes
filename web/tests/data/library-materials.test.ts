@@ -1,7 +1,14 @@
 // @vitest-environment node
 import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { readFile } from "node:fs/promises";
-import { IDBFactory } from "fake-indexeddb";
+import { openCollectionsStore } from "../../src/collections/store";
+import * as files from "../../src/files/store";
+import { noteLinkOwner, studySourceOwner } from "../../src/library/store";
+import { notesSearchData } from "../../src/search/source";
+import { exportMarkdown } from "../../src/transfer";
+import { NOTES_ZONE, readIndex, saveIndex, syncOwners } from "../../src/sync/model";
+
+import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
 import { initSync, DeviceKeys, SyncEngine } from "../../src/generated/wasm/orbyn_wasm.js";
 import { createNoteLinkService } from "../../src/links/store";
 import { openNotesStore } from "../../src/data";
@@ -207,12 +214,142 @@ it("allows edits at 2,000 materials but rejects another create without a write",
   const link = { kind: "link" as const, subjectId, topicId: null, title: "Read", note: "", url: "https://a.test" };
   const { material, snapshot } = await lib.createMaterial(link, await token(store), id());
   await stored(state => {
+    if (material?.kind !== "link") throw new Error("expected link");
     while (state.materials.length < 2000) state.materials.push({ ...material!, id: id() });
   });
   await expect(lib.createMaterial(link, snapshot.token, id())).rejects.toBeInstanceOf(LibraryCapacityError);
   expect(store.persistence()).toEqual({ status: "ready" });
   const edit = await lib.updateMaterial(material!.id, { ...link, title: "New" }, snapshot.token, id());
   expect(edit.material?.title).toBe("New");
+});
+
+const blob = new Blob(["%PDF-example"]);
+async function pdfFixture() {
+  vi.stubGlobal("IDBKeyRange", IDBKeyRange);
+  const store = await open(), lib = store.library;
+  const first = await lib.createSubject(biology, await token(store), id());
+  const fields = { subjectId: first.subject!.id, title: "Book", topicId: null, note: "" };
+  const op = id(), add = () => lib.addPdf(fields, blob, first.snapshot.token, op);
+  return { store, lib, fields, add };
+}
+
+it("keeps PDF references sealed across projections, conflicts, edits and replay", async () => {
+  const { store, lib, fields, add } = await pdfFixture();
+  const put = vi.spyOn(files, "putFile");
+  const sync = syncOwners.get(store)!;
+  await sync(engine => {
+    const index = readIndex(engine);
+    index.enabled = true;
+    index.zone = NOTES_ZONE + identity.deviceId;
+    engine.createZoneKey(index.zone);
+    saveIndex(engine, index);
+  });
+  const [a, b] = await Promise.all([add(), add()]);
+  const [created, replay] = a.replayed ? [b, a] as const : [a, b] as const;
+  expect(replay.replayed).toBe(true);
+  expect(put).toHaveBeenCalledTimes(1);
+  const ref = await put.mock.results[0]!.value;
+  const key = created.material!.id;
+  const edit = await lib.updateMaterial(key, { ...fields, kind: "pdf", title: "New" }, created.snapshot.token, id());
+  expect(edit.material).toMatchObject({ size: blob.size, title: "New" });
+  expect(await lib.readPdf(key)).toEqual(new Uint8Array(await blob.arrayBuffer()));
+  const conflict = await lib.deleteMaterial(key, created.snapshot.token, id()).catch(e => e);
+  expect(conflict).toBeInstanceOf(LibraryConflictError);
+  const note = await store.create(input), snapshot = await read(store), state = await stored();
+  expect(state.version).toBe(7);
+  (await openCollectionsStore(identity)).close();
+  const edits = await sync(engine => Object.entries(readIndex(engine).events)
+    .map(([id, zone]) => JSON.parse(engine.record(zone, id)!)), false, true);
+  expect(edits).toHaveLength(1);
+  const visible = JSON.stringify([created, replay, edit, conflict, snapshot, state.receipts,
+    await noteLinkOwner(store).read(), await studySourceOwner(store).read(),
+    notesSearchData(snapshot.notes, snapshot.token, snapshot), exportMarkdown([note]),
+    edits]);
+  for (const secret of [ref.key, ref.fileId]) {
+    expect(JSON.stringify(state)).toContain(secret);
+    expect(visible).not.toContain(secret);
+  }
+  if (!("materials" in state)) throw new Error("missing materials");
+  const pdf = state.materials[0]!;
+  for (const bad of [{ key: "A".repeat(43) + "B" }, { fileId: "bad" }, { size: 26 * 1024 * 1024 }])
+    expect(() => validateLibrary({ ...state, materials: [{ ...pdf, ...bad }] }, [note])).toThrow(/library_invalid/);
+  expect(() => validateLibrary({ ...state, materials: [pdf, { ...pdf, id: id() }] }, [note])).toThrow(/library_invalid/);
+  expect(() => validateLibrary({ ...state, version: 6 }, [note])).toThrow(/library_invalid/);
+  await lib.deleteMaterial(key, snapshot.token, id());
+  await expect(files.readFile(identity.accountId, ref)).rejects.toMatchObject({ code: "missing" });
+});
+
+it("sweeps old orphans under an exclusive lock, preserving live files until subject deletion", async () => {
+  const { lib, fields, add } = await pdfFixture();
+  const modes: string[] = [];
+  vi.stubGlobal("navigator", { locks: { request: (_: string, options: LockOptions, run: () => unknown) => {
+    modes.push(options.mode!); return run();
+  } } });
+  const orphan = await files.putFile(identity.accountId, new Uint8Array(await blob.arrayBuffer()));
+  const put = vi.spyOn(files, "putFile");
+  const created = await add(), ref = await put.mock.results[0]!.value;
+  vi.spyOn(Date, "now").mockReturnValue(Date.now() + 86_400_100);
+  const next = await open();
+  expect(modes).toContain("shared");
+  await vi.waitFor(() => expect(modes).toContain("exclusive"));
+  await vi.waitFor(() => expect(files.readFile(identity.accountId, orphan)).rejects.toMatchObject({ code: "missing" }));
+  expect(await next.library.readPdf(created.material!.id)).toHaveLength(blob.size);
+  await lib.deleteSubject(fields.subjectId, created.snapshot.token, id());
+  await expect(files.readFile(identity.accountId, ref)).rejects.toMatchObject({ code: "missing" });
+});
+
+it("cleans up a stale add across erase and cancels reads on lock", async () => {
+  vi.stubGlobal("navigator", {});
+  const { add } = await pdfFixture(), other = await open();
+  const save = files.putFile, put = vi.spyOn(files, "putFile");
+  put.mockImplementationOnce(async (...args) => {
+    const ref = await save(...args);
+    await other.erase();
+    return ref;
+  });
+  await expect(add()).rejects.toThrow(/epoch|erased/);
+  await expect(files.readFile(identity.accountId, await put.mock.results[0]!.value)).rejects.toMatchObject({ code: "missing" });
+  const fresh = await pdfFixture(), result = await fresh.add();
+  const pending = fresh.lib.readPdf(result.material!.id);
+  lock();
+  await expect(pending).rejects.toThrow();
+  expect(await files.readFile(identity.accountId, await put.mock.results[1]!.value)).toHaveLength(blob.size);
+});
+
+it("keeps committed bytes after notification failure and tolerates failed cleanup", async () => {
+  const { add, lib, store } = await pdfFixture();
+  const put = vi.spyOn(files, "putFile");
+  vi.spyOn(BroadcastChannel.prototype, "postMessage").mockImplementationOnce(() => { throw new Error("notify"); });
+  await expect(add()).rejects.toThrow("notify");
+  const result = await add();
+  expect(result.replayed).toBe(true);
+  expect(put).toHaveBeenCalledTimes(1);
+  const ref = await put.mock.results[0]!.value;
+  const key = result.material!.id;
+  expect(await lib.readPdf(key)).toHaveLength(blob.size);
+  vi.spyOn(files, "removeFile").mockRejectedValueOnce(new Error("blocked"));
+  await lib.deleteMaterial(key, result.snapshot.token, id());
+  expect(JSON.stringify(await stored())).not.toContain(ref.key);
+  expect(await files.readFile(identity.accountId, ref)).toHaveLength(blob.size);
+  await store.erase();
+  await expect(files.readFile(identity.accountId, ref)).rejects.toMatchObject({ code: "missing" });
+});
+
+it("checks the prefix before a full read and cancels between file and library commits", async () => {
+  const { lib, fields, store } = await pdfFixture();
+  const bad = new Blob(["not a PDF"]), full = vi.spyOn(bad, "arrayBuffer");
+  const expected = await token(store);
+  await expect(lib.addPdf(fields, bad, expected, id())).rejects.toMatchObject({ code: "not_pdf" });
+  expect(full).not.toHaveBeenCalled();
+  const cancel = new AbortController(), save = files.putFile;
+  const put = vi.spyOn(files, "putFile").mockImplementationOnce(async (...args) => {
+    const ref = await save(...args);
+    cancel.abort();
+    return ref;
+  });
+  await expect(lib.addPdf(fields, blob, expected, id(), cancel.signal)).rejects.toMatchObject({ name: "AbortError" });
+  expect((await stored()).version).toBe(4);
+  await expect(files.readFile(identity.accountId, await put.mock.results[0]!.value)).rejects.toMatchObject({ code: "missing" });
 });
 
 it("rejects stale note and link writes atomically until the clock catches up", async () => {

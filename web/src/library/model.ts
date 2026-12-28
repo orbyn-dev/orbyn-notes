@@ -1,6 +1,7 @@
 import type { Note, RichNode } from "../domain/contracts";
 import type {
   LibrarySnapshot,
+  StoredMaterial,
   LibraryState,
   LibraryCommonState,
   NoteVersion,
@@ -161,6 +162,11 @@ export function adoptLibrary(
   }
   return state;
 }
+function publicMaterial(row: StoredMaterial) {
+  if (row.kind !== "pdf") return row;
+  const { fileId, key, ...visible } = row;
+  return visible;
+}
 export function snapshot(
   state: LibraryCommonState,
   notes: Note[],
@@ -170,9 +176,9 @@ export function snapshot(
     notes,
     tags: state.tags,
     metadata: state.noteMetadata,
-    quizzes: state.version === 6 ? state.quizzes : [],
-    attempts: state.version === 6 ? state.attempts : [],
-    materials: "materials" in state ? state.materials : [],
+    quizzes: "quizzes" in state ? state.quizzes : [],
+    attempts: "quizzes" in state ? state.attempts : [],
+    materials: "materials" in state ? state.materials.map(publicMaterial) : [],
     subjects: "subjects" in state ? state.subjects : [],
     memberships: "subjects" in state ? state.memberships : [],
     preferences: state.preferences,

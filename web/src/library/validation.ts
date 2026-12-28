@@ -38,6 +38,7 @@ export const LIBRARY_LIMITS = {
   topics: 200,
   quizzes: 500, attempts: 2000, quizBytes: 4 * 1024 * 1024, singleQuizBytes: 512 * 1024,
   materials: 2000,
+  pdfs: 100,
   materialArguments: 32768,
   materialTitle: 200,
   materialNote: 2000,
@@ -176,7 +177,8 @@ function validateLibraryState(
   } = {},
 ): unknown {
   const declared = (value as { version?: unknown } | null)?.version;
-  const v6 = !legacy && declared === 6;
+  const v7 = !legacy && declared === 7;
+  const v6 = v7 || (!legacy && declared === 6);
   const v5 = v6 || (!legacy && declared === 5);
   const filed = v5 || (!legacy && declared === 4);
   const linked = filed || (!legacy && declared === 3);
@@ -196,7 +198,7 @@ function validateLibraryState(
     ...(v5 ? ["materials"] : []),
     ...(filed ? ["subjects", "memberships"] : []),
   ]);
-  if (state.version !== (legacy ? 1 : v6 ? 6 : v5 ? 5 : filed ? 4 : linked ? 3 : 2)) invalid();
+  if (state.version !== (legacy ? 1 : v7 ? 7 : v6 ? 6 : v5 ? 5 : filed ? 4 : linked ? 3 : 2)) invalid();
   uuid(state.epoch);
   integer(state.revision);
   array(state.tags, LIBRARY_LIMITS.tags);
@@ -337,7 +339,7 @@ function validateLibraryState(
   const subjectIds = filed
     ? validateSubjects(state.subjects, state.memberships, current)
     : new Set<string>();
-  if (v5) validateMaterials(state.materials, state.subjects as Subject[], state.memberships as NoteSubject[]);
+  if (v5) validateMaterials(state.materials, state.subjects as Subject[], state.memberships as NoteSubject[], v7);
   let reserve = 0, quizContentBytes = 0;
   if (v6) {
     const { quizzes, attempts } = state;
