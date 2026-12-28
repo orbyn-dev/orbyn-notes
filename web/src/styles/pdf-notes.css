@@ -1,0 +1,36 @@
+.pdf-notes {
+  display: flex; flex-direction: column; min-width: 0; min-height: 0; overflow: auto;
+  border-left: 1px solid var(--line); background: var(--main); color: var(--t2);
+  font-size: 14px; line-height: 1.9;
+}
+.pdf-notes-tools, .pdf-notes-links {
+  display: flex; align-items: center; gap: 2px; flex: none; overflow-x: auto; scrollbar-width: none;
+}
+.pdf-notes-tools { padding: 5px 12px; border-bottom: 1px solid var(--line); }
+.pdf-notes button {
+  display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; flex: none;
+  min-height: 28px; padding: 0 8px; border: 0; border-radius: 8px; background: transparent;
+  color: var(--t2); font-size: 12.5px; font-weight: 400;
+}
+.pdf-notes button:disabled { opacity: .4; cursor: default; }
+.pdf-notes h5 { margin: 18px 22px 6px; font-size: 17px; font-weight: 500; color: var(--t1); }
+.pdf-notes-links { margin: 0 22px 6px; gap: 6px; }
+.pdf-notes .pdf-notes-links button {
+  min-height: 24px; padding: 0 9px; border-radius: 7px;
+  background: var(--raise); color: var(--t1); font-size: 12px;
+}
+.pdf-notes button:enabled:hover { background: var(--sel); }
+.pdf-notes textarea {
+  flex: 1; min-height: 3.8em; padding: 0 22px 18px; border: 0; resize: none;
+  font: inherit; color: inherit; background: transparent; scrollbar-width: none;
+}
+.pdf-notes :focus-visible { outline: 2px solid var(--t1); outline-offset: -2px; }
+.pdf-notes .pdf-notes-status { position: absolute; clip-path: inset(50%); }
+.pdf-notes div[role] {
+  position: static; clip-path: none; margin: 0 22px; font-size: 12px; line-height: 1.5;
+}
+.pdf-notes [role="alert"] button { background: var(--raise); }
+@media (max-width: 650px) {
+  .pdf-notes { border-left: 0; border-top: 1px solid var(--line2); }
+  .pdf-notes-tools button { min-height: 40px; }
+}
