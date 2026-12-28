@@ -83,10 +83,30 @@ it("edits the existing subject and focuses a name clash returned by storage", as
     snapshot.token, expect.any(String));
 });
 
+it("counts only this subject’s losses, including results of deleted quizzes", () => {
+  const row = { id: "q", subjectId: "b", topicId: null, title: "Cells", revision: 1, createdAt: "", updatedAt: "" };
+  const quiz = { ...row, kind: "quiz", timer: { mode: "off" }, reveal: "each", questions: [] } as const;
+  const result = (quizId: string, subjectId = "b") => ({
+    revision: 1, index: 0, quiz: { ...quiz, subjectId },
+    attempt: { id: quizId, quizId, quizRevision: 1, mode: "full" as const, questions: [], answers: [],
+      startedAt: "", finishedAt: "", elapsedMs: 0 },
+  });
+  render(<SubjectDialog {...setup()} subject={biology} deleting snapshot={{ ...snapshot,
+    memberships: ["a", "b"].map(noteId => ({ noteId, subjectId: "b", topicId: "cells" })),
+    materials: [{ ...row, kind: "link", url: "https://example.org", note: "" },
+      { ...row, id: "h", kind: "homework", note: "", noteIds: [], dueDate: null, doneAt: null }],
+    quizzes: [{ ...quiz, questions: [] }],
+    attempts: [result("q"), result("gone"), result("other", "maths")],
+  }} />);
+  expect(screen.getByText("Deleting “Biology” will delete 1 link, 1 homework item, 1 saved quiz, and 2 results. " +
+    "You’ll keep 2 notes and any flashcards, but topics will be removed from the notes.")).toBeTruthy();
+});
+
 it("explains that notes survive and deletes only on confirmation", async () => {
   const props = setup();
+  props.snapshot = { ...snapshot, memberships: [{ noteId: "a", subjectId: "b", topicId: null }] };
   render(<SubjectDialog {...props} subject={biology} deleting />);
-  expect(screen.getByText(/notes will be kept and moved out/)).toBeTruthy();
+  expect(screen.getByText("Delete “Biology”? You’ll keep 1 note and any flashcards.")).toBeTruthy();
   expect(props.library.deleteSubject).not.toHaveBeenCalled();
   click("Delete subject");
   await waitFor(() => expect(props.onSaved).toHaveBeenCalledOnce());
