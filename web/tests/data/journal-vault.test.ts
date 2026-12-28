@@ -1055,3 +1055,20 @@ it("JV-CLOSE-3 registers owner-close revocation before initial async read admiss
   release();
   await expect(opening).rejects.toThrow("journal_stale");
 });
+
+it("explains a clock rollback and keeps the Journal draft for retry", async () => {
+  const { vault } = await open();
+  const now = Date.now(), future = now + 72 * 3600_000;
+  const clock = vi.spyOn(Date, "now").mockReturnValue(future);
+  await vault.create(passphrase);
+  clock.mockReturnValue(now);
+  await expect(vault.update(data =>
+    writeJournalEntry(data, "2026-11-11", document, null, at),
+  )).rejects.toMatchObject({ code: "clock_behind" });
+  expect(vault.status().error).toContain("Check the date and time");
+  expect(vault.read().entries[0]?.document).toEqual(document);
+  expect(vault.canClose()).toBe(false);
+  clock.mockReturnValue(future + 1);
+  await vault.retry();
+  expect(vault.status().dirty).toBe(false);
+});

@@ -162,7 +162,7 @@ export function MaterialDialog({ library, snapshot, onSnapshot, subject, notes, 
         {full && <strong>Not enough space for {receipt.current?.pdf?.file.name}</strong>}
         {fileError === "unreadable" && <strong>Couldn’t read {receipt.current?.pdf?.file.name}</strong>}
         {blocked ? "This item changed elsewhere. Reopen it to review the latest version." :
-        problem || (action.conflict ? "The library changed elsewhere. Review your changes and try again." :
+        problem || (action.clockBehind ? action.error : action.conflict ? "The library changed elsewhere. Review your changes and try again." :
           action.error && "Couldn’t confirm the change. Try again.")}</small>
       {addingPdf && <span role="status">{action.busy && "Adding PDF"}</span>}
       <footer>

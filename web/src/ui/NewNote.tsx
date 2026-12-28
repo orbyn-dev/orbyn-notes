@@ -1,11 +1,17 @@
+import { ClockBehindError } from "../data/stage";
 import { PlannerLinks, useEcosystemEnabled } from "../sync/Provider";
-import { useEffect, useRef, useState } from "react";
+import type { TiptapEditorHTMLElement } from "@tiptap/core";
+import { closeHistory } from "@tiptap/pm/history";
+import type { EditorNoteLinks } from "./noteLinkViews";
+import { NoteSourcesPanel } from "./NoteSourcesPanel";
+import { useLayoutEffect, useEffect, useRef, useState } from "react";
 import {
   BookOpen,
   CheckSquare,
   FileText,
   Globe,
   Hash,
+  Paperclip,
   Users,
 } from "./icons";
 import type { Note, NoteDocument, NotesStore } from "../domain/contracts";
@@ -131,7 +137,7 @@ function starterDocument(name: string): NoteDocument {
 export function NewNote({
   store,
   initialTags = [],
-  filing, initialFiling = null,
+  filing, initialFiling = null, phone = false, noteLinks,
   onSaved,
   onBack,
   onOpenTag,
@@ -142,6 +148,8 @@ export function NewNote({
   store: NotesStore;
   initialTags?: string[];
   filing?: FilingProps;
+  phone?: boolean;
+  noteLinks?: Omit<EditorNoteLinks, "noteId">;
   initialFiling?: NoteFiling;
   onSaved: (note: Note) => void;
   onBack: () => void;
@@ -162,6 +170,7 @@ export function NewNote({
   });
   const ecosystem = useEcosystemEnabled();
   const [choice, setChoice] = useState(initialFiling);
+  const [filingError, setFilingError] = useState("");
   const [filingState, setFilingState] = useState<"draft" | "pending" | "failed" | "done">("draft");
   const firstSave = useRef(true);
   const pending = useRef(false);
@@ -188,6 +197,7 @@ export function NewNote({
       setFilingState("done");
     } catch (error) {
       if (error instanceof LibraryConflictError) receipt.current = null;
+      setFilingError(error instanceof ClockBehindError ? error.message : "");
       needsRetry.current = true;
       setFilingState("failed");
     } finally {
@@ -308,6 +318,43 @@ export function NewNote({
       )}
     </div>
   );
+  // design: notes-subjects/note-sources
+  // design: notes-subjects/note-new-sources-phone
+  const [sourcesOpen, showSources] = useState(false);
+  const trigger = useRef<HTMLButtonElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
+  const request = useRef(0);
+  const noteId = !quick && filingState === "done" && !filing?.disabled && state.note?.id;
+  const subjectId = noteId && filing?.snapshot.memberships.find(m => m.noteId === noteId)?.subjectId;
+  const available = !!(subjectId && noteLinks);
+  useLayoutEffect(() => {
+    if (!available) showSources(false);
+    else if (sourcesOpen && !phone) panel.current?.querySelector("input")?.focus();
+  }, [available, sourcesOpen, phone, subjectId]);
+  useLayoutEffect(() => () => { request.current++; }, [subjectId, noteLinks?.service, filing?.snapshot.token.epoch]);
+
+  async function insertSource(id: string) {
+    if (!filing || !noteLinks || !available) return;
+    const editor = body.current?.querySelector<TiptapEditorHTMLElement>(".notes-editor-body:not([hidden]) .tiptap")?.editor;
+    if (!editor?.isEditable) return setNotice("Switch to the writing view to insert a note link.");
+    const { doc, selection } = editor.state;
+    const { token } = filing.snapshot;
+    const ticket = ++request.current;
+    try {
+      const result = await noteLinks.service.reference(id);
+      if (request.current !== ticket) return;
+      if (result.token.epoch !== token.epoch || result.token.revision !== token.revision ||
+          result.target.noteId !== id || editor.isDestroyed || !editor.isEditable ||
+          editor.state.doc !== doc || !selection.eq(editor.state.selection) || editor.view.dom.closest("[hidden]"))
+        throw Error("Insertion point changed");
+      if (!editor.chain().focus().command(({ tr }) => { closeHistory(tr); return true; })
+        .insertContentAt(selection.from, { type: "noteLink", attrs: { version: 1, target: result.target } }).run())
+        throw Error("Insertion failed");
+      setNotice("");
+    } catch {
+      if (request.current === ticket) setNotice("Couldn’t link this note. Try again.");
+    }
+  }
   const toolbar = (
     <header className="new-note-header">
       {!quick && (
@@ -327,9 +374,12 @@ export function NewNote({
         </nav>
       )}
       <span role="status">{status}</span>
+      {available && <button ref={trigger} aria-label="Sources" aria-expanded={sourcesOpen}
+        onClick={() => showSources(!sourcesOpen)}><Paperclip size={15} />Sources</button>}
     </header>
   );
   return (
+    <div className={sourcesOpen && available && !phone ? "new-note-split" : "new-note-container"}>
     <section
       className={`new-note ${quick ? "quick-note-content" : ""}`}
       aria-label={quick ? "Quick note" : "New note"}
@@ -428,7 +478,7 @@ export function NewNote({
           : <NoteSubject snapshot={filing.snapshot} value={choice}
               disabled={filing.disabled || filingState !== "draft"} onChange={setChoice} />)}
         {filingState === "failed" && state.note && <div role="alert" className="banner">
-          Note saved. Couldn’t file it in the subject.
+          Note saved. Couldn’t file it in the subject. {filingError}
           {filing && <button disabled={filing.disabled} onClick={() => void file(state.note!)}>Retry filing</button>}
           <button onClick={() => { needsRetry.current = false; setFilingState("done"); }}>Dismiss</button>
         </div>}
@@ -520,6 +570,7 @@ export function NewNote({
             />
           ) : (
             <RichEditor
+              noteLinks={noteId && noteLinks && subjectId ? { ...noteLinks, noteId } : undefined}
               toolbarTarget={formattingTarget}
               onUnsavedChange={(pending) => {
                 formatDraftPending.current = pending;
@@ -648,5 +699,12 @@ export function NewNote({
         </footer>
       )}
     </section>
+    {sourcesOpen && available && filing && noteId && <div ref={panel} onKeyDown={e => {
+      if (!phone && e.key === "Escape") { showSources(false); trigger.current?.focus(); }
+    }}>
+      <NoteSourcesPanel snapshot={filing.snapshot} noteId={noteId} phone={phone}
+        onClose={() => showSources(false)} returnFocusTo={trigger.current} onInsert={insertSource} />
+    </div>}
+    </div>
   );
 }

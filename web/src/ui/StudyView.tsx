@@ -1,4 +1,5 @@
-import { resolveQuizSource } from "../quiz/source";
+import { ClockBehindError, CLOCK_BEHIND } from "../data/stage";
+import { resolveQuizSource, type QuizChoice } from "../quiz/source";
 import { StudyHome } from "./StudyHome";
 import { QuizBuilder } from "./QuizBuilder";
 import { QuizPlayer } from "./QuizPlayer";
@@ -707,6 +708,11 @@ export function StudyView({
         clearPrivate(true);
         return null;
       }
+      if (cause instanceof ClockBehindError) {
+        pendingReview.current = null;
+        setError(cause.message);
+        return null;
+      }
       const changed =
         cause instanceof CollectionsRevisionConflictError ||
         (typeof cause === "object" &&
@@ -873,7 +879,7 @@ export function StudyView({
       setError(
         "Couldn’t confirm this review. Reload to check whether it was saved.",
       );
-    } else if (mounted.current) setError("");
+    } else if (value && mounted.current) setError("");
   }
   async function undo() {
     const last = session?.history.at(-1);
@@ -2437,7 +2443,7 @@ export const StudyLibrary = createContext<{
 } | null>(null);
 
 type StudyScreen =
-  | { kind: "build"; subjectId?: string }
+  | { kind: "build"; subjectId?: string; choice?: QuizChoice }
   | { kind: "exam"; subjectId: string }
   | { kind: "delete"; quiz: Quiz }
   | { kind: "play"; quiz: Quiz; saved?: SavedAttempt; retryOf?: QuizAttempt; key: string }
@@ -2508,7 +2514,7 @@ function StudyScreens({ library, snapshot, interrupted, accept, study, now, card
           revision.current = row.revision;
         }
       } catch (e) {
-        if (e instanceof LibraryConflictError || e instanceof LibraryCapacityError ||
+        if (e instanceof ClockBehindError || e instanceof LibraryConflictError || e instanceof LibraryCapacityError ||
             e instanceof LibraryEpochError || e instanceof QuizStorageError) pending.current = null;
         if (e instanceof LibraryConflictError && e.current.token.epoch === token.current.epoch) {
           if (e.current.token.revision > token.current.revision) token.current = e.current.token;
@@ -2535,6 +2541,7 @@ function StudyScreens({ library, snapshot, interrupted, accept, study, now, card
       if (screen?.kind === "exam") close();
       return "saved" as const;
     } catch (e) {
+      if (e instanceof ClockBehindError) return e.code;
       return e instanceof LibraryConflictError || e instanceof LibraryEpochError ? "conflict" as const : "failed" as const;
     } finally { setBusy(false); }
   }
@@ -2565,13 +2572,13 @@ function StudyScreens({ library, snapshot, interrupted, accept, study, now, card
           const result = await trackOperation(() => library.deleteAttempt(saved.attempt.id, token.current, crypto.randomUUID()));
           accept(result.snapshot); report(""); ask(false); play(current);
         } else { await write(current.id, (t, op) => library.deleteQuiz(current.id, t, op)); close(); }
-      } catch { report(restart ? "Couldn’t delete this attempt." : "Couldn’t delete this quiz. Try again."); }
+      } catch (e) { report(e instanceof ClockBehindError ? e.message : restart ? "Couldn’t delete this attempt." : "Couldn’t delete this quiz. Try again."); }
       finally { setBusy(false); }
     }}>{restart ? "Start over" : "Delete"}</button>
   </Dialog>;
   if (reviewing) return cards;
   if (screen?.kind === "build") return <QuizBuilder library={snapshot} study={study} now={now}
-    random={Math.random} initialSubjectId={screen.subjectId} leaveGuard={builder} onClose={close}
+    random={Math.random} initialSubjectId={screen.subjectId} initialChoice={screen.choice} leaveGuard={builder} onClose={close}
     onSave={({ subjectId, title, questions, kind, timer, reveal }) => create({ subjectId, title, questions, kind, timer, reveal })}/>;
   if (screen?.kind === "play" || screen?.kind === "score") {
     const { quiz } = screen;
@@ -2627,7 +2634,7 @@ function StudyScreens({ library, snapshot, interrupted, accept, study, now, card
       quizzes={quizzes} attempts={attempts.map(r => ({ ...r.attempt, subjectId: r.quiz.subjectId }))}
       headingRef={headingRef} onNewDeck={onNewDeck} onStudyCards={onStudyCards}
       subjectId={subjectId} onSubject={select} cards={subjectId ? undefined : cards}
-      onMakeQuiz={id => show({ kind: "build", subjectId: id ?? undefined })}
+      onMakeQuiz={(id, choice) => show({ kind: "build", choice, subjectId: id ?? undefined })}
       onStart={id => play(quizzes.find(q => q.id === id)!)} onContinue={open} onReview={open}
       onNewExam={id => show({ kind: "exam", subjectId: id ?? eligible! })}
       onDeleteQuiz={id => show({ kind: "delete", quiz: quizzes.find(q => q.id === id)! })}/>
@@ -2644,7 +2651,7 @@ function StudyScreens({ library, snapshot, interrupted, accept, study, now, card
 // design: notes-subject-study/exam-setup-phone
 function ExamSetup({ snapshot, initial, busy, close, save }: {
   snapshot: StudyProps["snapshot"]; initial: string; busy: boolean; close: () => void;
-  save: (input: QuizInput) => Promise<"saved" | "failed" | "conflict">;
+  save: (input: QuizInput) => Promise<"saved" | "failed" | "conflict" | "clock_behind">;
 }) {
   const [id, select] = useState(initial);
   const [excluded, exclude] = useState<(string | null)[]>([]);
@@ -2664,7 +2671,7 @@ function ExamSetup({ snapshot, initial, busy, close, save }: {
       if (busy || !questions.length) return;
       const result = await save({ title: "Mock exam", subjectId: id, questions, kind: "exam",
         timer: { mode: "total", seconds: minutes * 60 }, reveal: "end" });
-      if (result !== "saved") report("Couldn’t save. Try again.");
+      if (result !== "saved") report(result === "clock_behind" ? CLOCK_BEHIND : "Couldn’t save. Try again.");
     }}>
       <p>One clock, no hints, and answers only after you submit.</p>
       <label>Subject<select disabled={busy} value={id} onChange={e => { select(e.target.value); exclude([]); setCount(100); }}>

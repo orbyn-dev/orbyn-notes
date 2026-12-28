@@ -1,3 +1,4 @@
+import { stageChecked } from "../data/stage";
 import type { Note } from "../domain/contracts";
 import { validateNotes } from "../domain/validation";
 import type { SyncEngine } from "../data/engine";
@@ -36,13 +37,14 @@ export function readIndex(engine: SyncEngine): SyncIndex {
   return index;
 }
 export function saveIndex(engine: SyncEngine, index: SyncIndex): void {
-  engine.stage(
+  stageChecked(
+    engine,
     LOCAL_ZONE,
     "notes_sync_index",
     "index",
-    JSON.stringify({
+    {
       index: { value: index, stamp: JSON.parse(engine.tick(Date.now())) },
-    }),
+    },
   );
 }
 export function sameContent(a: Note, b: Note): boolean {
@@ -151,14 +153,15 @@ export function journalChanges(
       parent: alias?.head ?? null,
       note,
     };
-    const fields = JSON.stringify({
+    const fields = {
       edit: { value: edit, stamp: JSON.parse(engine.tick(Date.now())) },
-    });
-    if (new TextEncoder().encode(fields).length > 190_000)
+    };
+    const encoded = JSON.stringify(fields);
+    if (new TextEncoder().encode(encoded).length > 190_000)
       throw new Error(
         "This note is too large for the sync test. Keep a local copy before shortening it.",
       );
-    engine.stage(index.zone, EVENT_TYPE, edit.id, fields);
+    stageChecked(engine, index.zone, EVENT_TYPE, edit.id, fields, encoded);
     index.events[edit.id] = index.zone;
     index.aliases[note.id] = { root: edit.root, head: edit.id };
   }

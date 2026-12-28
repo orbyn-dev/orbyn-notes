@@ -178,6 +178,12 @@ Only reorder receipts receive the bounded allowance for all catalog tag IDs;
 other unknown fields, actions and invalid values still fail closed. Opening an
 existing library does not rewrite its encrypted snapshot.
 
+Core, library, collections, workspace catalog and note sync writers read back
+each staged field before committing. A mismatch in the engine stamp’s millis or
+counter aborts the snapshot with `clock_behind`. Reads remain available and a
+draft can be retried when the engine accepts the write. Only the engine decides
+how much clock skew to tolerate.
+
 ### Subjects
 
 A subject belongs to one workspace's library, beside tags, because filing a note
@@ -217,8 +223,11 @@ Adds hold a shared workspace lock from file write through library commit.
 Deletion replaces the local library zone to discard queued copies of old keys
 before removing ciphertext. Note history cannot restore materials. Erase
 captures existing file IDs before committing so cleanup cannot delete a new
-epoch's files. With Web Locks, an exclusive sweep after a validated open or
-erase removes unreferenced files older than 24 hours. Lock and sign-out
+epoch's files. The pre-erase scan and post-commit removal batch each get
+one second. Late scan results are ignored. With Web Locks, an exclusive
+sweep after erase or a validated open (including version 2) rechecks the
+epoch and current references before removing unreferenced files older
+than 24 hours. Lock and sign-out
 cancel reads and keep files on this device.
 
 Planned quiz storage uses version 6. Only creating a quiz upgrades version 4

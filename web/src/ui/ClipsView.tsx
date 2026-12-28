@@ -1,3 +1,4 @@
+import { ClockBehindError } from "../data/stage";
 import { useRouteHeading, type HeadingPresentation } from "./routeHeadingMotion";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { flushSync } from "react-dom";
@@ -523,7 +524,7 @@ export function ClipsView({
         setConflict(knownConflict);
         setReloaded(false);
         setOperationError(message(failure));
-        if (!value.committing) operation.current = null;
+        if (!value.committing || failure instanceof ClockBehindError) operation.current = null;
       }
     } finally {
       if (invocation === generation.current && alive.current) {

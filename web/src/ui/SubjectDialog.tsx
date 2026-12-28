@@ -145,7 +145,7 @@ function Editor({ library, snapshot, subject, deleting, onSaved, onClose, return
         This subject changed. Saved now: {latest.name}, {latest.color}, {latest.examDate ?? "no exam date"}.
         {!deleting && " Saving will replace these details."}
       </p>}
-      {unavailable ? <small role="alert">This subject is unavailable.</small> : action.error && !clash && <small role="alert">{action.conflict
+      {unavailable ? <small role="alert">This subject is unavailable.</small> : action.error && !clash && <small role="alert">{action.clockBehind ? action.error : action.conflict
         ? "The library changed. Review your changes before trying again."
         : "Could not confirm the change. Try again."}</small>}
       <footer>

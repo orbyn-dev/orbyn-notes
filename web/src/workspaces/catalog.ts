@@ -1,3 +1,4 @@
+import { stageChecked } from "../data/stage";
 import { admitWorkspace, lockVersion, requireSession } from "../account/session";
 import {
   mutateRecord,
@@ -152,16 +153,17 @@ async function catalog(
         owner.accountId,
       );
       if (!current.exists) engine.createZoneKey(WORKSPACES_ZONE);
-      engine.stage(
+      stageChecked(
+        engine,
         WORKSPACES_ZONE,
         RECORD_TYPE,
         RECORD,
-        JSON.stringify({
+        {
           catalog: {
             value: { version: 1, workspaces: result },
             stamp: JSON.parse(engine.tick(Date.now())),
           },
-        }),
+        },
       );
       return {
         ...record,

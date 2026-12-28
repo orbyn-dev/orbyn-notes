@@ -1,3 +1,4 @@
+import { ClockBehindError } from "../../src/data/stage";
 import type { LibrarySnapshot, NotesLibrary, QuizLibraryState } from "../../src/library/contracts";
 import { quizOperations } from "../../src/library/quizzes";
 import { onLock } from "../../src/account/session";
@@ -827,6 +828,9 @@ describe("local Study", () => {
     await within(dialog).findByText(
       "Couldn’t save this card. Your draft is still here. Try again.",
     );
+    update.mockRejectedValueOnce(new ClockBehindError());
+    fireEvent.click(within(dialog).getByRole("button", { name: "Add card" }));
+    await within(dialog).findByText(/clock on this device is behind the last save/);
     expect(within(dialog).getByLabelText("Front")).toHaveValue("Glycolysis");
     expect(state().study.cards).toHaveLength(0);
     expect(closeState()).toBe("draft");
@@ -1041,7 +1045,7 @@ describe("local Study", () => {
   async function press(...names: (string | RegExp)[]) {
     for (const name of names) fireEvent.click((await screen.findAllByRole("button", { name }))[0]!);
   }
-  async function quizWorkspace(subjects = true, exam = false, cards: "single" | "mixed" | "empty" = "single") {
+  async function quizWorkspace(subjects = true, exam: boolean | "weak" = false, cards: "single" | "mixed" | "empty" = "single") {
     const { notes, session, note, store } = studyWorkspace();
     const subjectId = crypto.randomUUID(), stamp = new Date(note.createdAt).toISOString();
     let snapshot: LibrarySnapshot = {
@@ -1072,6 +1076,17 @@ describe("local Study", () => {
       questions: ["One", "Two", "Three"].map(prompt => ({ id: prompt, prompt, topicId: null, level: 1,
         options: ["A", "B", "C", "D"], answer: 1, hint: null, explanation: null,
         origin: { kind: "note", noteId: note.id, noteRevision: 1, passage: "A passage" } })) });
+    if (exam === "weak") {
+      const topicId = crypto.randomUUID();
+      snapshot.subjects[0]!.topics.push({ id: topicId, name: "Respiration" });
+      snapshot.memberships[0]!.topicId = topicId;
+      const { questions, ...quiz } = snapshot.quizzes[0]!;
+      snapshot.attempts.push({ quiz, revision: 1, index: 2, attempt: {
+        id: crypto.randomUUID(), quizId: quiz.id, quizRevision: 1, mode: "full",
+        questions: questions.map(q => ({ ...q, topicId })), answers: [],
+        startedAt: stamp, finishedAt: stamp, elapsedMs: 1,
+      } });
+    }
     const operations = quizOperations(async (_, _args, _op, token, change) => {
       expect(token).toEqual(snapshot.token);
       const state: QuizLibraryState = { ...structuredClone(snapshot), ...token, version: 6, materials: [],
@@ -1151,6 +1166,13 @@ describe("local Study", () => {
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     await press("Continue", "Resume");
     expect(await screen.findByRole("button", { name: /In the cytoplasm/ })).toHaveAttribute("aria-pressed", "true");
+  });
+  it("opens the builder with the weak topic selected from History", async () => {
+    await quizWorkspace(true, "weak");
+    await press("History");
+    const row = (await screen.findByRole("progressbar", { name: "Respiration" })).closest<HTMLElement>(".sh-row")!;
+    fireEvent.click(within(row).getByRole("button", { name: "Make a quiz" }));
+    expect(await screen.findByRole("checkbox", { name: "Respiration" })).toBeChecked();
   });
   it("creates a timed exam from saved questions", async () => {
     await quizWorkspace(true, true);

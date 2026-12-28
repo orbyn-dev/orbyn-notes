@@ -3217,7 +3217,8 @@ export function Workspace({
             </section>
           )}
           {newDraft && <NewNote key={newDraft.key} store={store} initialTags={newDraft.tags}
-            filing={filingProps} initialFiling={newDraft.filing}
+            filing={filingProps} initialFiling={newDraft.filing} phone={!wide}
+            noteLinks={links.service ? { service: links.service, onOpen: target => void openNoteTarget(target) } : undefined}
             onSaved={note => { setNotes(values => [note, ...values.filter(value => value.id !== note.id)]); setNewDraft(value => value && ({ ...value, savedId: note.id })); }}
             onBack={() => setNewDraft(null)} onOpenTag={(name) => navigate(false, name, true)} />}
           <div className="note-actor-pool" hidden={!editing || !!newDraft}>

@@ -102,6 +102,7 @@ beforeEach(async () => {
 afterEach(() => {
   for (const store of handles) store.close();
   handles.clear();
+  vi.restoreAllMocks();
   vi.unstubAllGlobals();
   lock();
 });
@@ -231,7 +232,6 @@ async function pdfFixture() {
   const op = id(), add = () => lib.addPdf(fields, blob, first.snapshot.token, op);
   return { store, lib, fields, add };
 }
-afterEach(() => { vi.restoreAllMocks(); });
 
 it("keeps PDF references sealed across projections, conflicts, edits and replay", async () => {
   const { store, lib, fields, add } = await pdfFixture();
@@ -350,4 +350,112 @@ it("checks the prefix before a full read and cancels between file and library co
   await expect(lib.addPdf(fields, blob, expected, id(), cancel.signal)).rejects.toMatchObject({ name: "AbortError" });
   expect((await stored()).version).toBe(4);
   await expect(files.readFile(identity.accountId, await put.mock.results[0]!.value)).rejects.toMatchObject({ code: "missing" });
+});
+
+it("rejects stale note and link writes atomically until the clock catches up", async () => {
+  const store = await open(), lib = store.library;
+  const subject = await lib.createSubject(biology, await token(store), id());
+  const now = Date.now(), future = now + 72 * 3600_000;
+  const clock = vi.spyOn(Date, "now").mockReturnValue(future);
+  const note = await store.create(input);
+  const link = await lib.createMaterial({
+    kind: "link", title: "Reading", note: "", url: "https://example.test",
+    subjectId: subject.subject!.id, topicId: null,
+  }, await token(store), id());
+  const before = await read(store);
+  clock.mockReturnValue(now);
+  const behind = { code: "clock_behind" };
+  await expect(store.create({ ...input, tags: ["new"] })).rejects.toMatchObject(behind);
+  await expect(store.update(note.id, { title: "Edit" }, note.revision)).rejects.toMatchObject(behind);
+  await expect(lib.deleteMaterial(link.material!.id, before.token, id())).rejects.toMatchObject(behind);
+  expect(await read(store)).toEqual(before);
+  expect(await read(await open())).toEqual(before);
+  clock.mockReturnValue(future + 1);
+  await lib.deleteMaterial(link.material!.id, before.token, id());
+  expect(store.persistence().status).toBe("ready");
+  expect((await read(await open())).materials).toEqual([]);
+});
+
+it("accepts an hour of skew when the engine advances its clock", async () => {
+  const store = await open(), now = Date.now();
+  const clock = vi.spyOn(Date, "now").mockReturnValue(now + 3600_000);
+  const note = await store.create(input);
+  clock.mockReturnValue(now);
+  await store.update(note.id, { title: "Edit" }, note.revision);
+  expect((await read(await open())).notes).toMatchObject([{ title: "Edit" }]);
+});
+
+it("rolls back a newly staged core when only library metadata is ahead", async () => {
+  const now = Date.now();
+  const clock = vi.spyOn(Date, "now").mockReturnValue(now + 72 * 3600_000);
+  const store = await open();
+  const before = await readRecord<DeviceRecord>("devices", identity.email);
+  clock.mockReturnValue(now);
+  await expect(store.create(input)).rejects.toMatchObject({ code: "clock_behind" });
+  expect((await readRecord<DeviceRecord>("devices", identity.email))!.generation).toBe(before!.generation);
+  expect((await read(await open())).notes).toEqual([]);
+});
+
+it("refuses a PDF key purge and all writes while core is 72 hours ahead", async () => {
+  const { store, lib, fields } = await pdfFixture();
+  const now = Date.now(), future = now + 72 * 3600_000;
+  const clock = vi.spyOn(Date, "now").mockReturnValue(future);
+  await store.create(input);
+  const { material, snapshot } = await lib.addPdf(fields, blob, await token(store), id());
+  const key = material!.id, bytes = new Uint8Array(await blob.arrayBuffer());
+  const ids = () => files.ownerFileIds(identity.accountId);
+  const saved = await ids();
+  expect(saved).toHaveLength(1);
+  clock.mockReturnValue(now);
+  const behind = { code: "clock_behind" };
+  await expect(lib.deleteMaterial(key, snapshot.token, id())).rejects.toMatchObject(behind);
+  expect(await lib.readPdf(key)).toEqual(bytes);
+  await expect(store.create(input)).rejects.toMatchObject(behind);
+  await expect(lib.addPdf(fields, blob, snapshot.token, id())).rejects.toMatchObject(behind);
+  expect(await ids()).toEqual(saved);
+  const reopened = await open();
+  expect(await read(reopened)).toEqual(snapshot);
+  expect(await reopened.library.readPdf(key)).toEqual(bytes);
+  clock.mockReturnValue(future + 1);
+  await reopened.library.deleteMaterial(key, snapshot.token, id());
+  expect(await ids()).toEqual([]);
+});
+
+it.each(["pdf", "subject", "erase", "scan"])("bounds stalled file cleanup during %s", async action => {
+  vi.stubGlobal("navigator", {});
+  const { store, lib, fields, add } = await pdfFixture();
+  const { material, snapshot } = await add();
+  let finishScan!: (ids: string[]) => void, failRemoval!: (error: Error) => void;
+  if (action === "scan") {
+    vi.spyOn(files, "ownerFileIds").mockReturnValueOnce(new Promise(resolve => { finishScan = resolve; }));
+  } else {
+    vi.spyOn(files, "removeFile").mockReturnValueOnce(new Promise((_, reject) => { failRemoval = reject; }));
+  }
+  if (action === "pdf") await lib.deleteMaterial(material!.id, snapshot.token, id());
+  else if (action === "subject") await lib.deleteSubject(fields.subjectId, snapshot.token, id());
+  else await store.erase();
+  expect((await read(store)).materials).toEqual([]);
+  if (action === "scan") {
+    const fresh = await pdfFixture(), added = await fresh.add();
+    finishScan(await files.ownerFileIds(identity.accountId));
+    expect(await fresh.lib.readPdf(added.material!.id)).toHaveLength(blob.size);
+  } else failRemoval(new Error("late storage failure"));
+}, 3500);
+
+it.each([false, true])("sweeps a validated v2 library on reopen after erase=%s", async erased => {
+  vi.stubGlobal("IDBKeyRange", IDBKeyRange);
+  vi.stubGlobal("navigator", {});
+  const store = await open();
+  await store.create(input);
+  if (erased) await store.erase();
+  expect((await stored()).version).toBe(2);
+  const owner = identity.accountId;
+  await files.putFile(owner, new Uint8Array(await blob.arrayBuffer()));
+  vi.spyOn(Date, "now").mockReturnValue(Date.now() + 86_400_100);
+  vi.stubGlobal("navigator", { locks: { request: (_: string, options: LockOptions, run: () => unknown) => {
+    expect(options.mode).toBe("exclusive");
+    return run();
+  } } });
+  await open();
+  await vi.waitFor(async () => expect(await files.ownerFileIds(owner)).toEqual([]));
 });

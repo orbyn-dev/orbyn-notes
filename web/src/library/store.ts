@@ -186,6 +186,20 @@ async function localAdd(key: string, run: () => Promise<LibraryMutationResult>) 
   finally { if (pendingAdds.get(key) === next) pendingAdds.delete(key); }
 }
 
+// A late scan result is ignored. Removals only target IDs captured before commit.
+async function boundedCleanup<T>(work: Promise<T>): Promise<T | undefined> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  try {
+    return await Promise.race([work, new Promise<undefined>(resolve => {
+      timer = setTimeout(() => resolve(undefined), 1000);
+    })]);
+  } catch {
+    return undefined; // A later sweep retries orphan cleanup.
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
 function pdfs(state: LibraryCommonState | null) {
   return state && "materials" in state ? state.materials.filter(m => m.kind === "pdf") : [];
 }
@@ -287,7 +301,7 @@ export async function openNotesStore(
     });
     const { ready, complete } = await access({
       initialize: true,
-      project: ctx => ({ ready: (ctx.library ?? ctx.recoveryCommon)?.epoch ?? null, complete: !!ctx.library && ctx.rawVersion === 3 }),
+      project: ctx => ({ ready: (ctx.library ?? ctx.recoveryCommon)?.epoch ?? null, complete: !!ctx.library && ctx.rawVersion !== 1 }),
     });
     handleEpoch = ready;
     legacyReadOnly = ready === null;
@@ -298,15 +312,15 @@ export async function openNotesStore(
     throw error;
   }
 
-  async function sweep(epoch: string, erased = false) {
+  async function sweep(epoch: string) {
     try {
       const locks = globalThis.navigator?.locks;
       if (!locks) return;
       await locks.request(fileLock, { mode: "exclusive", signal: session.signal }, async () => {
         const ids = await access({ project: ctx => {
           if (!ctx.library || ctx.library.epoch !== epoch) return null;
-          // A freshly erased empty library starts at v2. Other legacy reads await migration.
-          if (ctx.rawVersion !== 3 && !(erased && ctx.rawVersion === 2 && !ctx.notes.length)) return null;
+          // Validated v2 has no file references. Recheck under the lock in case it upgraded.
+          if (ctx.rawVersion === 1) return null;
           return pdfs(ctx.library).map(m => m.fileId);
         } });
         assertOpen();
@@ -338,7 +352,7 @@ export async function openNotesStore(
       throw new LibraryReadOnlyError();
     // Capture only pre-erase rows. An overlapping add either commits into the
     // old epoch (included below), or loses the epoch check and cleans itself up.
-    const removed = new Set(options.erase ? await ownerFileIds(owner).catch(() => []) : []);
+    const removed = new Set(options.erase ? await boundedCleanup(ownerFileIds(owner)) : []);
     const secret = await wrappingSecret(initial.wrapKey);
     let result: T | undefined,
       resultingEpoch: string | null = null,
@@ -753,14 +767,14 @@ export async function openNotesStore(
           options.onCommit?.();
           if (removed.size) {
             linkIdentity = undefined;
-            await Promise.all(Array.from(removed, discard));
+            await boundedCleanup(Promise.all(Array.from(removed, discard)));
           }
         }
         guard();
         if (options.erase && wrote) {
           handleEpoch = resultingEpoch;
           legacyReadOnly = false;
-          if (resultingEpoch) void sweep(resultingEpoch, true);
+          if (resultingEpoch) void sweep(resultingEpoch);
         }
         await publishSearch();
         guard();
