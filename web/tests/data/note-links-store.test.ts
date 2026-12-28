@@ -19,6 +19,7 @@ import type { DeviceRecord } from "../../src/data/database";
 import { openNotesStore } from "../../src/data";
 import type { NoteDocument } from "../../src/domain/contracts";
 import { createNoteLinkService } from "../../src/links/store";
+import { NOTES_ZONE, readIndex, saveIndex, syncOwners } from "../../src/sync/model";
 import { noteLinkOwner } from "../../src/library/store";
 import * as scanner from "../../src/links/scanner";
 import { NoteLinkError } from "../../src/links/contracts";
@@ -1474,4 +1475,97 @@ it("graph returns nothing when the account locks while it loads", async () => {
     status: "rejected",
     reason: { code: "note_link_revoked" },
   });
+});
+
+async function fileNote(
+  notes: Awaited<ReturnType<typeof openNotesStore>>,
+  noteId: string,
+) {
+  const current = await notes.library.read();
+  if (current.mode !== "ready") throw new Error("fixture not ready");
+  const created = await notes.library.createSubject(
+    { name: "Biology", color: "green", examDate: null },
+    current.snapshot.token,
+    crypto.randomUUID(),
+  );
+  const subjectId = created.subject!.id;
+  const topic = await notes.library.createTopic(
+    subjectId,
+    "Cells",
+    created.snapshot.token,
+    crypto.randomUUID(),
+  );
+  const filed = await notes.library.setNoteSubject(
+    noteId,
+    { subjectId, topicId: topic.topic!.id },
+    topic.snapshot.token,
+    crypto.randomUUID(),
+  );
+  return filed.snapshot;
+}
+
+it("keeps version 4 subjects and memberships when repairing a malformed link index", async () => {
+  const { notes, links, a, b } = await setup();
+  const before = await fileNote(notes, a.id);
+  const document = linked((await links.reference(b.id)).target);
+  await notes.update(a.id, { document }, a.revision);
+  await mutateLibrary((state) => {
+    state.noteLinks = null;
+  });
+  expect((await links.verifyGraph()).status).toBe("invalid");
+  await links.commitRepair(
+    await links.prepareRepair(await links.currentToken()),
+  );
+  const { library } = await noteLinkOwner(notes).read();
+  expect(library).toMatchObject({
+    version: 4,
+    subjects: before.subjects,
+    memberships: before.memberships,
+  });
+  await links.verifyGraph();
+  expect(await links.backlinks(b.id)).toMatchObject({
+    status: "ready",
+    items: [{ sourceId: a.id }],
+  });
+});
+
+it("keeps version 4 memberships when materializing a remote edit with a note link", async () => {
+  const notes = await openNotesStore(identity);
+  handles.add(notes);
+  const tx = syncOwners.get(notes)!;
+  await tx((engine) => {
+    const index = readIndex(engine);
+    index.enabled = true;
+    index.zone = NOTES_ZONE + identity.deviceId;
+    engine.createZoneKey(index.zone);
+    saveIndex(engine, index);
+  });
+  const a = await notes.create({ title: "Alpha", document, tags: [] });
+  const b = await notes.create({ title: "Beta", document, tags: [] });
+  const before = await fileNote(notes, a.id);
+  const links = createNoteLinkService(notes);
+  handles.add(links);
+  const note = { ...a, document: linked((await links.reference(b.id)).target) };
+  await tx((engine) => {
+    const index = readIndex(engine);
+    const id = crypto.randomUUID();
+    const edit = { id, root: a.id, parent: index.aliases[a.id]!.head, note };
+    engine.stage(
+      index.zone,
+      "orbyn_note_edit_v1",
+      id,
+      JSON.stringify({
+        edit: { value: edit, stamp: JSON.parse(engine.tick(Date.now())) },
+      }),
+    );
+    index.events[id] = index.zone;
+    saveIndex(engine, index);
+  }, true);
+  const { library, index } = await noteLinkOwner(notes).read();
+  expect(library).toMatchObject({
+    version: 4,
+    memberships: before.memberships,
+  });
+  expect(index).toMatchObject({ status: "valid", rows: [expect.anything()] });
+  expect((await notes.get(a.id))?.document).toEqual(note.document);
 });

@@ -17,6 +17,7 @@ import {
   LIBRARY_LIMITS,
   integer,
   invalid,
+  noteId,
   object,
   text,
   timestamp,
@@ -33,6 +34,10 @@ export const SUBJECT_ACTIONS: readonly SubjectAction[] = [
   "subject-create",
   "subject-update",
   "subject-delete",
+  "subject-assign",
+  "topic-create",
+  "topic-rename",
+  "topic-delete",
 ];
 
 export function isExamDate(value: unknown): value is string {
@@ -93,11 +98,13 @@ export function validateSubjects(
       invalid();
     ids.add(row.id);
     const topics = new Set<string>();
+    const topicNames = new Set<string>();
     for (const entry of list(row.topics, LIBRARY_LIMITS.topics)) {
       const topic = object(entry, ["id", "name"]);
       uuid(topic.id);
-      storedName(topic.name);
-      if (topicIds.has(topic.id)) invalid();
+      const topicName = storedName(topic.name);
+      if (topicIds.has(topic.id) || topicNames.has(topicName)) invalid();
+      topicNames.add(topicName);
       topicIds.add(topic.id);
       topics.add(topic.id);
     }
@@ -163,6 +170,11 @@ function activeSubject(ctx: SubjectContext, id: string) {
   }
   throw new Error("subject_missing: This subject is unavailable.");
 }
+function findTopic(subject: Subject, id: string): Topic {
+  const topic = subject.topics.find((row) => row.id === id);
+  if (!topic) throw new Error("topic_missing: This topic is unavailable.");
+  return topic;
+}
 function revise(subject: Subject): Result {
   subject.revision++;
   // A clock set backwards must not leave updatedAt before createdAt.
@@ -171,15 +183,16 @@ function revise(subject: Subject): Result {
   ).toISOString();
   return { type: "subject", subjectId: subject.id, topicId: null };
 }
-function checkedName(value: unknown): string {
+function checkedName(value: unknown, kind: "subject" | "topic"): string {
   text(value, 100);
   const name = value.trim();
-  if (!name) throw new Error("subject_name_invalid: Enter a subject name.");
+  if (!name)
+    throw new Error(`${kind}_name_invalid: Enter a ${kind} name.`);
   return name;
 }
 function checkedInput(input: SubjectInput): SubjectInput {
   const row = object(input, ["name", "color", "examDate"]);
-  const name = checkedName(row.name);
+  const name = checkedName(row.name, "subject");
   if (!SUBJECT_COLORS.includes(row.color as SubjectColor)) invalid();
   if (row.examDate !== null && !isExamDate(row.examDate)) invalid();
   return {
@@ -195,6 +208,11 @@ function assertNameFree(subjects: Subject[], name: string, ownId?: string) {
     )
   )
     throw new Error("subject_name_conflict: This subject already exists.");
+}
+
+function assertTopicNameFree(subject: Subject, name: string, ownId?: string) {
+  if (subject.topics.some((row) => row.id !== ownId && row.name === name))
+    throw new Error("topic_name_conflict: This topic already exists.");
 }
 
 export function subjectResult(
@@ -219,6 +237,10 @@ export function subjectOperations(
   | "createSubject"
   | "updateSubject"
   | "deleteSubject"
+  | "createTopic"
+  | "renameTopic"
+  | "deleteTopic"
+  | "setNoteSubject"
 > {
   return {
     createSubject: async (input, expectedInput, operationId) => {
@@ -283,6 +305,108 @@ export function subjectOperations(
             (row) => row.subjectId !== id,
           );
           return revise(subject);
+        },
+      );
+    },
+    createTopic: async (subjectId, inputName, expectedInput, operationId) => {
+      uuid(subjectId);
+      const name = checkedName(inputName, "topic"),
+        expected = token(expectedInput);
+      return command(
+        "topic-create",
+        [subjectId, name, expected],
+        operationId,
+        expected,
+        (ctx) => {
+          const { subject } = activeSubject(ctx, subjectId);
+          assertTopicNameFree(subject, name);
+          if (subject.topics.length >= LIBRARY_LIMITS.topics)
+            throw new LibraryCapacityError();
+          const topic = { id: crypto.randomUUID(), name };
+          subject.topics.push(topic);
+          revise(subject);
+          return { type: "subject", subjectId, topicId: topic.id };
+        },
+      );
+    },
+    renameTopic: async (
+      subjectId,
+      topicId,
+      inputName,
+      expectedInput,
+      operationId,
+    ) => {
+      uuid(subjectId);
+      uuid(topicId);
+      const name = checkedName(inputName, "topic"),
+        expected = token(expectedInput);
+      return command(
+        "topic-rename",
+        [subjectId, topicId, name, expected],
+        operationId,
+        expected,
+        (ctx) => {
+          const { subject } = activeSubject(ctx, subjectId);
+          const topic = findTopic(subject, topicId);
+          assertTopicNameFree(subject, name, topicId);
+          topic.name = name;
+          revise(subject);
+          return { type: "subject", subjectId, topicId };
+        },
+      );
+    },
+    deleteTopic: async (subjectId, topicId, expectedInput, operationId) => {
+      uuid(subjectId);
+      uuid(topicId);
+      const expected = token(expectedInput);
+      return command(
+        "topic-delete",
+        [subjectId, topicId, expected],
+        operationId,
+        expected,
+        (ctx) => {
+          const { state, subject } = activeSubject(ctx, subjectId);
+          findTopic(subject, topicId);
+          subject.topics = subject.topics.filter((row) => row.id !== topicId);
+          for (const row of state.memberships)
+            if (row.topicId === topicId) row.topicId = null;
+          return revise(subject);
+        },
+      );
+    },
+    setNoteSubject: async (id, input, expectedInput, operationId) => {
+      noteId(id);
+      let target: typeof input = null;
+      if (input !== null) {
+        const { subjectId, topicId } = object(input, ["subjectId", "topicId"]);
+        uuid(subjectId);
+        if (topicId !== null) uuid(topicId);
+        target = { subjectId, topicId };
+      }
+      const expected = token(expectedInput);
+      return command(
+        "subject-assign",
+        [id, target, expected],
+        operationId,
+        expected,
+        (ctx) => {
+          if (!ctx.notes.some((note) => note.id === id))
+            throw new Error("note_missing: This note no longer exists.");
+          if (target) {
+            const { subject } = activeSubject(ctx, target.subjectId);
+            if (target.topicId !== null) findTopic(subject, target.topicId);
+          }
+          const state = ctx.library!;
+          if (state.version === 4) {
+            state.memberships = state.memberships.filter(
+              (row) => row.noteId !== id,
+            );
+            if (target) state.memberships.push({ noteId: id, ...target });
+          } else {
+            // Versions 1–3 have nothing to clear, so no receipt remembers the operation ID.
+            ctx.skipWrite = true;
+          }
+          return { type: "metadata" };
         },
       );
     },
