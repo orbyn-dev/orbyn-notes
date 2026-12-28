@@ -11,11 +11,7 @@ try {
   await mkdir(dir, { recursive: true });
   await writeFile(
     join(dir, "reader.js"),
-    'export const start = () => new Worker(new URL("../../decoder.js", import.meta.url), { type: "module" });',
-  );
-  await writeFile(
-    join(scratch, "decoder.js"),
-    'import "pdfjs-dist/build/pdf.worker.mjs";',
+    'export { openPdf } from "/src/pdf/engine.ts";',
   );
   async function builtWorker(name, alterNotice) {
     const outDir = join(scratch, name);
@@ -30,9 +26,11 @@ try {
           transformIndexHtml: {
             order: "pre",
             handler(html) {
+              if (name === "static")
+                return html.replace("</body>", '<script type="module">import * as pdf from "pdfjs-dist/legacy/build/pdf.mjs"; window.pdf = pdf;</script></body>');
               return html.replace(
                 "</body>",
-                `<script type="module">window.openReader = () => import("/${normalizePath(relative(process.cwd(), dir))}/reader.js")</script></body>`,
+                `<script type="module">import { PdfOpenError } from "/src/pdf/contracts.ts"; window.ErrorType = PdfOpenError; window.openReader = () => import("/${normalizePath(relative(process.cwd(), dir))}/reader.js")</script></body>`,
               );
             },
           },
@@ -51,6 +49,7 @@ try {
     });
     return readFile(join(outDir, "sw.js"), "utf8");
   }
+  await assert.rejects(builtWorker("static"), /Mixed PDF.js chunk|PDF code must be dynamically imported/);
   const oldWorker = await builtWorker("old", false);
   const currentWorker = await builtWorker("current", true);
   const cacheName = (source) =>
@@ -68,13 +67,14 @@ try {
   const origin = "https://notes.example";
   const saved = new Map();
   let installed;
+  let mime = "text/html; charset=utf-8";
   let status = 503;
   let calls = 0;
   runInNewContext(currentWorker, {
     URL,
     fetch: async ({ url }) => {
       calls++;
-      return { status, url, clone: () => "saved" };
+      return { headers: { get: () => mime }, status, url, clone: () => "saved" };
     },
     self: {
       location: { origin },
@@ -105,7 +105,9 @@ try {
   await installation;
   assert.ok(installed.every((path) => !path.includes("/pdfjs/")));
   const lazy = JSON.parse(currentWorker.match(/const LAZY=(\[[^;]+\]);/)[1]);
-  for (const chunk of ["reader", "decoder"]) {
+  assert.ok(installed.some(path => path.startsWith("/notes/assets/reader-")));
+  assert.ok(installed.some(path => path.endsWith(".css") && path.includes("/reader-")));
+  for (const chunk of ["pdf", "pdf.worker"]) {
     assert.ok(
       lazy.some((path) =>
         path.startsWith("/notes/assets/pdfjs/" + chunk + "-"),
@@ -121,7 +123,7 @@ try {
   const valid = verify();
   assert.equal(valid.status, 0, valid.stderr);
   const entry = lazy.find((path) =>
-    path.startsWith("/notes/assets/pdfjs/reader-"),
+    path.startsWith("/notes/assets/pdfjs/pdf-"),
   );
   await writeFile(
     join(out, "sw.js"),
@@ -134,10 +136,10 @@ try {
   await writeFile(join(out, "sw.js"), oldWorker);
   const noticePath = join(out, "third-party-notices.txt");
   const notices = await readFile(noticePath, "utf8");
-  await writeFile(noticePath, notices.replace("pdfjs/cmaps/LICENSE", ""));
-  assert.match(verify().stderr, /pdfjs\/cmaps\/LICENSE/);
+  await writeFile(noticePath, notices.replace("cmaps/LICENSE", ""));
+  assert.match(verify().stderr, /cmaps\/LICENSE/);
 
-  const decoder = "/notes/pdfjs/wasm/jbig2.wasm";
+  const decoder = lazy.find(path => path.endsWith("/wasm/jbig2.wasm"));
   let write;
   function request(url) {
     let result;
@@ -158,10 +160,13 @@ try {
   assert.equal((await request(origin + decoder)).status, 503);
   assert.equal(saved.size, 0);
   status = 200;
+  await request(origin + decoder);
+  assert.equal(saved.size, 0);
+  mime = "application/wasm";
   assert.equal((await request(origin + decoder)).status, 200);
   await write;
   assert.equal(await request(origin + decoder), "saved");
-  assert.equal(calls, 2);
+  assert.equal(calls, 3);
   let activation;
   handlers.activate({
     waitUntil: (promise) => {
