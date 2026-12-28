@@ -129,6 +129,7 @@ function owners(note: () => Note = () => initial) {
     metadata: [{ noteId: initial.id, revision: 1, pinned: false, tagIds: [] }],
     subjects: [],
     memberships: [],
+    materials: [],
     preferences: { sort: "edited" },
   });
   const library: NotesLibrary = {

@@ -2,6 +2,10 @@ import { vi } from "vitest";
 
 // Library fakes need the subject operations; no screen calls them yet.
 export const subjectStubs = () => ({
+  createMaterial: vi.fn(),
+  updateMaterial: vi.fn(),
+  deleteMaterial: vi.fn(),
+  setHomeworkDone: vi.fn(),
   createSubject: vi.fn(),
   updateSubject: vi.fn(),
   deleteSubject: vi.fn(),

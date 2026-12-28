@@ -197,6 +197,14 @@ moves a library to version 4, so older builds can still open a library that neve
 used subjects; they refuse a version 4 one. Unknown versions, dangling or
 duplicate identifiers and over-limit values fail closed.
 
+Planned links and homework use version 5. Only the first material write adds
+`materials` to version 4. Older versions read with an empty list. URLs stay
+local and are never fetched. The writer parses incoming URLs and the reader uses
+fixed syntax checks. Each library allows 2,000 materials. Create and update
+receipts retain only a SHA-256 digest of the normalized arguments for replay.
+Deleting a subject removes its materials, deleting
+a topic clears their topic, and homework retains only notes filed in its subject.
+
 The desktop app can open separate workspaces from its profile menu.
 Each extra workspace has its own `devices` record, keys and snapshot under
 `orbyn-notes:workspace:<uuid>`, owned by one account ID or the local library ID.

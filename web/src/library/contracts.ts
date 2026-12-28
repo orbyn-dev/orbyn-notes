@@ -63,7 +63,22 @@ export type LibraryAction =
   | "empty-trash"
   | "legacy-erase"
   | "note-links-repair"
+  | MaterialAction
   | SubjectAction;
+export type MaterialAction = "material-create" | "material-update" | "material-delete" | "homework-done";
+export type MaterialInput = {
+  subjectId: string;
+  topicId: string | null;
+  title: string;
+  note: string;
+} & ({ kind: "link"; url: string } | { kind: "homework"; dueDate: string | null; noteIds: string[] });
+export type Material = {
+  id: string;
+  createdAt: string;
+  updatedAt: string;
+  revision: number;
+} & (Extract<MaterialInput, { kind: "link" }> |
+  (Extract<MaterialInput, { kind: "homework" }> & { doneAt: string | null }));
 export type SubjectAction =
   | "subject-create"
   | "subject-update"
@@ -82,7 +97,8 @@ export type LibraryOperationReceipt = {
   result:
     | { type: "metadata" }
     | { type: "tag"; tagId: string }
-    | { type: "subject"; subjectId: string; topicId: string | null }
+    | { type: "subject"; subjectId: string; topicId: string | null; removedCount?: number }
+    | { type: "material"; materialId: string }
     | {
         type: "note";
         noteId: string;
@@ -136,12 +152,17 @@ export type NoteSubject = {
 type SubjectFields = { subjects: Subject[]; memberships: NoteSubject[] };
 export type SubjectLibraryState = Omit<LinkedLibraryState, "version"> &
   SubjectFields & { version: 4 };
+export type MaterialLibraryState = Omit<SubjectLibraryState, "version"> & {
+  version: 5;
+  materials: Material[];
+};
 export type LibraryState =
+  | MaterialLibraryState
   | SourceLibraryState
   | LinkedLibraryState
   | SubjectLibraryState;
 export type LibraryCommonState = Omit<SourceLibraryState, "version"> &
-  ({ version: 2 | 3 } | ({ version: 4 } & SubjectFields));
+  ({ version: 2 | 3 } | ({ version: 4 } & SubjectFields) | Omit<MaterialLibraryState, "noteLinks">);
 export type LibrarySnapshot = {
   token: LibraryToken;
   notes: Note[];
@@ -149,6 +170,7 @@ export type LibrarySnapshot = {
   metadata: NoteMetadata[];
   subjects: Subject[];
   memberships: NoteSubject[];
+  materials: Material[];
   preferences: { sort: NoteSort };
 };
 export type LibraryReadResult =
@@ -163,6 +185,7 @@ export type LibraryMutationResult = {
   snapshot: LibrarySnapshot;
   note: Note | null;
   tag: Tag | null;
+  material: Material | null;
   subject: Subject | null;
   topic: Topic | null;
   undo: TrashUndo | null;
@@ -217,6 +240,10 @@ export interface NotesLibrary {
     expected: LibraryToken,
     operationId: string,
   ): Promise<LibraryMutationResult>;
+  createMaterial(input: MaterialInput, expected: LibraryToken, operationId: string): Promise<LibraryMutationResult>;
+  updateMaterial(id: string, input: MaterialInput, expected: LibraryToken, operationId: string): Promise<LibraryMutationResult>;
+  deleteMaterial(id: string, expected: LibraryToken, operationId: string): Promise<LibraryMutationResult>;
+  setHomeworkDone(id: string, done: boolean, expected: LibraryToken, operationId: string): Promise<LibraryMutationResult>;
   createSubject(
     input: SubjectInput,
     expected: LibraryToken,
