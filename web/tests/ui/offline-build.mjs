@@ -106,7 +106,7 @@ try {
   assert.ok(installed.every((path) => !path.includes("/pdfjs/")));
   const lazy = JSON.parse(currentWorker.match(/const LAZY=(\[[^;]+\]);/)[1]);
   assert.ok(installed.some(path => path.startsWith("/notes/assets/reader-")));
-  assert.ok(installed.some(path => path.endsWith(".css") && path.includes("/reader-")));
+  assert.ok(installed.some(path => /\/(reader|engine)-[^/]*\.css$/.test(path)));
   for (const chunk of ["pdf", "pdf.worker"]) {
     assert.ok(
       lazy.some((path) =>

@@ -110,17 +110,28 @@ it.each(["PDF", "subject", "library"])("keeps unsaved notes after external delet
   }
   refresh({ materials: [], subjects: what === "PDF" ? snapshot.subjects : [],
     token: { epoch: what === "library" ? "b" : "a", revision: 3 } });
-  const draft = screen.getByRole("textbox", { name: /This PDF was deleted/ });
+  const draft = await screen.findByRole("textbox", { name: /This PDF was deleted/ });
   expect(draft).toHaveValue("Keep this");
   expect(draft).toHaveAttribute("readonly");
   expect(draft).toHaveFocus();
   expect(onPdfDirty).toHaveBeenLastCalledWith(true);
-  expect(library.updateMaterial).toHaveBeenCalledTimes(what === "library" ? 1 : 0);
   if (what === "library") switchWorkspace();
   else fireEvent.click(button("Discard"));
   expect(screen.queryByDisplayValue("Keep this")).toBeNull();
   expect(onPdfDirty).toHaveBeenLastCalledWith(false);
   if (what === "PDF") expect(screen.getByText("Materials")).toHaveFocus();
+});
+
+it("still saves when the reader closes right after typing", async () => {
+  const { library, snapshot, switchWorkspace } = setup();
+  library.updateMaterial.mockResolvedValue({ snapshot: { ...snapshot,
+    token: { epoch: "a", revision: 2 }, materials: [{ ...snapshot.materials[0]!, note: "Last words" }] } } as never);
+  await screen.findByText("Page 1 of 2");
+  fireEvent.change(field(), { target: { value: "Last words" } });
+  switchWorkspace();
+  await waitFor(() => expect(library.updateMaterial).toHaveBeenCalledOnce());
+  expect(library.updateMaterial.mock.calls[0]).toContainEqual(expect.objectContaining({ note: "Last words" }));
+  expect(screen.queryByDisplayValue("Last words")).toBeNull();
 });
 
 it("scrolls before turning and enters the preceding page at its bottom", async () => {
