@@ -164,9 +164,9 @@ function held<T>() {
   });
   return { promise, resolve };
 }
-function fixture() {
+function fixture(initial = snapshot) {
   const library: NotesLibrary = {
-    read: vi.fn(async () => ({ mode: "ready" as const, snapshot })),
+    read: vi.fn(async () => ({ mode: "ready" as const, snapshot: initial })),
     updateWithSourceSteps: vi.fn(),
     replaceDocument: vi.fn(),
     setPinned: vi.fn(),
@@ -329,6 +329,25 @@ beforeEach(() => {
   };
   URL.createObjectURL = vi.fn(() => "blob:synthetic");
   URL.revokeObjectURL = vi.fn();
+});
+
+it("opens scoped Search from the subject header alongside Graph and Add", async () => {
+  const id = crypto.randomUUID();
+  fixture({ ...snapshot, subjects: [{ id, name: "Science", topics: [], color: "blue", state: "active",
+    order: 0, revision: 1, examDate: null, createdAt: a.createdAt, updatedAt: a.updatedAt }],
+    memberships: [{ subjectId: id, noteId: a.id, topicId: null }] });
+  fireEvent.click(await screen.findByRole("button", { name: "Science, 1 note" }));
+  const header = within((await screen.findByRole("heading", { name: "Science" })).closest("header")!);
+  header.getByRole("button", { name: "Graph" });
+  header.getByRole("button", { name: "Add" });
+  const trigger = header.getByRole("button", { name: "Search Science" });
+  trigger.focus();
+  fireEvent.click(trigger);
+  const input = await screen.findByRole("textbox", { name: "Search Science" });
+  fireEvent.change(input, { target: { value: "needle" } });
+  await waitFor(() => expect(model.searchService!.query).toHaveBeenCalledWith("needle", undefined, undefined, id));
+  fireEvent.keyDown(input, { key: "Escape" });
+  expect(trigger).toHaveFocus();
 });
 
 it("blocks keyboard Search admission while dirty and requires a new explicit command after the guard clears", async () => {

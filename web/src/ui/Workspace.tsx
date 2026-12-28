@@ -2889,11 +2889,6 @@ export function Workspace({
               </button>
             </div>
           )}
-          {/* // design: notes-subjects/subject-search
-              // design: notes-subjects/subject-search-phone */}
-          {!editing && subject && searchOwner.service && !readOnly &&
-            <button style={{ alignSelf: "flex-end" }} aria-label={"Search " + subject.name}
-              onClick={() => enterSearch("")}><Search size={15}/>Search</button>}
           {!editing && subject && snapshot && library && !readOnly && <SubjectView
             snapshot={snapshot} subjectId={subject.id} library={library} heading={headingFor("subject")}
             onSnapshot={acceptSubject} onManage={setSubjectDialog}
@@ -2903,6 +2898,7 @@ export function Workspace({
               setSelected(id);
             }}
             onNewNote={(subjectId, topicId) => void create({ subjectId, topicId })}
+            onSearch={searchOwner.service ? () => enterSearch("") : undefined}
             onGraph={links.service ? id => openGraph(null, id) : undefined}
           />}
           {module === "tags" && library && snapshot && (

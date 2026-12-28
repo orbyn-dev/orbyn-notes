@@ -1,3 +1,4 @@
+import { resolveQuizSource } from "../quiz/source";
 import { StudyHome } from "./StudyHome";
 import { QuizBuilder } from "./QuizBuilder";
 import { QuizPlayer } from "./QuizPlayer";
@@ -65,6 +66,7 @@ type Session = {
   id: string;
   deckId?: string;
   cards: string[];
+  today?: { subjectId: string | null };
   position: number;
   history: { eventId: string; position: number }[];
 };
@@ -802,7 +804,7 @@ export function StudyView({
     );
     if (value && ownerCurrent(ownerTicket)) closeForm();
   }
-  function startReview(more = false) {
+  function startReview(more = false, today?: { subjectId: string | null; ids: string[] }) {
     const state = current.current?.study;
     if (!state || working.current) return;
     const at = new Date();
@@ -813,17 +815,18 @@ export function StudyView({
           ),
         )
       : state.cards;
-    const queue = more
+    const queue = today?.ids ?? (more
       ? [...selected].sort(
           (a, b) =>
             a.schedule.due.localeCompare(b.schedule.due) ||
             a.id.localeCompare(b.id),
         )
-      : reviewQueue(state, at, deckId ?? undefined);
+      : reviewQueue(state, at, deckId ?? undefined)).map(card => card.id);
     setSession({
       id: crypto.randomUUID(),
       deckId: deckId ?? undefined,
-      cards: queue.map((card) => card.id),
+      cards: queue,
+      today: today && { subjectId: today.subjectId },
       position: 0,
       history: [],
     });
@@ -835,7 +838,7 @@ export function StudyView({
     setNow(at);
   }
   async function grade(grade: Grade) {
-    if (!session || !answer || working.current || motion.phase !== "stable")
+    if (!session || !activeCard || !answer || working.current || motion.phase !== "stable")
       return;
     const cardId = session.cards[session.position];
     if (!cardId) return;
@@ -999,6 +1002,16 @@ export function StudyView({
     );
   }
 
+  // A source note can move out of the selected subject while review is open.
+  const todayCards = useMemo(() => {
+    if (!session?.today || !snapshot) return null;
+    if (!workspace) return [];
+    const { subjectId } = session.today;
+    if (subjectId) return resolveQuizSource(workspace.snapshot, snapshot.study, subjectId,
+      { kind: "cards", cardIds: session.cards }).cards.map(c => c.card);
+    const ids = new Set(session.cards);
+    return snapshot.study.cards.filter(c => ids.has(c.id));
+  }, [session?.cards, session?.today, snapshot?.study, workspace?.snapshot]);
   const cachedProgress = useMemo(
     () => (snapshot ? progress(snapshot.study, now) : null),
     [snapshot?.study, now],
@@ -1054,8 +1067,9 @@ export function StudyView({
     entries.some((entry) => entry.id === card.entryId),
   );
   const due = cachedDue;
+  const reviewCards = todayCards ?? cards;
   const activeCard = session
-    ? state.cards.find((card) => card.id === session.cards[session.position])
+    ? reviewCards.find((card) => card.id === session.cards[session.position])
     : undefined;
   const activeEntry = activeCard
     ? state.entries.find((entry) => entry.id === activeCard.entryId)
@@ -1067,7 +1081,7 @@ export function StudyView({
       ? motion.locator
       : null;
   const shownCard = outgoing
-    ? state.cards.find((item) => item.id === outgoing.cardId)
+    ? reviewCards.find((item) => item.id === outgoing.cardId)
     : activeCard;
   const shownEntry = outgoing
     ? state.entries.find((item) => item.id === outgoing.entryId)
@@ -1079,16 +1093,8 @@ export function StudyView({
       : reviewText;
   const complete = session !== null && session.position >= session.cards.length;
   const lastEvent = session?.history.at(-1);
-  const remainingDue = state.cards.filter(
-    (card) =>
-      Date.parse(card.schedule.due) <= now.getTime() &&
-      (!session?.deckId ||
-        state.entries.some(
-          (entry) =>
-            entry.id === card.entryId && entry.deckId === session.deckId,
-        )),
-  ).length;
-  const nextDue = cards
+  const remainingDue = reviewCards.filter(card => Date.parse(card.schedule.due) <= +now).length;
+  const nextDue = reviewCards
     .filter((card) => Date.parse(card.schedule.due) > now.getTime())
     .sort((a, b) => a.schedule.due.localeCompare(b.schedule.due))[0];
   const doneForToday =
@@ -1105,6 +1111,7 @@ export function StudyView({
           state.preferences.dayStartHour,
         ));
 
+  const home = workspace && !openEntry && !openCard && !deckId && page === "decks";
   const review = (
     <section
       className={`study-view${coldLoading.entering ? " study-content-enter" : ""}`}
@@ -1252,7 +1259,7 @@ export function StudyView({
                   >
                     Done
                   </button>
-                  {cards.length > 0 && (
+                  {!session.today && cards.length > 0 && (
                     <button disabled={busy} onClick={() => startReview(true)}>
                       Study more
                     </button>
@@ -1407,9 +1414,11 @@ export function StudyView({
         <>
           <header className="study-heading">
             <div>
-              <h1 ref={headingRef}>
+              {/* // design: notes-subject-study/study-cards
+                  // design: notes-subject-study/study-cards-phone */}
+              {!home && <h1 ref={headingRef}>
                 {page === "progress" ? "Progress" : (deck?.title ?? "Study")}
-              </h1>
+              </h1>}
               <span>
                 {page === "progress"
                   ? "Study · Last 30 days"
@@ -1760,7 +1769,9 @@ export function StudyView({
           </div>
         </>
       )}
-      {form && (
+    </section>
+  );
+  const dialog = form && (
         <Dialog
           title={
             form.kind === "deck"
@@ -1861,12 +1872,14 @@ export function StudyView({
             />
           )}
         </Dialog>
-      )}
-    </section>
   );
-  if (!workspace || openEntry || openCard || form || session || deckId || page !== "decks") return review;
-  return <StudyScreens key={workspace.snapshot.token.epoch} {...workspace} study={state} now={now}
-    cards={review} onOpenNote={onOpenNote}/>;
+  if (!home) return <>{review}{dialog}</>;
+  return <>
+    <StudyScreens key={workspace.snapshot.token.epoch} {...workspace} study={state} now={now}
+      cards={review} reviewing={!!session} headingRef={headingRef} onOpenNote={onOpenNote}
+      onStudyCards={(subjectId, ids) => startReview(false, { subjectId, ids })} onNewDeck={() => openForm({ kind: "deck" })}/>
+    {dialog}
+  </>;
 }
 
 function Stat({ label, value }: { label: string; value: string | number }) {
@@ -2431,11 +2444,22 @@ type StudyScreen =
   | { kind: "score"; quiz: Quiz; attempt: QuizAttempt };
 
 type StudyProps = NonNullable<React.ContextType<typeof StudyLibrary>> & {
+  headingRef: React.RefCallback<HTMLHeadingElement>;
+  reviewing: boolean;
+  onStudyCards: (subjectId: string | null, ids: string[]) => void;
+  onNewDeck: () => void;
   study: StudyState; now: Date; cards: ReactNode; onOpenNote?: (id: string) => void;
 };
 
 // design: notes-subject-study/study-today-all
-function StudyScreens({ library, snapshot, interrupted, accept, study, now, cards, onOpenNote }: StudyProps) {
+function StudyScreens({ library, snapshot, interrupted, accept, study, now, cards, onOpenNote,
+  reviewing, headingRef, onStudyCards, onNewDeck }: StudyProps) {
+  const returning = useRef(false);
+  useLayoutEffect(() => {
+    if (returning.current && !reviewing)
+      document.querySelector<HTMLElement>(".study-home nav button[aria-pressed=true]")?.focus();
+    returning.current = reviewing;
+  }, [reviewing]);
   const [screen, show] = useState<StudyScreen>();
   const [passage, read] = useState(""), [restart, ask] = useState(false);
   const [picked, select] = useState<string | null>(null);
@@ -2545,6 +2569,7 @@ function StudyScreens({ library, snapshot, interrupted, accept, study, now, card
       finally { setBusy(false); }
     }}>{restart ? "Start over" : "Delete"}</button>
   </Dialog>;
+  if (reviewing) return cards;
   if (screen?.kind === "build") return <QuizBuilder library={snapshot} study={study} now={now}
     random={Math.random} initialSubjectId={screen.subjectId} leaveGuard={builder} onClose={close}
     onSave={({ subjectId, title, questions, kind, timer, reveal }) => create({ subjectId, title, questions, kind, timer, reveal })}/>;
@@ -2600,6 +2625,7 @@ function StudyScreens({ library, snapshot, interrupted, accept, study, now, card
   return <>
     <StudyHome library={snapshot} study={study} now={now} timeZone={study.preferences.timezone}
       quizzes={quizzes} attempts={attempts.map(r => ({ ...r.attempt, subjectId: r.quiz.subjectId }))}
+      headingRef={headingRef} onNewDeck={onNewDeck} onStudyCards={onStudyCards}
       subjectId={subjectId} onSubject={select} cards={subjectId ? undefined : cards}
       onMakeQuiz={id => show({ kind: "build", subjectId: id ?? undefined })}
       onStart={id => play(quizzes.find(q => q.id === id)!)} onContinue={open} onReview={open}
@@ -2645,12 +2671,12 @@ function ExamSetup({ snapshot, initial, busy, close, save }: {
         {subjects.map(s => <option key={s.id} value={s.id}>{s.name}</option>)}
       </select></label>
       <section className="qp-stack">Topics
-        {[...new Set(all.map(q => q.topicId))].map(t => <label key={t ?? ""} className="sv-row sv-bar"><span className="qp-row">
-          <input type="checkbox" disabled={busy} style={{ width: 15, accentColor: "var(--t1)" }} checked={!excluded.includes(t)} onChange={e => {
+        {[...new Set(all.map(q => q.topicId))].map(t => <label key={t ?? ""} className="qb-topic">
+          <input type="checkbox" disabled={busy} checked={!excluded.includes(t)} onChange={e => {
               exclude(e.target.checked ? excluded.filter(v => v !== t) : [...excluded, t]);
               setCount(100);
             }}/>
-          {subject?.topics.find(topic => topic.id === t)?.name ?? "No topic"}</span>
+          {subject?.topics.find(topic => topic.id === t)?.name ?? "No topic"}
           <span>{countText(all.filter(q => q.topicId === t).length, "question")}</span>
         </label>)}
       </section>

@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Note } from "../domain/contracts";
 import { LibraryConflictError, type LibrarySnapshot, type NotesLibrary, type Subject } from "../library/contracts";
-import { FileText, Graph, MoreHorizontal, Pencil, Plus, Trash2 } from "./icons";
+import { FileText, Graph, MoreHorizontal, Pencil, Plus, Search, Trash2 } from "./icons";
 import { plainText } from "./model";
 import { Menu } from "./Menu";
 import { useRouteHeading, type HeadingPresentation } from "./routeHeadingMotion";
@@ -17,6 +17,7 @@ export type SubjectViewProps = {
   onNewNote(subjectId: string, topicId: string | null): void;
   heading?: HeadingPresentation;
   onManage?(action: "edit" | "delete"): void;
+  onSearch?(): void;
   onGraph?(subjectId: string): void;
 };
 
@@ -41,7 +42,7 @@ export function SubjectView(props: SubjectViewProps) {
   return subject ? <Page key={props.snapshot.token.epoch + subject.id} {...props} subject={subject} /> : null;
 }
 
-function Page({ heading, onManage, snapshot, subject, library, onSnapshot, onOpen, onNewNote, onGraph }: SubjectViewProps & { subject: Subject }) {
+function Page({ heading, onManage, snapshot, subject, library, onSnapshot, onOpen, onNewNote, onSearch, onGraph }: SubjectViewProps & { subject: Subject }) {
   const { id, name, color, topics, examDate } = subject;
   const headingRef = useRouteHeading(heading, "subject", "target");
   const [materials, setMaterials] = useState(false);
@@ -140,6 +141,9 @@ function Page({ heading, onManage, snapshot, subject, library, onSnapshot, onOpe
   return <section className="subject-view" aria-label={name}>
     <header>
       <h1 ref={headingRef} tabIndex={-1}><i data-color={color} />{name}</h1>
+      {/* // design: notes-subjects/subject-search
+          // design: notes-subjects/subject-search-phone */}
+      {onSearch && <button aria-label={"Search " + name} onClick={onSearch}><Search size={15}/><span>Search</span></button>}
       {onGraph && <button onClick={() => onGraph(id)}><Graph />Graph</button>}
       <button className="primary" onClick={() => onNewNote(id, null)}><Plus />Add</button>
       {onManage && <Menu label="Subject options" actions={[
