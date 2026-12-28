@@ -1,7 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { Note } from "../domain/contracts";
-import { LibraryConflictError, type LibrarySnapshot, type NotesLibrary, type Subject } from "../library/contracts";
-import { FileText, Graph, MoreHorizontal, Pencil, Plus, Search, Trash2 } from "./icons";
+import { LibraryConflictError, type Material, type LibrarySnapshot, type NotesLibrary, type Subject } from "../library/contracts";
+import { MaterialDialog, webAddress, type MaterialEdit } from "./MaterialDialog";
+import { useLibraryAction } from "./libraryAction";
+import { CheckSquare, Link2, FileText, Graph, MoreHorizontal, Pencil, Plus, Search, Trash2 } from "./icons";
 import { plainText } from "./model";
 import { Menu } from "./Menu";
 import { useRouteHeading, type HeadingPresentation } from "./routeHeadingMotion";
@@ -11,7 +13,8 @@ import "../styles/subject.css";
 export type SubjectViewProps = {
   snapshot: LibrarySnapshot;
   subjectId: string;
-  library: Pick<NotesLibrary, "createTopic" | "renameTopic" | "deleteTopic" | "updateSubject" | "setNoteSubject">;
+  library: Pick<NotesLibrary, "createTopic" | "renameTopic" | "deleteTopic" | "updateSubject" | "setNoteSubject" |
+    "createMaterial" | "updateMaterial" | "deleteMaterial" | "setHomeworkDone">;
   onSnapshot(snapshot: LibrarySnapshot): void;
   onOpen(noteId: string): void;
   onNewNote(subjectId: string, topicId: string | null): void;
@@ -46,6 +49,15 @@ function Page({ heading, onManage, snapshot, subject, library, onSnapshot, onOpe
   const { id, name, color, topics, examDate } = subject;
   const headingRef = useRouteHeading(heading, "subject", "target");
   const [materials, setMaterials] = useState(false);
+  const [editor, openEditor] = useState<MaterialEdit | null>(null);
+  const trigger = useRef<HTMLElement | null>(null);
+  function setEditor(next: MaterialEdit) {
+    trigger.current = document.activeElement as HTMLElement;
+    setStatus("");
+    openEditor(next);
+  }
+  const [filter, setFilter] = useState("All");
+  const toggle = useLibraryAction();
   const [edit, setEdit] = useState<Edit | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -67,7 +79,7 @@ function Page({ heading, onManage, snapshot, subject, library, onSnapshot, onOpe
     }
   }, [materials]);
 
-  const { groups, notes, lastTopic, tags, metadata } = useMemo(() => {
+  const { extras, items, groups, notes, lastTopic, tags, metadata } = useMemo(() => {
     const membership = new Map(snapshot.memberships.filter(m => m.subjectId === id).map(m => [m.noteId, m.topicId]));
     const groups = new Map<string | null, Note[]>(topics.map(t => [t.id, []]));
     groups.set(null, []);
@@ -78,7 +90,10 @@ function Page({ heading, onManage, snapshot, subject, library, onSnapshot, onOpe
     const lastTopic = topics.find(t => t.id === membership.get(last?.id ?? ""));
     const tags = new Map(snapshot.tags.filter(t => t.state === "active").map(t => [t.id, t.name]));
     const metadata = new Map(snapshot.metadata.map(m => [m.noteId, m.tagIds]));
-    return { groups, notes, lastTopic, tags, metadata };
+    const extras = new Map<string | null, Material[]>([...groups.keys()].map(key => [key, []]));
+    const items = snapshot.materials.filter(m => m.subjectId === id);
+    for (const m of items) extras.get(m.topicId)?.push(m);
+    return { extras, items, groups, notes, lastTopic, tags, metadata };
   }, [snapshot, id, topics]);
   const last = notes[0];
   const edited = last && new Date(last.updatedAt);
@@ -129,9 +144,62 @@ function Page({ heading, onManage, snapshot, subject, library, onSnapshot, onOpe
   }
 
   const newTopic = <button ref={addTopic} onClick={e => start("New topic", e.currentTarget)}><Plus />New topic</button>;
-  const add = (key: string | null, label: string) =>
-    <button aria-label={"Add to " + label} onClick={() => onNewNote(id, key)}><Plus /></button>;
-  const empty = !last && !topics.length;
+  const add = (topicId: string | null, label = "Add") =>
+    <div className="sv-add"><Menu label={label} actions={[
+      { label: "Write a note", icon: <FileText />, onSelect: () => onNewNote(id, topicId) },
+      { label: "Add a link", icon: <Link2 />, onSelect: () => setEditor({ kind: "link", topicId }) },
+      { label: "Add homework", icon: <CheckSquare />, onSelect: () => setEditor({ kind: "homework", topicId }) },
+    ]} /></div>;
+  const empty = !last && !topics.length && !items.length;
+  const homework = items.filter(m => m.kind === "homework");
+  const upcoming = homework.filter(m => !m.doneAt)
+    .sort((a, b) => (a.dueDate ?? "9999-99-99").localeCompare(b.dueDate ?? "9999-99-99"));
+  const counts = { All: notes.length + items.length, Notes: notes.length, Links: items.length - homework.length, Homework: homework.length };
+  function due(value: string) {
+    const date = new Date(value + "T00:00:00");
+    const delta = day(date) - today;
+    return dateLabel(date) + " · " + (delta < 0 ? "Overdue" : !delta ? "Today" : delta === 1 ? "In 1 day" : "In " + delta + " days");
+  }
+
+  const examButton = useRef<HTMLButtonElement>(null);
+  function checkbox(item: Extract<Material, { kind: "homework" }>) {
+    return <input type="checkbox" aria-label={"Done: " + item.title}
+      checked={!!item.doneAt} aria-disabled={toggle.busy} onChange={() => {
+        if (toggle.busy) return;
+        toggle.dismiss();
+        toggle.start(async op => {
+          try { return await library.setHomeworkDone(item.id, !item.doneAt, snapshot.token, op); }
+          catch (error) {
+            if (error instanceof LibraryConflictError) onSnapshot(error.current);
+            throw error;
+          }
+        }, result => {
+          onSnapshot(result.snapshot);
+          setStatus(item.doneAt ? "To do" : "Done");
+          if (!materials) examButton.current?.focus();
+        });
+      }} />;
+  }
+
+  // design: notes-subjects/subject-homework
+  // design: notes-subjects/subject-homework-phone
+  function row(item: Material) {
+    const { kind, title } = item;
+    const address = kind === "link" && webAddress(item.url);
+    return <div key={item.id} className="sv-row">
+      {kind === "link" ? <Link2 /> : checkbox(item)}
+      {address ? <a className="sv-note" href={address.href} target="_blank" rel="noopener noreferrer">
+        <strong>{title}</strong><small>{address.hostname} · Link only</small>
+      </a> : <button className="sv-note" onClick={() => setEditor({ item, kind })}>
+        <strong>{title}</strong><small>{kind === "link" ? "Invalid address" : item.doneAt ? "Done" :
+          item.dueDate ? "Due " + due(item.dueDate) : "To do"}</small>
+      </button>}
+      <Menu label={"More for " + title} actions={[
+        { label: "Edit", icon: <Pencil />, onSelect: () => setEditor({ item, kind }) },
+        { label: "Delete", icon: <Trash2 />, danger: true, onSelect: () => setEditor({ item, kind, deleting: true }) },
+      ]} />
+    </div>;
+  }
   const missingTopic = edit?.title === "Set topic" && edit.value && !topics.some(t => t.id === edit.value);
   const unavailable = edit && (edit.title === "Set topic" ? !moving :
     (edit.title === "Rename topic" || edit.title === "Delete topic") && !target);
@@ -145,7 +213,7 @@ function Page({ heading, onManage, snapshot, subject, library, onSnapshot, onOpe
           // design: notes-subjects/subject-search-phone */}
       {onSearch && <button aria-label={"Search " + name} onClick={onSearch}><Search size={15}/><span>Search</span></button>}
       {onGraph && <button onClick={() => onGraph(id)}><Graph />Graph</button>}
-      <button className="primary" onClick={() => onNewNote(id, null)}><Plus />Add</button>
+      {add(null)}
       {onManage && <Menu label="Subject options" actions={[
         { label: "Edit subject", icon: <Pencil />, onSelect: () => onManage("edit") },
         { label: "Delete subject", icon: <Trash2 />, danger: true, onSelect: () => onManage("delete") },
@@ -166,13 +234,19 @@ function Page({ heading, onManage, snapshot, subject, library, onSnapshot, onOpe
       })}
     </div>
     <div role="status">{status}</div>
+    {toggle.error && <div role="alert">{toggle.conflict ? "Homework changed elsewhere. Check its status and try again." :
+      "Couldn’t confirm homework status. Try again."}<button onClick={toggle.dismiss}>Dismiss</button></div>}
     <div role="tabpanel" id="subject-panel" aria-labelledby={materials ? "subject-Materials" : "subject-Overview"}>
       {/* design: notes-subjects/subject-empty */}
       {/* design: notes-subjects/subject-empty-phone */}
       {empty && <div className="sv-empty">
         <h2>Nothing in {name} yet</h2>
         <div>Add your first material. It stays in {name}.</div>
-        <button onClick={() => onNewNote(id, null)}><FileText />Write a note</button>
+        <div className="sv-first">
+          <button onClick={() => onNewNote(id, null)}><FileText />Write a note</button>
+          <button onClick={() => setEditor({ kind: "link" })}><Link2 />Save a link</button>
+          <button onClick={() => setEditor({ kind: "homework" })}><CheckSquare />Add homework</button>
+        </div>
       </div>}
       {!materials ? <div className="sv-overview">
         <div>
@@ -187,14 +261,14 @@ function Page({ heading, onManage, snapshot, subject, library, onSnapshot, onOpe
           </>}
           <div className="sv-bar"><h2>Topics</h2>{newTopic}</div>
           {topics.map(t => {
-            const count = groups.get(t.id)?.length ?? 0;
+            const count = (groups.get(t.id)?.length ?? 0) + (extras.get(t.id)?.length ?? 0);
             return <div className="sv-row" key={t.id}>
-              <button className="sv-stack" onClick={() => { pendingGroup.current = t.id; setMaterials(true); }}>
+              <button className="sv-stack" onClick={() => { setFilter("All"); pendingGroup.current = t.id; setMaterials(true); }}>
                 {t.name}<small>{count ? count + (count === 1 ? " item" : " items") : "Nothing yet"}</small>
               </button>
               <button aria-label={"Rename " + t.name} onClick={e => start("Rename topic", e.currentTarget, t.name, t.id)}><Pencil /></button>
               <button aria-label={"Delete " + t.name} onClick={e => start("Delete topic", e.currentTarget, "", t.id)}><Trash2 /></button>
-              {!count && <button onClick={() => onNewNote(id, t.id)}><Plus />Add</button>}
+              {!count && add(t.id, "Add to " + t.name)}
             </div>;
           })}
         </div>
@@ -205,22 +279,35 @@ function Page({ heading, onManage, snapshot, subject, library, onSnapshot, onOpe
               {exam && <><b>{dateLabel(exam)}</b><small>{days === 0 ? "Today" : days < 0 ?
                 Math.abs(days) + (days === -1 ? " day ago" : " days ago") : "In " + days + (days === 1 ? " day" : " days")}</small></>}
             </div>
-            <button onClick={e => start("Exam date", e.currentTarget, examDate ?? "")}>{exam ? "Change" : "Set exam date"}</button>
+            <button ref={examButton} onClick={e => start("Exam date", e.currentTarget, examDate ?? "")}>{exam ? "Change" : "Set exam date"}</button>
           </div>
+          {upcoming.map((item, index) => <div key={item.id} className="sv-row">
+            {checkbox(item)}
+            <button className="sv-stack" onClick={() => setEditor({ item, kind: item.kind })}>
+              {!index && <small>Homework due next</small>}
+              <b>{item.title}</b><small>{item.dueDate ? due(item.dueDate) : "No due date"}</small>
+            </button>
+          </div>)}
         </div>
       </div> : /* design: notes-subjects/subject-materials */
         /* design: notes-subjects/subject-materials-phone */
         <div className="sv-materials">
-          <div className="sv-bar">{newTopic}</div>
+          <div className="sv-bar">
+            {Object.entries(counts).map(([name, count]) => <button key={name} aria-pressed={filter === name}
+              onClick={() => setFilter(name)}>{name} <small>{count}</small></button>)}
+            {newTopic}
+          </div>
           {[...topics, { id: null, name: "No topic" }].map(t => {
-            const rows = groups.get(t.id) ?? [];
-            if (!t.id && !rows.length) return null;
+            const rows = filter === "All" || filter === "Notes" ? groups.get(t.id) ?? [] : [];
+            const other = extras.get(t.id)?.filter(m => filter === "All" || filter === (m.kind === "link" ? "Links" : "Homework")) ?? [];
+            const count = rows.length + other.length;
+            if ((!t.id || filter !== "All") && !count) return null;
             return <section key={t.id ?? "none"}>
               <div className="sv-bar">
-                <h2 tabIndex={-1} id={"subject-topic-" + t.id}>{t.name} <small>{rows.length || ""}</small></h2>
-                {add(t.id, t.name)}
+                <h2 tabIndex={-1} id={"subject-topic-" + t.id}>{t.name} <small>{count || ""}</small></h2>
+                {add(t.id, "Add to " + t.name)}
               </div>
-              {!rows.length && <small>Nothing here yet.</small>}
+              {!count && <small>Nothing here yet.</small>}
               {rows.map(n => <div className="sv-row" key={n.id}>
                 <FileText />
                 <button className="sv-note" onClick={() => onOpen(n.id)}>
@@ -230,10 +317,21 @@ function Page({ heading, onManage, snapshot, subject, library, onSnapshot, onOpe
                 <button aria-label={"Set topic for " + (n.title || "Untitled")}
                   onClick={e => start("Set topic", e.currentTarget, t.id ?? "", n.id)}><MoreHorizontal /></button>
               </div>)}
+              {other.map(row)}
             </section>;
           })}
         </div>}
     </div>
+    {editor && <MaterialDialog library={library} snapshot={snapshot} subject={subject} notes={notes}
+      edit={editor} onSnapshot={onSnapshot} close={saved => {
+        openEditor(null);
+        if (!saved) return;
+        setStatus(editor.deleting ? "Deleted." : "Saved.");
+        if (!editor.item) { setFilter("All"); setMaterials(true); }
+        requestAnimationFrame(() => {
+          if (!trigger.current?.isConnected) addTopic.current?.focus();
+        });
+      }} />}
     {edit && <Dialog title={edit.title} returnFocusTo={edit.trigger} onClose={() => !busy && setEdit(null)}>
       <form onSubmit={e => { e.preventDefault(); if (!unavailable && !missingTopic) void save(edit); }}>
         {unavailable ? <p role="alert">This item is no longer available.</p> :

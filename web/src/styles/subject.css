@@ -79,3 +79,33 @@
 @media (prefers-reduced-motion: reduce) {
   .subject-view button, .subject-view button:not(:disabled):active { transition: none; transform: none; }
 }
+
+.sv-add .menu-anchor > button svg { display: none; }
+.sv-add .menu-anchor > button::before { content: "+"; font-size: 18px; }
+.subject-view header .sv-add .menu-anchor > button { background: var(--btn); color: var(--btnt); font-weight: 500; }
+header .sv-add .menu-anchor > button::after, .sv-overview .sv-add .menu-anchor > button::after { content: "Add"; }
+.subject-view h1 + .sv-add { margin-left: auto; }
+.subject-view .action-menu button.danger { color: var(--red); }
+.sv-first, .sv-materials > .sv-bar { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; }
+.sv-materials > .sv-bar { justify-content: flex-start; }
+.sv-materials > .sv-bar > button:last-child { margin-left: auto; }
+.subject-view .sv-bar button[aria-pressed="true"] { background: var(--sel); color: var(--t1); }
+.sv-row a.sv-note { text-decoration: none; border-radius: 8px; }
+.sv-row a.sv-note:hover { background: var(--sel); }
+.sv-row .sv-note small:only-of-type { grid-column: 1; grid-row: 2; max-width: none; }
+.subject-view input[type="checkbox"] { width: 16px; height: 16px; margin: 0; padding: 0; flex: none; accent-color: var(--btn); cursor: pointer; }
+.sv-row input:checked + button strong { color: var(--t3); text-decoration: line-through; }
+.sv-up .sv-row input[type="checkbox"] { margin-top: 2px; }
+dialog.sv-editor { overflow: auto; max-height: 92dvh; }
+.sv-editor fieldset { padding: 0; margin: 0; border: none; min-width: 0; }
+.sv-editor label, .sv-editor legend { font-size: 12px; color: var(--t2); }
+.sv-editor :is(select,textarea) { min-height: 40px; padding: 6px 12px; border-radius: 10px; }
+.sv-editor textarea { display: block; margin-top: 6px; width: 100%; resize: vertical; }
+.sv-editor .sv-choices { max-height: 10rem; overflow: auto; margin-top: 12px; }
+.sv-choices label { display: flex; flex-direction: row; align-items: center; gap: 10px; min-height: 30px; }
+.sv-editor small:empty { display: none; }
+@media (max-width: 650px) {
+  .subject-view header .sv-add { flex: 1; }
+  .sv-add .menu-anchor > button { width: 100%; }
+  .sv-editor :is(select,textarea), .sv-choices label { min-height: 44px; font-size: 16px; }
+}
