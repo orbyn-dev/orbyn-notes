@@ -3,6 +3,7 @@ import { afterEach, beforeAll, beforeEach, expect, it, vi } from "vitest";
 import { readFile } from "node:fs/promises";
 import { IDBFactory } from "fake-indexeddb";
 import { initSync, DeviceKeys, SyncEngine } from "../../src/generated/wasm/orbyn_wasm.js";
+import { createNoteLinkService } from "../../src/links/store";
 import { openNotesStore } from "../../src/data";
 import { establish, lock } from "../../src/account/session";
 import {
@@ -12,7 +13,7 @@ import {
   wrappingSecret,
   type DeviceRecord,
 } from "../../src/data/database";
-import { LibraryConflictError, type LibraryState, type NotesLibraryStore } from "../../src/library/contracts";
+import { LibraryCapacityError, LibraryConflictError, type MaterialLibraryState, type LibraryState, type NotesLibraryStore } from "../../src/library/contracts";
 import { validateLibrary } from "../../src/library/validation";
 import { LIBRARY_ZONE } from "../../src/library/storage";
 
@@ -41,13 +42,23 @@ async function read(store: NotesLibraryStore) {
 }
 const token = async (store: NotesLibraryStore) => (await read(store)).token;
 const id = () => crypto.randomUUID();
-async function stored(): Promise<LibraryState> {
+async function stored(change?: (state: MaterialLibraryState) => void): Promise<LibraryState> {
   const record = (await readRecord<DeviceRecord>("devices", identity.email))!,
     secret = await wrappingSecret(record.wrapKey);
   const keys = DeviceKeys.import(record.sealedKeys, secret),
     engine = SyncEngine.restore(keys, record.snapshot!, secret, Date.now());
   try {
-    return JSON.parse(engine.record(LIBRARY_ZONE, "workspace")!).fields.library.value;
+    const value = JSON.parse(engine.record(LIBRARY_ZONE, "workspace")!).fields.library.value;
+    if (change) {
+      change(value);
+      engine.stage(LIBRARY_ZONE, "notes_library_metadata", "workspace", JSON.stringify({
+        library: { value, stamp: JSON.parse(engine.tick(Date.now())) },
+      }));
+      await mutateRecord<DeviceRecord>("devices", identity.email, current => ({
+        ...current!, snapshot: engine.snapshot(secret), generation: current!.generation + 1,
+      }));
+    }
+    return value;
   } finally {
     engine.free();
     keys.free();
@@ -165,4 +176,40 @@ it("keeps attachments in one subject and replays the deletion count", async () =
     expect(await lib.deleteSubject(subjectId, moved.snapshot.token, op)).toMatchObject({
       removedCount: 1, replayed, snapshot: { materials: [] },
     });
+});
+
+it("preserves v5 through index repair, detaches purged notes and erases materials", async () => {
+  const store = await open(), lib = store.library, note = await store.create(input);
+  const subjectId = (await lib.createSubject(biology, await token(store), id())).subject!.id;
+  const target = { subjectId, topicId: null };
+  await lib.setNoteSubject(note.id, target, await token(store), id());
+  const task = await lib.createMaterial({ ...target, kind: "homework", title: "Read", note: "",
+    dueDate: null, noteIds: [note.id] }, await token(store), id());
+  await stored(state => Object.assign(state, { noteLinks: null }));
+  const links = createNoteLinkService(store);
+  try {
+    expect((await links.verifyGraph()).status).toBe("invalid");
+    await links.commitRepair(await links.prepareRepair(await links.currentToken()));
+    expect(await stored()).toMatchObject({ version: 5, materials: [task.material] });
+  } finally { links.close(); }
+  await store.trash(note.id, note.revision);
+  await lib.emptyTrash(await token(store), id());
+  expect(await stored()).toMatchObject({ version: 5, materials: [{ noteIds: [] }] });
+  await store.erase();
+  expect((await stored()).version).toBe(2);
+  expect((await read(store)).materials).toEqual([]);
+});
+
+it("allows edits at 2,000 materials but rejects another create without a write", async () => {
+  const store = await open(), lib = store.library;
+  const subjectId = (await lib.createSubject(biology, await token(store), id())).subject!.id;
+  const link = { kind: "link" as const, subjectId, topicId: null, title: "Read", note: "", url: "https://a.test" };
+  const { material, snapshot } = await lib.createMaterial(link, await token(store), id());
+  await stored(state => {
+    while (state.materials.length < 2000) state.materials.push({ ...material!, id: id() });
+  });
+  await expect(lib.createMaterial(link, snapshot.token, id())).rejects.toBeInstanceOf(LibraryCapacityError);
+  expect(store.persistence()).toEqual({ status: "ready" });
+  const edit = await lib.updateMaterial(material!.id, { ...link, title: "New" }, snapshot.token, id());
+  expect(edit.material?.title).toBe("New");
 });
