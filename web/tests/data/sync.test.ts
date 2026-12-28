@@ -456,6 +456,37 @@ describe("real engine sync persistence", () => {
     ).rejects.toBeInstanceOf(RevisionConflictError);
     store.close();
   });
+  it("does not materialise a remote edit again when only its tag's case differs", async () => {
+    const { store, transaction } = await enrolled();
+    const note = await store.create({ ...input, tags: ["test"] });
+    await transaction((engine) => {
+      const index = readIndex(engine),
+        id = crypto.randomUUID();
+      const edit: Edit = {
+        id,
+        root: note.id,
+        parent: index.aliases[note.id]!.head,
+        note: { ...note, title: "Remote case tag", tags: ["TEST"] },
+      };
+      engine.stage(
+        index.zone,
+        "orbyn_note_edit_v1",
+        id,
+        JSON.stringify({
+          edit: { value: edit, stamp: JSON.parse(engine.tick(Date.now())) },
+        }),
+      );
+      index.events[id] = index.zone;
+      saveIndex(engine, index);
+    }, true);
+    const materialised = (await store.get(note.id))!;
+    expect(materialised.title).toBe("Remote case tag");
+    expect(materialised.tags).toEqual(["test"]);
+    await transaction(() => undefined, true);
+    await transaction(() => undefined, true);
+    expect(await store.get(note.id)).toEqual(materialised);
+    store.close();
+  });
   it("cannot use the sync owner after account lock", async () => {
     const { store, transaction } = await enrolled();
     lock();
