@@ -1,22 +1,18 @@
 import { spawnSync } from "node:child_process";
-import { existsSync } from "node:fs";
 import { homedir } from "node:os";
-import { delimiter, join, resolve } from "node:path";
+import { join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { cargoPath, desktopBuild } from "./desktop-options.mjs";
 
-if (process.platform !== "win32") throw new Error("This build entry point requires Windows.");
+const { cargo, flags } = desktopBuild(process.platform, process.argv.slice(2));
 const web = fileURLToPath(new URL("../", import.meta.url));
-const cargoBin = join(homedir(), ".cargo", "bin");
-if (!existsSync(join(cargoBin, "cargo.exe"))) throw new Error("Install the Rust MSVC toolchain before building.");
-const args = process.argv.slice(2);
-if (args.some((arg) => arg !== "--release")) throw new Error("Supported option: --release");
 const cli = resolve(web, "node_modules/@tauri-apps/cli/tauri.js");
-const result = spawnSync(process.execPath, [cli, "build", ...(args.includes("--release") ? [] : ["--debug"])], {
+const result = spawnSync(process.execPath, [cli, "build", ...flags], {
   cwd: web,
   stdio: "inherit",
   env: {
     ...process.env,
-    PATH: `${cargoBin}${delimiter}${process.env.PATH ?? ""}`,
+    PATH: cargoPath(cargo, homedir(), process.env),
     CARGO_TARGET_DIR: join(homedir(), ".cache", "orbyn-notes-native", "target"),
     VITE_ENGINE_URL: "",
   },

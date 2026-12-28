@@ -23,6 +23,8 @@ jobs:
           cache: npm
           cache-dependency-path: web/package-lock.json
       - run: npm ci
+      - name: Test desktop MCP protocol
+        run: node --test ../mcp/tests/protocol.test.ts
       - run: node scripts/verify-engine.mjs
       - name: Test engine build provenance
         run: node --test scripts/engine-source.test.mjs

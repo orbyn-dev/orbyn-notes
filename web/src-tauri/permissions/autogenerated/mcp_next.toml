@@ -1,0 +1,11 @@
+# Automatically generated - DO NOT EDIT!
+
+[[permission]]
+identifier = "allow-mcp-next"
+description = "Enables the mcp_next command without any pre-configured scope."
+commands.allow = ["mcp_next"]
+
+[[permission]]
+identifier = "deny-mcp-next"
+description = "Denies the mcp_next command without any pre-configured scope."
+commands.deny = ["mcp_next"]

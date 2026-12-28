@@ -17,6 +17,7 @@
     "allow-choose-export",
     "allow-write-export",
     "allow-discard-export",
+    "allow-mcp-next",
     "allow-finish-close",
     "allow-show-system-menu",
     "allow-open-external-url",

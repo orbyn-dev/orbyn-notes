@@ -45,7 +45,7 @@ Exact scripts defined in [web/package.json](../web/package.json):
 | `npm run verify:engine` | `node scripts/verify-engine.mjs` | Verifies [engine-pin.json](../web/engine-pin.json) patch and WASM SHA-256 digests |
 | `npm run build` | `vite build` | Builds static bundle and `sw.js` to `web/dist/` |
 | `npm run test:e2e` | `playwright test` | Loopback E2E against `NOTES_E2E_URL` (default `http://127.0.0.1:5176`) |
-| `npm run desktop:build` | `node scripts/desktop-build.mjs` | Windows Tauri debug build (`-- --release` for release) |
+| `npm run desktop:build` | `node scripts/desktop-build.mjs` | Windows installer or [unbundled macOS test executable](../mcp/README.md#local-macos-test-build) (`-- --release` for release) |
 
 ### Local preview and staging notes
 
