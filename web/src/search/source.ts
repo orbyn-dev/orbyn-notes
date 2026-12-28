@@ -1,6 +1,6 @@
 import type { AccountIdentity, Note, RichNode } from "../domain/contracts";
 import type { CollectionsState } from "../collections/contracts";
-import type { NotesLibraryStore } from "../library/contracts";
+import type { NotesLibraryStore, LibrarySnapshot } from "../library/contracts";
 import type { CollectionsStore } from "../collections/contracts";
 import { lockVersion, onLock } from "../account/session";
 import {
@@ -24,6 +24,7 @@ import type {
 
 type Token = { epoch: string; revision: number };
 type NoteData = {
+  topicName?: string;
   id: string;
   revision: number;
   title: string;
@@ -44,6 +45,7 @@ export type NotesSearchData = {
   kind: "notes";
   token: Token;
   notes: NoteData[];
+  bySubject: Map<string, NoteData[]>;
 };
 export type CollectionsSearchData = {
   kind: "collections";
@@ -369,21 +371,38 @@ export function createSearchAdmission(
     },
   };
 }
-export function notesSearchData(notes: Note[], token: Token): NotesSearchData {
-  return {
-    kind: "notes",
-    token: { ...token },
-    notes: notes
-      .filter((note) => note.trashedAt === null)
-      .map((note) => ({
-        id: note.id,
-        revision: note.revision,
-        title: note.title,
-        tags: note.tags.slice(),
-        updatedAt: note.updatedAt,
-        document: note.document,
-      })),
-  };
+export function notesSearchData(
+  notes: Note[],
+  token: Token,
+  filing?: Pick<LibrarySnapshot, "subjects" | "memberships">,
+): NotesSearchData {
+  const active = notes
+    .filter((note) => note.trashedAt === null)
+    .map((note) => ({
+      id: note.id,
+      revision: note.revision,
+      title: note.title,
+      tags: note.tags.slice(),
+      updatedAt: note.updatedAt,
+      document: note.document,
+    }));
+  const bySubject = new Map<string, NoteData[]>();
+  if (filing) {
+    const topics = new Map<string, string>();
+    for (const subject of filing.subjects) {
+      if (subject.state !== "active") continue;
+      bySubject.set(subject.id, []);
+      for (const topic of subject.topics) topics.set(topic.id, topic.name);
+    }
+    const filed = new Map(filing.memberships.map(m => [m.noteId, m]));
+    for (const note of active) {
+      const row = filed.get(note.id);
+      if (!row) continue;
+      const topicName = row.topicId && topics.get(row.topicId);
+      bySubject.get(row.subjectId)?.push(topicName ? { ...note, topicName } : note);
+    }
+  }
+  return { kind: "notes", token: { ...token }, notes: active, bySubject };
 }
 export function collectionsSearchData(
   state: CollectionsState,
@@ -572,7 +591,7 @@ function item<T>(items: readonly T[], index: number): T {
     fail("search_source_invalid");
   return items[index]!;
 }
-export function searchSourceReader(lease: SearchLease): SearchSourceReader {
+export function searchSourceReader(lease: SearchLease, subjectId?: string): SearchSourceReader {
   const state = leaseState(lease),
     left = partState(state.notes),
     right = partState(state.collections);
@@ -591,33 +610,46 @@ export function searchSourceReader(lease: SearchLease): SearchSourceReader {
       fail("search_source_invalid");
     return { n: n.data!, c: c.data!, part: n, entryPart: c };
   }
+  // Resolve through the live lease on every read. Never retain a bucket after revocation.
+  function selected(source: NotesSearchData) {
+    return subjectId === undefined ? source.notes : source.bySubject.get(subjectId) ?? [];
+  }
+  function collections() {
+    const current = data();
+    if (subjectId !== undefined) fail("search_source_invalid");
+    return current;
+  }
+  const scopedNodes = subjectId === undefined ? null : new WeakSet<SearchNodeCursor>();
   function cursor(node: RichNode) {
     const value = Object.freeze({}) as SearchNodeCursor;
+    scopedNodes?.add(value);
     partState(state.notes).nodes.set(value, node);
     return value;
   }
   return Object.freeze({
     versions,
     counts: Object.freeze({
-      notes: left.data.notes.length,
-      clips: right.data.clips.length,
-      decks: right.data.decks.length,
-      entries: right.data.entries.length,
-      cards: right.data.cards.length,
+      notes: selected(left.data).length,
+      clips: subjectId !== undefined ? 0 : right.data.clips.length,
+      decks: subjectId !== undefined ? 0 : right.data.decks.length,
+      entries: subjectId !== undefined ? 0 : right.data.entries.length,
+      cards: subjectId !== undefined ? 0 : right.data.cards.length,
     }),
     note(index) {
-      const value = item(data().n.notes, index);
+      const value = item(selected(data().n), index);
       return Object.freeze({
         id: value.id,
         revision: value.revision,
         title: value.title,
         tags: Object.freeze(value.tags.slice()),
         updatedAt: value.updatedAt,
+        ...(value.topicName && { topicName: value.topicName }),
         root: cursor(value.document),
       });
     },
     node(handle) {
       const value = data().part.nodes.get(handle);
+      if (scopedNodes && !scopedNodes.has(handle)) fail("search_source_invalid");
       if (!value) fail("search_source_invalid");
       return Object.freeze({
         type: value.type,
@@ -631,20 +663,21 @@ export function searchSourceReader(lease: SearchLease): SearchSourceReader {
     },
     child(handle, index) {
       const value = data().part.nodes.get(handle);
+      if (scopedNodes && !scopedNodes.has(handle)) fail("search_source_invalid");
       if (!value) fail("search_source_invalid");
       return cursor(item(value.content ?? [], index));
     },
     clip(index) {
-      return Object.freeze({ ...item(data().c.clips, index) });
+      return Object.freeze({ ...item(collections().c.clips, index) });
     },
     deck(index) {
-      return Object.freeze({ ...item(data().c.decks, index) });
+      return Object.freeze({ ...item(collections().c.decks, index) });
     },
     card(index) {
-      return Object.freeze({ ...item(data().c.cards, index) });
+      return Object.freeze({ ...item(collections().c.cards, index) });
     },
     entry(index) {
-      const { c, entryPart } = data(),
+      const { c, entryPart } = collections(),
         value = item(c.entries, index),
         base = {
           id: value.id,
@@ -670,7 +703,7 @@ export function searchSourceReader(lease: SearchLease): SearchSourceReader {
       });
     },
     blank(handle, index) {
-      const value = data().entryPart.entries.get(handle);
+      const value = collections().entryPart.entries.get(handle);
       if (!value) fail("search_source_invalid");
       return Object.freeze({ ...item(value.blanks, index) });
     },

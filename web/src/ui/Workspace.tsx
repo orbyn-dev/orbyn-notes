@@ -74,6 +74,7 @@ import {
 import type {
   LibraryReadResult,
   LibraryMutationResult,
+  LibrarySnapshot,
   NotesLibrary,
   NotesLibraryStore,
   TrashUndo,
@@ -101,6 +102,10 @@ import type {
 } from "../links/navigation";
 import { projectLibraryNotes } from "../library/model";
 import { newMemory, type GraphMemory } from "../graph/memory";
+import { SubjectNav, subjectKey } from "./SubjectNav";
+import { SubjectDialog } from "./SubjectDialog";
+import { SubjectView } from "./SubjectView";
+import type { NoteFiling } from "./NoteSubject";
 import { TagsView } from "./TagsView";
 import { VersionHistory } from "./VersionHistory";
 import { LibraryActionFeedback, useLibraryAction } from "./libraryAction";
@@ -116,7 +121,8 @@ import type {
   ClipSearchOpenRequest,
   CardSearchOpenRequest,
 } from "./searchNavigation";
-type WorkspaceModule = "notes" | "study" | "journal" | "clips" | "tags" | "graph";
+type WorkspaceModule = "notes" | "study" | "journal" | "clips" | "tags" | "graph" | `subject:${string}`;
+const isSubject = (route: WorkspaceModule): route is `subject:${string}` => route.startsWith("subject:");
 type SearchOrigin = {
   module: WorkspaceModule;
   selected: string | null;
@@ -187,6 +193,9 @@ export function Workspace({
     version: number;
   }>({ keys: [], shape: "", version: 0 });
   function invalidateSidebarSelection() {
+    setSubjectDialog(null);
+    createdSubject.current = null;
+    subjectGeneration.current++;
     routeHeadings.invalidate();
     sidebarSelection.invalidate();
     readSequence.current++;
@@ -211,7 +220,7 @@ export function Workspace({
   const focusImportedHeading = useRef(false);
   const [creatingNote, setCreatingNote] = useState(false);
   const [browserQuick, setBrowserQuick] = useState(false);
-  const [newDraft, setNewDraft] = useState<{ key: string; tags: string[]; savedId?: string } | null>(null);
+  const [newDraft, setNewDraft] = useState<{ key: string; tags: string[]; filing: NoteFiling; savedId?: string } | null>(null);
   const createGeneration = useRef(0);
   const createInFlight = useRef<number | null>(null);
   const createFocusTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -445,6 +454,8 @@ export function Workspace({
       ? libraryRead.snapshot.token.epoch
       : libraryRead?.mode,
   );
+  const subjectGeneration = useRef(0);
+  const adoptedRevision = useRef(0);
   const adoptedEpoch = useRef<string | null>(null);
   const readSequence = useRef(0);
   const snapshot = libraryRead?.mode === "ready" ? libraryRead.snapshot : null;
@@ -476,11 +487,13 @@ export function Workspace({
         setPinnedOnly(false);
       }
       adoptedEpoch.current = nextEpoch;
+      adoptedRevision.current = result.snapshot.token.revision;
     }
+    if (result.mode === "ready") routeHeadings.admit("subject");
     setLibraryRead(result);
     setNotes(result.mode === "ready" ? result.snapshot.notes : result.notes);
   }
-  function acceptLibrary(result: LibraryMutationResult) {
+  function acceptLibrary(result: Pick<LibraryMutationResult, "snapshot">) {
     readSequence.current++;
     adoptLibrary({ mode: "ready", snapshot: result.snapshot });
   }
@@ -489,6 +502,24 @@ export function Workspace({
   const selectedForCreateFocus = useRef(selected);
   selectedForCreateFocus.current = selected;
   const [module, setModuleState] = useState<WorkspaceModule>("notes");
+  useLayoutEffect(() => () => {
+    subjectGeneration.current++;
+    setModuleState(route => isSubject(route) ? "notes" : route);
+    setSubjectDialog(null);
+    createdSubject.current = null;
+  }, [library, store, session.accountId]);
+  const [subjectDialog, setSubjectDialog] = useState<"create" | "edit" | "delete" | null>(null);
+  const createdSubject = useRef<string | null>(null);
+  const subjects = useMemo(() => snapshot?.subjects?.filter(s => s.state === "active") ?? [], [snapshot]);
+  const subject = subjects.find(s => subjectKey(s.id) === module);
+  const subjectScope = subjectGeneration.current;
+  function acceptSubject(next: LibrarySnapshot) {
+    if (subjectScope !== subjectGeneration.current) return;
+    if (next.token.epoch !== adoptedEpoch.current || next.token.revision < adoptedRevision.current) return;
+    acceptLibrary({ snapshot: next });
+  }
+  const filingProps = library && snapshot && subjects.length
+    ? { library, snapshot, onSaved: acceptSubject, disabled: readOnly, origin: subject } : undefined;
   const [searchActive, setSearchActive] = useState(false),
     [searchQuery, setSearchQuery] = useState(""),
     [searchTab, setSearchTab] = useState<SearchTab>("all");
@@ -957,6 +988,12 @@ export function Workspace({
         ? allVisible.filter((note) => linkedQuery.items.includes(note.id))
         : []
       : allVisible;
+  const subjectNotes = useMemo(() => {
+    if (!subject || !snapshot) return null;
+    const ids = new Set(snapshot.memberships.filter(m => m.subjectId === subject.id).map(m => m.noteId));
+    return notes.filter(n => !n.trashedAt && ids.has(n.id));
+  }, [subject, snapshot, notes]);
+  const subjectTags = useMemo(() => subjectNotes && new Set(subjectNotes.flatMap(n => n.tags)), [subjectNotes]);
   const tags = snapshot
     ? snapshot.tags
         .filter((value) => value.state === "active")
@@ -965,7 +1002,8 @@ export function Workspace({
     : [
         ...new Set(notes.filter((n) => !n.trashedAt).flatMap((n) => n.tags)),
       ].sort();
-  const sidebarTags = desktop ? (snapshot?.tags.filter(value => value.state === "active" && value.pinned).map(value => value.name).sort((a, b) => a.localeCompare(b)) ?? []) : tags;
+  const catalogTags = desktop ? (snapshot?.tags.filter(value => value.state === "active" && value.pinned).map(value => value.name).sort((a, b) => a.localeCompare(b)) ?? []) : tags;
+  const sidebarTags = subjectTags ? catalogTags.filter(name => subjectTags.has(name)) : catalogTags;
   fallbackSidebarTags.current.length = sidebarTags.length;
   const sidebarTagKeys: SidebarSelectionKey[] = sidebarTags.map((name, index) => {
     const id = snapshot?.tags.find(
@@ -975,7 +1013,7 @@ export function Workspace({
   });
   const sidebarKeys: SidebarSelectionKey[] = [
     "notes", ...(desktop ? [] : ["journal", "study", "clips"]),
-    ...(library ? ["pinned", ...(links.service ? ["linked", "graph"] : []), "tags"] : []),
+    ...(library ? ["pinned", ...(links.service ? ["linked", "graph"] : []), ...subjects.map(s => subjectKey(s.id)), "tags"] : []),
     ...sidebarTagKeys, "trash",
   ];
   const sidebarShape = `${sidebarWidth}:${wide}:${drawer}:${sidebarHidden}:${sidebarExpanded}`;
@@ -991,7 +1029,7 @@ export function Workspace({
     };
   }
   const sidebarKeyForTag = (name: string) => { const id = snapshot?.tags.find(value => value.state === "active" && value.name === name)?.id; return id ? `tag:${id}` : sidebarTagKeys[sidebarTags.indexOf(name)] ?? null; };
-  const sidebarActiveKey: SidebarSelectionKey | null = module !== "notes"
+  const sidebarActiveKey: SidebarSelectionKey | null = isSubject(module) ? module : module !== "notes"
     ? desktop && module !== "tags" && module !== "graph" ? null : module
     : trash ? "trash"
       : tag ? sidebarKeyForTag(tag)
@@ -1053,7 +1091,7 @@ export function Workspace({
     .filter((note): note is Note => !!note);
 
   function requestHeading(route: HeadingRoute, key: SidebarSelectionKey | null) {
-    if (module === route && !searchActive && !editing && sidebarActiveKey === key) return;
+    if ((route === "subject" ? isSubject(module) : module === route) && !searchActive && !editing && sidebarActiveKey === key) return;
     setHeadingCue(routeHeadings.request(route));
   }
   function canNavigate() {
@@ -1073,6 +1111,10 @@ export function Workspace({
     (target) => {
       clearSourceRoute();
       cancelSearchWork();
+      if (isSubject(target.module) && !subjects.some(s => subjectKey(s.id) === target.module)) {
+        navigate();
+        return;
+      }
       setModule(target.module);
       setSelected(target.selected && notes.some(note => note.id === target.selected) ? target.selected : null);
       setTrash(target.trash);
@@ -1107,11 +1149,11 @@ export function Workspace({
     },
   };
   const chromeTitle = settings ? "Settings" : searchActive ? "Search" : newDraft ? "New note" : editing ? current?.title || "Untitled note"
-    : module === "journal" ? "Journal" : module === "study" ? "Study" : module === "clips" ? "Clips"
+    : isSubject(module) ? subject?.name ?? "All notes" : module === "journal" ? "Journal" : module === "study" ? "Study" : module === "clips" ? "Clips"
       : module === "tags" ? "Tags" : module === "graph" ? "Graph" : trash ? "Trash" : tag || (pinnedOnly ? "Pinned" : linkedOnly ? "Linked" : "All notes");
   useLayoutEffect(() => {
     if (!desktop || !loaded) return;
-    desktop.setChrome({ area: settings ? null : module === "tags" || module === "graph" ? "notes" : module, studyDue, openArea: area => chromeActions.current.openArea(area), openSearch: sourceOwner ? () => chromeActions.current.openSearch() : undefined, profile: { workspaces, kind: localSession ? "local" : "account", label: localSession && workspaces ? "No account" : accountLabel, initial: accountInitial, status: syncTest ? "Beta \u00b7 Account sync test" : "Beta \u00b7 On this device only", theme: prefs.theme, setTheme: theme => chromeActions.current.setTheme(theme), signOut: () => chromeActions.current.signOut() }, title: chromeTitle, settingsOpen: settings, canBack: history.canBack, canForward: history.canForward,
+    desktop.setChrome({ area: settings ? null : isSubject(module) || module === "tags" || module === "graph" ? "notes" : module, studyDue, openArea: area => chromeActions.current.openArea(area), openSearch: sourceOwner ? () => chromeActions.current.openSearch() : undefined, profile: { workspaces, kind: localSession ? "local" : "account", label: localSession && workspaces ? "No account" : accountLabel, initial: accountInitial, status: syncTest ? "Beta \u00b7 Account sync test" : "Beta \u00b7 On this device only", theme: prefs.theme, setTheme: theme => chromeActions.current.setTheme(theme), signOut: () => chromeActions.current.signOut() }, title: chromeTitle, settingsOpen: settings, canBack: history.canBack, canForward: history.canForward,
       back: history.back, forward: history.forward,
       openSettings: () => chromeActions.current.openSettings(), newNote: () => chromeActions.current.newNote() });
     return () => desktop.setChrome(null);
@@ -1629,10 +1671,44 @@ export function Workspace({
       return { status: "unavailable" };
     }
   };
-  /** The Graph page, centered on a note when one is given. */
-  function openGraph(noteId: string | null) {
+  function openSubject(id: string) {
     if (!canNavigate()) return;
-    if (graphMemory.current) graphMemory.current.value.centre = noteId;
+    requestHeading("subject", subjectKey(id));
+    clearSourceRoute();
+    setModule(subjectKey(id));
+    setSelected(null);
+    setTrash(false);
+    setTag("");
+    setPinnedOnly(false);
+    setLinkedOnly(false);
+    setDrawer(false);
+  }
+  useLayoutEffect(() => {
+    if (!subjectDialog && createdSubject.current) {
+      const id = createdSubject.current;
+      createdSubject.current = null;
+      openSubject(id);
+    } else if (isSubject(module) && (!subject || readOnly || (selected && !searchActive &&
+      !snapshot?.memberships.some(m => m.noteId === selected && m.subjectId === subject.id)))) {
+      setSubjectDialog(null);
+      // A disappearing subject must not retire a live editor.
+      setModuleState("notes");
+      if (!editing) requestTagResultFocus(value => value + 1);
+    }
+  }, [module, subject, subjectDialog, readOnly, selected, searchActive, snapshot]);
+
+  /** The Graph page, centered on a note when one is given. */
+  function openGraph(noteId: string | null, subjectId?: string) {
+    if (!canNavigate()) return;
+    if (graphMemory.current) {
+      const memory = graphMemory.current.value;
+      memory.centre = noteId;
+      if (subjectId) {
+        memory.filter = { hidden: [], target: subjectId, only: true };
+        memory.camera = null;
+        memory.hideUnlinked = false;
+      }
+    }
     requestHeading("graph", "graph");
     clearSourceRoute();
     setModule("graph");
@@ -1773,13 +1849,13 @@ export function Workspace({
     if (focusTagResults) requestTagResultFocus((request) => request + 1);
     setDrawer(false);
   }
-  async function create() {
+  async function create(filing: NoteFiling = subject ? { subjectId: subject.id, topicId: null } : null) {
     if (readOnlyRef.current || !canNavigate()) return;
     const tags = tag ? [tag] : [];
     clearSourceRoute();
-    setModule("notes"); setSelected(null); setTrash(false); setPinnedOnly(false);
+    setModule(subject ? module : "notes"); setSelected(null); setTrash(false); setPinnedOnly(false);
     setLinkedOnly(false); setQuery(""); setDrawer(false);
-    setNewDraft({ key: crypto.randomUUID(), tags });
+    setNewDraft({ key: crypto.randomUUID(), tags, filing });
   }
   useEffect(() => {
     if (!desktop) return;
@@ -2082,15 +2158,15 @@ export function Workspace({
       exportWorking.current = false;
     }
   }
-  const headingCovered = drawer || searchActive || setupOpen || settings || signOutOpen || !!imports ||
+  const headingCovered = !!subjectDialog || drawer || searchActive || setupOpen || settings || signOutOpen || !!imports ||
     exportNotes !== null || erase || historyNote !== null || emptyConfirm !== null || incomingNoteIntentActive;
   const headingFor = (route: HeadingRoute) => ({
     controller: routeHeadings, cue: headingCue,
-    active: module === route && !editing && !headingCovered,
+    active: (route === "subject" ? isSubject(module) : module === route) && !editing && !headingCovered,
   });
   const notesHeadingRef = useRouteHeading(headingFor("notes"), "notes", !loaded ? "pending" : editing ? "absent" : "target");
   useLayoutEffect(() => {
-    if (headingCue && (module !== headingCue.route || !!editing || headingCovered)) routeHeadings.retire();
+    if (headingCue && ((isSubject(module) ? "subject" : module) !== headingCue.route || !!editing || headingCovered)) routeHeadings.retire();
   }, [routeHeadings, headingCue, module, !!editing, headingCovered]);
   if (!loaded && !error)
     return (
@@ -2344,6 +2420,10 @@ export function Workspace({
               )}
             </>
           )}
+          {/* design: notes-subjects/subjects-graph */}
+          {library && snapshot && !readOnly && <SubjectNav snapshot={snapshot} selection={sidebarSelection}
+            selectedId={subject?.id ?? null} onSelect={openSubject}
+            onAdd={() => { if (canNavigate()) { setDrawer(false); setSubjectDialog("create"); } }} />}
           {!desktop && library && <button
                 data-all-tags={desktop ? "" : undefined}
                 ref={sidebarSelection.rowRef("tags")}
@@ -2360,11 +2440,11 @@ export function Workspace({
               >
                 {desktop ? <Hash size={16} /> : <Tags size={15} />}
                 <span className="nav-label">{desktop ? "All tags" : "Manage tags"}</span>
-                {desktop && <span>{tags.length}</span>}
+                {desktop && <span>{subjectTags?.size ?? tags.length}</span>}
               </button>}
           {sidebarTags.length > 0 && <p className="group">{desktop ? "Pinned tags" : "Tags"}</p>}
           {sidebarTags.map((t, index) => {
-            const count = notes.filter(
+            const count = (subjectNotes ?? notes).filter(
               (note) => !note.trashedAt && note.tags.includes(t),
             ).length;
             return (
@@ -2420,7 +2500,7 @@ export function Workspace({
               >
                 {desktop ? <Hash size={16} /> : <Tags size={15} />}
                 <span className="nav-label">{desktop ? "All tags" : "Manage tags"}</span>
-                {desktop && <span>{tags.length}</span>}
+                {desktop && <span>{subjectTags?.size ?? tags.length}</span>}
               </button>}
           {!desktop && <button
             ref={sidebarSelection.rowRef("trash")}
@@ -2533,7 +2613,7 @@ export function Workspace({
           className="workspace-route"
           inert={searchActive}
         >
-          {offline && (syncTest || !!newDraft) && module === "notes" && (
+          {offline && (syncTest || !!newDraft) && (module === "notes" || !!subject) && (
             <p className="banner">
               {guidance.offline}
             </p>
@@ -2775,6 +2855,17 @@ export function Workspace({
               </button>
             </div>
           )}
+          {!editing && subject && snapshot && library && !readOnly && <SubjectView
+            snapshot={snapshot} subjectId={subject.id} library={library} heading={headingFor("subject")}
+            onSnapshot={acceptSubject} onManage={setSubjectDialog}
+            onOpen={id => {
+              if (!canNavigate()) return;
+              clearSourceRoute();
+              setSelected(id);
+            }}
+            onNewNote={(subjectId, topicId) => void create({ subjectId, topicId })}
+            onGraph={links.service ? id => openGraph(null, id) : undefined}
+          />}
           {module === "tags" && library && snapshot && (
             <TagsView
               heading={headingFor("tags")}
@@ -3091,6 +3182,7 @@ export function Workspace({
             </section>
           )}
           {newDraft && <NewNote key={newDraft.key} store={store} initialTags={newDraft.tags}
+            filing={filingProps} initialFiling={newDraft.filing}
             onSaved={note => { setNotes(values => [note, ...values.filter(value => value.id !== note.id)]); setNewDraft(value => value && ({ ...value, savedId: note.id })); }}
             onBack={() => setNewDraft(null)} onOpenTag={(name) => navigate(false, name, true)} />}
           <div className="note-actor-pool" hidden={!editing || !!newDraft}>
@@ -3109,6 +3201,7 @@ export function Workspace({
                   active={actor.id === selected && !searchActive}
                   key={actor.id}
                   note={actor}
+                  filing={filingProps} phone={!wide}
                   formatNoteLink={formatNoteLink}
                   noteLinks={
                     links.service
@@ -3178,6 +3271,7 @@ export function Workspace({
                   onOpenTag={(name) => navigate(false, name, true)}
                   onBack={() => {
                     setSelected(null);
+                    if (subject) return;
                     setModule(
                       graphReturn.current === actor.id && links.service
                         ? "graph"
@@ -3236,6 +3330,16 @@ export function Workspace({
           onClose={finishSetup}
         />
       )}
+      {subjectDialog && library && snapshot && !readOnly && (subjectDialog === "create" || subject) &&
+        <SubjectDialog library={library} snapshot={snapshot}
+          {...(subjectDialog === "delete" ? { subject: subject!, deleting: true as const }
+            : { subject: subjectDialog === "edit" ? subject : undefined, deleting: false as const })}
+          returnFocusTo={!wide && subjectDialog === "create" ? menuRef.current : undefined}
+          onClose={() => setSubjectDialog(null)}
+          onSaved={result => {
+            if (subjectDialog === "create") createdSubject.current = result.subject?.id ?? null;
+            acceptSubject(result.snapshot);
+          }} />}
       {historyNote && library && (
         <VersionHistory
           readOnly={readOnly}

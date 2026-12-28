@@ -44,6 +44,7 @@ type InitialResult = Readonly<{
   }>[];
 }>;
 type Job = {
+  subjectId?: string;
   generation: number;
   raw: string;
   initialPages: SearchPageIntent;
@@ -328,6 +329,7 @@ export function createLocalSearchService(
         status: "ready",
         raw: candidate.raw,
         handle: candidate.handle,
+        ...(candidate.subjectId === undefined ? {} : { subjectId: candidate.subjectId }),
         versions: candidate.reader.versions,
         counts,
         groups,
@@ -487,7 +489,7 @@ export function createLocalSearchService(
         invalidations.delete(listener);
       };
     },
-    async query(raw, signal, initialPages) {
+    async query(raw, signal, initialPages, subjectId) {
       if (closed) throw new SearchActionError("closed");
       generation++;
       const ownGeneration = generation;
@@ -520,8 +522,9 @@ export function createLocalSearchService(
           if (!closed && generation === ownGeneration) publish(idle());
           return;
         }
-        const reader = searchSourceReader(acquired);
+        const reader = searchSourceReader(acquired, subjectId);
         const candidate: Job = {
+          subjectId,
           generation: ownGeneration,
           raw,
           initialPages: pages,

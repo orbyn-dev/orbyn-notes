@@ -1,5 +1,7 @@
 import { useRef, useState, type ReactNode } from "react";
-import { FileText, Layers, Paperclip, Search } from "./icons";
+import { Dialog } from "./primitives";
+import "../search/subject.css";
+import { FileText, LockKeyhole, X, Layers, Paperclip, Search } from "./icons";
 import type { SearchExcerpt } from "../search/matching";
 import type {
   SearchCursor,
@@ -12,6 +14,7 @@ import "../styles/search.css";
 
 export type SearchTab = "all" | SearchKind;
 export type SearchViewProps = {
+  subject?: { id: string; name: string; onClose: () => void };
   state: SearchState;
   query: string;
   tab: SearchTab;
@@ -85,11 +88,13 @@ function MarkedExcerpt({ excerpt }: { excerpt: SearchExcerpt }) {
 /** Controlled presentation. The owning route admits work, scopes navigation and disposes private projections. */
 // design: notes/search
 export function SearchView(props: SearchViewProps) {
-  const { state, query, tab, navigationState } = props;
+  const { state, query, navigationState, subject } = props;
+  const tab = subject ? "note" : props.tab;
+  const label = subject ? `Search ${subject.name}` : "Search notes, clips and cards";
   const composing = useRef(false);
   const [activeResult, setActiveResult] = useState(0);
   const resultArea = useRef<HTMLElement>(null);
-  const ready = state.status === "ready" ? state : null;
+  const ready = state.status === "ready" && state.subjectId === subject?.id ? state : null;
   const visibleGroups = ready?.groups.filter((group) =>
     tab === "all" ? group.items.length > 0 : tab === group.kind,
   ) ?? [];
@@ -109,7 +114,7 @@ export function SearchView(props: SearchViewProps) {
           "source-unavailable": "Couldn’t search your local data. Try again.",
         }[state.code]
       : "";
-  return (
+  const content = (
     <section ref={resultArea} className="unified-search" aria-label="Search" onKeyDown={(event) => {
       if (composing.current || event.nativeEvent.isComposing || !["ArrowDown", "ArrowUp"].includes(event.key)) return;
       const target = event.target as HTMLElement;
@@ -141,12 +146,12 @@ export function SearchView(props: SearchViewProps) {
           }}
         >
           <label className="search-input">
-            <Search size={13} aria-hidden="true" />
+            {!subject && <Search size={13} aria-hidden="true" />}
             <input
               value={query}
-              aria-label="Search notes, clips and cards"
+              aria-label={label}
               aria-describedby="search-scope"
-              placeholder="Search notes, clips and cards"
+              placeholder={label}
               autoComplete="off"
               spellCheck={false}
               onChange={(event) => { setActiveResult(0); props.onQueryChange(event.target.value, composing.current); }}
@@ -166,17 +171,20 @@ export function SearchView(props: SearchViewProps) {
                   event.preventDefault();
                 if (event.key === "Escape") {
                   event.preventDefault();
-                  if (!composing.current && !event.nativeEvent.isComposing) props.onClear();
+                  if (!composing.current && !event.nativeEvent.isComposing) {
+                    if (subject) subject.onClose();
+                    else props.onClear();
+                  }
                 }
               }}
             />
           </label>
         </form>
         <p className="search-scope" id="search-scope">
-          Notes, clips and cards. Journal stays private.
+          {subject ? <><LockKeyhole size={13} aria-hidden="true" /> Searching {subject.name} only. To search another subject, switch to it first.</> : "Notes, clips and cards. Journal stays private."}
         </p>
         <span className="search-active-announcement" aria-live="polite">{visibleResults[selectedResult] ? `Result ${selectedResult + 1} of ${visibleResults.length}: ${visibleResults[selectedResult].primary.text}` : ""}</span>
-        {query.trim() && <div
+        {!subject && query.trim() && <div
           className="search-tabs"
           role="group"
           aria-label="Search categories"
@@ -222,12 +230,12 @@ export function SearchView(props: SearchViewProps) {
             </button>
           ))}
         </div>}
-        {!query.trim() && (
+        {!subject && !query.trim() && (
           <p className="search-hint">Type to search your notes, clips and cards.</p>
         )}
         {busy && (
           <div className="search-feedback" role="status" aria-live="polite">
-            <p>Searching local notes, clips and cards…</p>
+            <p>{subject ? "Searching notes…" : "Searching local notes, clips and cards…"}</p>
             <button onClick={props.onCancel}>Cancel search</button>
           </div>
         )}
@@ -267,7 +275,7 @@ export function SearchView(props: SearchViewProps) {
           </p>
         )}
         {empty && (
-          <div className="search-empty">
+          <div className="search-empty" role={subject ? "status" : undefined}>
             <h2>No results for “{ready.raw}”</h2>
             <button onClick={props.onClear}>Clear search</button>
           </div>
@@ -289,9 +297,7 @@ export function SearchView(props: SearchViewProps) {
                   aria-label={`${names[group.kind]} results`}
                   key={group.kind}
                 >
-                  <h2>
-                    {names[group.kind]} <span>{total}</span>
-                  </h2>
+                  {!subject && <h2>{names[group.kind]} <span>{total}</span></h2>}
                   {group.items.length === 0 ? (
                     <p className="search-no-category">
                       No {names[group.kind].toLowerCase()} for “{ready.raw}”.
@@ -317,7 +323,7 @@ export function SearchView(props: SearchViewProps) {
                                 <MarkedExcerpt excerpt={hit.primary} />
                               </span>
                             </b>
-                            {hit.secondary
+                            {subject ? <small>Note{hit.topicName && ` · ${hit.topicName}`}</small> : hit.secondary
                               .filter(
                                 (excerpt, index, all) =>
                                   all.findIndex(
@@ -415,4 +421,12 @@ export function SearchView(props: SearchViewProps) {
       </div>
     </section>
   );
+  // design: notes-subjects/subject-search
+  // design: notes-subjects/subject-search-phone
+  return subject ? (
+    <Dialog key={subject.id} title={label} onClose={subject.onClose} className="subject-search">
+      {content}
+      <button type="button" aria-label="Close" onClick={subject.onClose}><X size={14} /></button>
+    </Dialog>
+  ) : content;
 }

@@ -176,7 +176,10 @@ describe("icons", () => {
     expect(containing("createElementNS")).toEqual(["src/ui/icons.tsx"]);
   });
 
-  it("leaves only the logo hand-drawn", () => {
-    expect(containing("<svg")).toEqual(["src/ui/NotesMark.tsx"]);
+  it("limits inline SVG to the logo and Study score chart", () => {
+    expect(containing("<svg")).toEqual([
+      "src/ui/NotesMark.tsx",
+      "src/ui/StudyHome.tsx", // The chart plots quiz scores from the selected subject.
+    ]);
   });
 });
