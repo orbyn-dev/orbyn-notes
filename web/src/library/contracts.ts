@@ -71,19 +71,22 @@ export type LibraryAction =
   | MaterialAction
   | SubjectAction;
 export type MaterialAction = "material-create" | "material-update" | "material-delete" | "homework-done";
-export type MaterialInput = {
+export type PdfInput = {
   subjectId: string;
   topicId: string | null;
   title: string;
   note: string;
-} & ({ kind: "link"; url: string } | { kind: "homework"; dueDate: string | null; noteIds: string[] });
+};
+export type MaterialInput = PdfInput & ({ kind: "pdf" } | { kind: "link"; url: string } | { kind: "homework"; dueDate: string | null; noteIds: string[] });
 export type Material = {
   id: string;
   createdAt: string;
   updatedAt: string;
   revision: number;
-} & (Extract<MaterialInput, { kind: "link" }> |
+} & ((PdfInput & { kind: "pdf"; size: number }) | Extract<MaterialInput, { kind: "link" }> |
   (Extract<MaterialInput, { kind: "homework" }> & { doneAt: string | null }));
+export type StoredMaterial = Exclude<Material, { kind: "pdf" }> |
+  (Extract<Material, { kind: "pdf" }> & import("../files/store").FileReference);
 export type SubjectAction =
   | "subject-create"
   | "subject-update"
@@ -160,10 +163,10 @@ export type SubjectLibraryState = Omit<LinkedLibraryState, "version"> &
   SubjectFields & { version: 4 };
 export type MaterialLibraryState = Omit<SubjectLibraryState, "version"> & {
   version: 5;
-  materials: Material[];
+  materials: StoredMaterial[];
 };
 export type QuizLibraryState = Omit<MaterialLibraryState, "version"> & {
-  version: 6;
+  version: 6 | 7;
   quizzes: Quiz[];
   attempts: SavedAttempt[];
 };
@@ -260,6 +263,8 @@ export interface NotesLibrary {
   deleteQuiz(id: string, expected: LibraryToken, operationId: string): Promise<LibraryMutationResult>;
   saveAttempt(attempt: QuizAttempt, index: number, attemptRevision: number | null, expected: LibraryToken, operationId: string): Promise<LibraryMutationResult>;
   deleteAttempt(id: string, expected: LibraryToken, operationId: string): Promise<LibraryMutationResult>;
+  addPdf(input: PdfInput, blob: Blob, expected: LibraryToken, operationId: string, signal?: AbortSignal): Promise<LibraryMutationResult>;
+  readPdf(materialId: string, signal?: AbortSignal): Promise<Uint8Array>;
   createMaterial(input: MaterialInput, expected: LibraryToken, operationId: string): Promise<LibraryMutationResult>;
   updateMaterial(id: string, input: MaterialInput, expected: LibraryToken, operationId: string): Promise<LibraryMutationResult>;
   deleteMaterial(id: string, expected: LibraryToken, operationId: string): Promise<LibraryMutationResult>;

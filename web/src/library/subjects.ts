@@ -311,7 +311,7 @@ export function subjectOperations(
           if (!("materials" in state)) return result;
           let count = state.materials.length;
           state.materials = state.materials.filter(m => m.subjectId !== id);
-          if (state.version === 6) {
+          if ("quizzes" in state) {
             count += state.quizzes.length + state.attempts.length;
             state.quizzes = state.quizzes.filter(q => q.subjectId !== id);
             state.attempts = state.attempts.filter(a => a.quiz.subjectId !== id);
@@ -387,7 +387,7 @@ export function subjectOperations(
                 m.topicId = null;
                 touch(m);
               }
-          if (state.version === 6) {
+          if ("quizzes" in state) {
             for (const quiz of state.quizzes) {
               if (quiz.questions.some(q => q.topicId === topicId)) touch(quiz);
               for (const q of quiz.questions) if (q.topicId === topicId) q.topicId = null;

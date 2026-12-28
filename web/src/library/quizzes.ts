@@ -98,7 +98,7 @@ export function validateQuizzes(quizzes: unknown, attempts: unknown, subjects: S
 }
 
 function existing(ctx: SubjectContext): QuizLibraryState {
-  return ctx.library?.version === 6 ? ctx.library : fail("quiz_missing");
+  return ctx.library && "quizzes" in ctx.library ? ctx.library : fail("quiz_missing");
 }
 function put(ctx: SubjectContext, fields: QuizInput, id?: string) {
   const state = ctx.library!;
@@ -119,7 +119,7 @@ function put(ctx: SubjectContext, fields: QuizInput, id?: string) {
         !prev?.questions.some(q => q.origin.kind === "note" && q.origin.noteId === origin.noteId &&
           q.origin.noteRevision === origin.noteRevision && q.origin.passage === origin.passage))
       fail("note_missing");
-  const next: QuizLibraryState = state.version === 6 ? state :
+  const next: QuizLibraryState = "quizzes" in state ? state :
     { ...state, version: 6, materials: "materials" in state ? state.materials : [], quizzes: [], attempts: [] };
   if (prev) Object.assign(prev, quiz);
   else {
@@ -158,7 +158,7 @@ export function quizOperations(command: Command): Pick<NotesLibrary,
         fail("attempt_conflict");
       const attempt = structuredClone(input), guard = token(expected);
       return command("attempt-save", await hash([attempt, index, attemptRevision, guard]), op, guard, ctx => {
-        if (ctx.library?.version !== 6 && attemptRevision !== null) fail("attempt_missing");
+        if ((!ctx.library || !("quizzes" in ctx.library)) && attemptRevision !== null) fail("attempt_missing");
         const { quizzes, attempts } = existing(ctx);
         const old = attempts.find(r => r.attempt.id === attempt.id);
         if (!old && attemptRevision !== null) fail("attempt_missing");
@@ -195,7 +195,7 @@ export function quizOperations(command: Command): Pick<NotesLibrary,
     async deleteAttempt(id, expected, op) {
       const guard = token(expected);
       return command("attempt-delete", await hash([id, guard]), op, guard, ctx => {
-        const rows = ctx.library?.version === 6 ? ctx.library.attempts : [];
+        const rows = ctx.library && "quizzes" in ctx.library ? ctx.library.attempts : [];
         const pos = rows.findIndex(r => r.attempt.id === id);
         if (pos < 0) fail("attempt_missing");
         rows.splice(pos, 1);

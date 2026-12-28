@@ -1074,7 +1074,7 @@ describe("local Study", () => {
         origin: { kind: "note", noteId: note.id, noteRevision: 1, passage: "A passage" } })) });
     const operations = quizOperations(async (_, _args, _op, token, change) => {
       expect(token).toEqual(snapshot.token);
-      const state: QuizLibraryState = { ...structuredClone(snapshot), ...token, version: 6,
+      const state: QuizLibraryState = { ...structuredClone(snapshot), ...token, version: 6, materials: [],
         anchors: [], sourceReceipts: [], noteLinks: [], receipts: [], noteMetadata: [], versions: [], legacyDuplicateTags: [] };
       change({ notes: snapshot.notes, library: state, skipWrite: false });
       snapshot = { ...snapshot, quizzes: state.quizzes, attempts: state.attempts,

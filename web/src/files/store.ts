@@ -204,3 +204,10 @@ export async function sweepFiles(owner: string, keepIds: ReadonlySet<string>, no
   // Missing dates are unindexed. Only positive, strictly old timestamps qualify.
   await erase(owner, "age", IDBKeyRange.bound([owner, 0], [owner, now - day], true, true), keepIds);
 }
+
+// Capture before erase so a later epoch's files are never deleted without Web Locks.
+export async function ownerFileIds(owner: string) {
+  let keys!: IDBRequest<IDBValidKey[]>;
+  await run("readonly", store => { keys = store.index("owner").getAllKeys(owner); });
+  return keys.result.filter((id): id is string => typeof id === "string" && uuid.test(id));
+}

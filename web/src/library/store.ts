@@ -100,7 +100,8 @@ import {
   syncMembership,
 } from "./model";
 import { QUIZ_ACTIONS, quizOperations } from "./quizzes";
-import { materialOperations } from "./materials";
+import { checkPdf, putFile, readFile, removeFile, ownerFileIds, sweepFiles, FileStoreError } from "../files/store";
+import { materialOperations, checked, checkTarget, digest } from "./materials";
 import { subjectOperations, subjectResult } from "./subjects";
 import {
   adopt,
@@ -174,12 +175,32 @@ export function studySourceOwner(notes: NotesLibraryStore): SourceOwnerAccess {
     );
   return owner;
 }
+// Serialize retries in the same realm even on browsers without Web Locks.
+const pendingAdds = new Map<string, Promise<unknown>>();
+async function localAdd(key: string, run: () => Promise<LibraryMutationResult>) {
+  const prior = pendingAdds.get(key);
+  const next = prior ? prior.then(run, run) : run();
+  pendingAdds.set(key, next);
+  try { return await next; }
+  finally { if (pendingAdds.get(key) === next) pendingAdds.delete(key); }
+}
+
+function pdfs(state: LibraryCommonState | null) {
+  return state && "materials" in state ? state.materials.filter(m => m.kind === "pdf") : [];
+}
+
 export async function openNotesStore(
   input: AccountIdentity,
 ): Promise<NotesLibraryStore> {
   const identity = structuredClone(input),
     openedVersion = lockVersion();
   requireSession(identity.accountId, identity.deviceId);
+  const owner = identity.accountId, fileLock = "orbyn-notes-files:" + owner;
+  const session = new AbortController();
+  const fileSignal = (signal?: AbortSignal) => signal ? AbortSignal.any([signal, session.signal]) : session.signal;
+  const discard = (id: string) => removeFile(owner, id).catch(() => {});
+  // Link certificates compare exact records. Keep the raw v7 identity inside this handle.
+  let linkIdentity: { raw: string; token: string } | undefined;
   let closed = false,
     handleEpoch: string | null = null,
     legacyReadOnly = false;
@@ -200,6 +221,8 @@ export async function openNotesStore(
   function close() {
     if (closed) return;
     closed = true;
+    session.abort();
+    linkIdentity = undefined;
     searchAdmission?.close();
     legacyCertificate = null;
     knownMismatch = null;
@@ -261,15 +284,34 @@ export async function openNotesStore(
       searchAdmission?.unverified();
       notify();
     });
-    const ready = await access({
+    const { ready, complete } = await access({
       initialize: true,
-      project: (ctx) => (ctx.library ?? ctx.recoveryCommon)?.epoch ?? null,
+      project: ctx => ({ ready: (ctx.library ?? ctx.recoveryCommon)?.epoch ?? null, complete: !!ctx.library && ctx.rawVersion === 3 }),
     });
     handleEpoch = ready;
     legacyReadOnly = ready === null;
+    if (ready && complete) void sweep(ready);
+    assertOpen();
   } catch (error) {
     close();
     throw error;
+  }
+
+  async function sweep(epoch: string, erased = false) {
+    try {
+      const locks = globalThis.navigator?.locks;
+      if (!locks) return;
+      await locks.request(fileLock, { mode: "exclusive", signal: session.signal }, async () => {
+        const ids = await access({ project: ctx => {
+          if (!ctx.library || ctx.library.epoch !== epoch) return null;
+          // A freshly erased empty library starts at v2. Other legacy reads await migration.
+          if (ctx.rawVersion !== 3 && !(erased && ctx.rawVersion === 2 && !ctx.notes.length)) return null;
+          return pdfs(ctx.library).map(m => m.fileId);
+        } });
+        assertOpen();
+        if (ids) await sweepFiles(owner, new Set(ids));
+      });
+    } catch { /* Leave orphans for the next successful open. */ }
   }
 
   async function access<T>(options: {
@@ -278,6 +320,7 @@ export async function openNotesStore(
     change?: (ctx: Context) => void;
     project: (ctx: Context) => T;
     erase?: boolean;
+    onCommit?: () => void;
     legacyErase?: boolean;
     collections?: boolean;
     repair?: boolean;
@@ -292,6 +335,9 @@ export async function openNotesStore(
     options.signal?.throwIfAborted();
     if ((options.change || options.sync?.requireWritable) && legacyReadOnly && !options.legacyErase)
       throw new LibraryReadOnlyError();
+    // Capture only pre-erase rows. An overlapping add either commits into the
+    // old epoch (included below), or loses the epoch check and cleans itself up.
+    const removed = new Set(options.erase ? await ownerFileIds(owner).catch(() => []) : []);
     const secret = await wrappingSecret(initial.wrapKey);
     let result: T | undefined,
       resultingEpoch: string | null = null,
@@ -354,10 +400,10 @@ export async function openNotesStore(
           const envelope = readLibraryEnvelope(engine),
             header = envelope.value;
           const stored = (header as { version?: unknown } | null)?.version ?? 2;
-          if (stored !== 1 && stored !== 2 && stored !== 3 && stored !== 4 && stored !== 5 && stored !== 6)
+          if (stored !== 1 && stored !== 2 && stored !== 3 && stored !== 4 && stored !== 5 && stored !== 6 && stored !== 7)
             invalid();
-          // Versions 4–6 retain the same link index: link owners see version 3.
-          const rawVersion = stored === 4 || stored === 5 || stored === 6 ? 3 : stored;
+          // Versions 4–7 retain the same link index: link owners see version 3.
+          const rawVersion = stored === 4 || stored === 5 || stored === 6 || stored === 7 ? 3 : stored;
           const core = readCore(engine, rawVersion === 3 ? "notes" : "plain");
           const quizValidation = {};
           const common = readLibraryCommon(header, core.notes, quizValidation);
@@ -465,7 +511,8 @@ export async function openNotesStore(
                   ]),
                 )
               : null;
-          const linkSnapshot = library ? ownerSnapshot(ctx) : null;
+          const priorFiles = options.change ? pdfs(library ?? recoveryCommon) : [];
+          const linkSnapshot = legacyCertificate && library ? ownerSnapshot(ctx) : null;
           ctx.legacyCertified = Boolean(
             legacyCertificate &&
             linkSnapshot &&
@@ -605,6 +652,10 @@ export async function openNotesStore(
           options.beforeStage?.();
           const changed = Boolean(options.change && !ctx.skipWrite);
           libraryChanged ||= changed;
+          if (changed && priorFiles.length) {
+            const kept = new Set(pdfs(ctx.library).map(m => m.fileId));
+            for (const m of priorFiles) if (!kept.has(m.fileId)) removed.add(m.fileId);
+          }
           // The local note and encrypted sync event commit in one IDB transaction.
           if (changed && syncBase) journalChanges(engine, syncBase, ctx.notes);
           if (changed && !ctx.library) rejectChange(new LibraryReadOnlyError());
@@ -624,6 +675,8 @@ export async function openNotesStore(
               engine.purgeLocalZones(
                 JSON.stringify([CORE_ZONE, COLLECTIONS_ZONE, LIBRARY_ZONE]),
               );
+            // Forget queued older images containing a removed key as well.
+            else if (removed.size) engine.purgeLocalZones(JSON.stringify([LIBRARY_ZONE]));
             stageCore(
               engine,
               ctx.notes,
@@ -636,7 +689,7 @@ export async function openNotesStore(
             ctx.library
           ) {
             try {
-              stageLibrary(engine, ctx.library, ctx.notes, !options.erase && existed, quizValidation);
+              stageLibrary(engine, ctx.library, ctx.notes, !options.erase && !removed.size && existed, quizValidation);
             } catch (error) {
               if (options.quizCommand && error instanceof LibraryCapacityError) rejectChange(error);
               throw error;
@@ -691,10 +744,18 @@ export async function openNotesStore(
           options.signal,
         );
         committed = true;
+        if (wrote) {
+          options.onCommit?.();
+          if (removed.size) {
+            linkIdentity = undefined;
+            await Promise.all(Array.from(removed, discard));
+          }
+        }
         guard();
         if (options.erase && wrote) {
           handleEpoch = resultingEpoch;
           legacyReadOnly = false;
+          if (resultingEpoch) void sweep(resultingEpoch, true);
         }
         await publishSearch();
         guard();
@@ -925,8 +986,9 @@ export async function openNotesStore(
       note?.revision === r.resultRevision &&
       note.trashedAt === r.undo.resultTrashedAt &&
       Date.now() < Date.parse(r.undo.expiresAt);
+    const view = snapshot(state, ctx.notes);
     return {
-      snapshot: snapshot(state, ctx.notes),
+      snapshot: view,
       note: structuredClone(note),
       tag:
         r.type === "tag"
@@ -935,10 +997,10 @@ export async function openNotesStore(
             )
           : null,
       ...subjectResult(state, r),
-      quiz: state.version === 6 && r.type === "quiz"
+      quiz: "quizzes" in state && r.type === "quiz"
         ? structuredClone(state.quizzes.find(q => q.id === r.quizId) ?? null) : null,
-      material: "materials" in state && r.type === "material"
-        ? structuredClone(state.materials.find(m => m.id === r.materialId) ?? null)
+      material: r.type === "material"
+        ? structuredClone(view.materials.find(m => m.id === r.materialId) ?? null)
         : null,
       undo: canUndo ? structuredClone(r.type === "note" ? r.undo : null) : null,
       removedCount: "removedCount" in r ? r.removedCount ?? 0 : 0,
@@ -951,6 +1013,7 @@ export async function openNotesStore(
     operationId: string,
     expected: LibraryToken | null,
     effect: (ctx: Context) => LibraryOperationReceipt["result"],
+    file?: { signal: AbortSignal; onCommit: () => void },
   ): Promise<LibraryMutationResult> {
     uuid(operationId);
     const serialized = JSON.stringify(args);
@@ -958,6 +1021,7 @@ export async function openNotesStore(
     let receipt!: LibraryOperationReceipt,
       replayed = false;
     return access({
+      ...file,
       quizCommand: QUIZ_ACTIONS.some(action => action === kind),
       change: (ctx) => {
         const state = writable(ctx),
@@ -1283,6 +1347,72 @@ export async function openNotesStore(
     },
     ...subjectOperations(command),
     ...materialOperations(command),
+    async addPdf(input, blob, expected, op, cancellation) {
+      assertOpen();
+      uuid(op);
+      const signal = fileSignal(cancellation), guard = token(expected);
+      signal.throwIfAborted();
+      const fields = checked({ ...object(input, ["subjectId", "topicId", "title", "note"]), kind: "pdf" });
+      if (fields.kind !== "pdf") invalid();
+      const args = await digest([fields, blob.size, guard]);
+      const add = async () => {
+        const prior = await access({ signal, project: ctx => {
+          const state = writable(ctx);
+          if (state.epoch !== guard.epoch) throw new LibraryEpochError();
+          const receipt = state.receipts.find(r => r.id === op);
+          if (receipt) {
+            if (receipt.kind !== "material-create" || receipt.arguments !== JSON.stringify(args))
+              throw new Error("operation_conflict: This operation identifier was already used.");
+            return materialize(ctx, receipt, true);
+          }
+          if (state.revision !== guard.revision) throw new LibraryConflictError(snapshot(state, ctx.notes));
+          checkTarget(ctx, fields);
+          if (pdfs(state).length >= LIBRARY_LIMITS.pdfs ||
+              ("materials" in state && state.materials.length >= LIBRARY_LIMITS.materials))
+            throw new LibraryCapacityError();
+          return null;
+        } });
+        if (prior) return prior;
+        await checkPdf(blob);
+        signal.throwIfAborted();
+        const bytes = new Uint8Array(await blob.arrayBuffer());
+        const pending = putFile(owner, bytes, signal);
+        bytes.fill(0);
+        const ref = await pending;
+        let committed = false;
+        try {
+          signal.throwIfAborted();
+          return await command("material-create", args, op, guard, ctx => {
+            const state = checkTarget(ctx, fields);
+            const id = crypto.randomUUID(), now = new Date().toISOString();
+            ctx.library = { ...state, version: 7,
+              quizzes: "quizzes" in state ? state.quizzes : [],
+              attempts: "attempts" in state ? state.attempts : [],
+              materials: [...("materials" in state ? state.materials : []),
+                { ...fields, ...ref, id, createdAt: now, updatedAt: now, revision: 1 }] };
+            return { type: "material", materialId: id };
+          }, { signal, onCommit: () => { committed = true; } });
+        } finally {
+          // mutateRecord settles on the transaction's terminal event, before notification.
+          if (!committed) await discard(ref.fileId);
+        }
+      };
+      const locks = globalThis.navigator?.locks;
+      return locks ? locks.request(fileLock + ":" + op, { mode: "exclusive", signal }, () =>
+        locks.request(fileLock, { mode: "shared", signal }, add)) : localAdd(fileLock + ":" + op, add);
+    },
+    async readPdf(id, cancellation) {
+      uuid(id);
+      const signal = fileSignal(cancellation);
+      const ref = await access({ signal, project: ctx => pdfs(writable(ctx)).find(m => m.id === id) });
+      if (!ref) throw new FileStoreError("missing");
+      const bytes = await readFile(owner, ref, signal);
+      try {
+        assertOpen();
+        signal.throwIfAborted();
+        return bytes;
+      } catch (error) { bytes.fill(0); throw error; }
+    },
     ...quizOperations(command),
     history: async (id) => {
       noteId(id);
@@ -1623,15 +1753,22 @@ export async function openNotesStore(
     return value as never;
   });
   function ownerSnapshot(ctx: Context): LinkOwnerSnapshot {
+    const state = readable(ctx);
+    let recordIdentity = ctx.recordIdentity;
+    if (state.version === 7) {
+      if (linkIdentity?.raw !== recordIdentity.library)
+        linkIdentity = { raw: recordIdentity.library, token: crypto.randomUUID() };
+      recordIdentity = { ...recordIdentity, library: linkIdentity.token };
+    }
     return {
       accountId: identity.accountId,
       generation: ctx.generation,
       rawVersion: ctx.rawVersion,
       notes: ctx.notes,
-      library: readable(ctx),
+      library: state.version === 7 ? { ...state, materials: [] } : state,
       index: ctx.index,
       rawIndex: ctx.rawIndex,
-      recordIdentity: ctx.recordIdentity,
+      recordIdentity,
       knownMismatch:
         knownMismatch?.epoch === readable(ctx).epoch &&
         knownMismatch?.revision === readable(ctx).revision &&
@@ -1746,8 +1883,13 @@ export async function openNotesStore(
       collections: ctx.collections,
     };
   }
+  function sourceView(ctx: Context) {
+    const view = sourceSnapshot(ctx);
+    if (view.library.version === 7) view.library = { ...view.library, materials: [] };
+    return view;
+  }
   sourceOwners.set(library, {
-    read: () => access({ collections: true, project: sourceSnapshot }),
+    read: () => access({ collections: true, project: sourceView }),
     deleteEntries: (entryIds, expectedCollectionsEpoch, fresh) => {
       const ids = new Set(entryIds);
       return access({
@@ -1779,7 +1921,7 @@ export async function openNotesStore(
           pruneOrphanAnchors(current);
           current.collections.revision++;
         },
-        project: sourceSnapshot,
+        project: sourceView,
       });
     },
     commit: async (command, fresh) => {
@@ -1826,7 +1968,7 @@ export async function openNotesStore(
           applySourceCommand(current, command);
           current.collections.revision++;
         },
-        project: sourceSnapshot,
+        project: sourceView,
       });
       return { snapshot, replayed };
     },
