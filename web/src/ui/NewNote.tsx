@@ -9,7 +9,9 @@ import {
   Users,
 } from "./icons";
 import type { Note, NoteDocument, NotesStore } from "../domain/contracts";
-import { registerCloseGuard } from "../desktop/closeGuard";
+import { NoteSubject, type NoteFiling } from "./NoteSubject";
+import { LibraryConflictError, type LibrarySnapshot, type NotesLibrary } from "../library/contracts";
+import { registerCloseGuard, trackOperation } from "../desktop/closeGuard";
 import { RichEditor } from "./RichEditor";
 import {
   CaptureWriter,
@@ -25,6 +27,14 @@ import { createPortal } from "react-dom";
 import "../styles/new-note.css";
 import { CompactNoteTags } from "./CompactNoteTags";
 import { useAutoGrow } from "./useAutoGrow";
+
+export type FilingProps = {
+  library: Pick<NotesLibrary, "read" | "setNoteSubject">;
+  snapshot: LibrarySnapshot;
+  disabled: boolean;
+  origin?: LibrarySnapshot["subjects"][number];
+  onSaved: (snapshot: LibrarySnapshot) => void;
+};
 
 const starters = [
   {
@@ -121,6 +131,7 @@ function starterDocument(name: string): NoteDocument {
 export function NewNote({
   store,
   initialTags = [],
+  filing, initialFiling = null,
   onSaved,
   onBack,
   onOpenTag,
@@ -130,6 +141,8 @@ export function NewNote({
 }: {
   store: NotesStore;
   initialTags?: string[];
+  filing?: FilingProps;
+  initialFiling?: NoteFiling;
   onSaved: (note: Note) => void;
   onBack: () => void;
   onOpenTag?: (tag: string) => void;
@@ -148,10 +161,52 @@ export function NewNote({
     copied: false,
   });
   const ecosystem = useEcosystemEnabled();
+  const [choice, setChoice] = useState(initialFiling);
+  const [filingState, setFilingState] = useState<"draft" | "pending" | "failed" | "done">("draft");
+  const firstSave = useRef(true);
+  const pending = useRef(false);
+  const needsRetry = useRef(false);
+  const receipt = useRef<{ token: LibrarySnapshot["token"]; id: string } | null>(null);
+  async function file(note: Note) {
+    if (!filing || !choice || filing.disabled || pending.current) return;
+    needsRetry.current = false;
+    pending.current = true;
+    setFilingState("pending");
+    try {
+      const result = await trackOperation(async () => {
+        // Creation advances the token. Replay uncertain writes with their original arguments.
+        if (!receipt.current) {
+          const read = await filing.library.read();
+          if (read.mode !== "ready" || read.snapshot.token.epoch !== filing.snapshot.token.epoch)
+            throw Error("Library unavailable");
+          receipt.current = { token: read.snapshot.token, id: crypto.randomUUID() };
+        }
+        const { token, id } = receipt.current;
+        return filing.library.setNoteSubject(note.id, choice, token, id);
+      });
+      filing.onSaved(result.snapshot);
+      setFilingState("done");
+    } catch (error) {
+      if (error instanceof LibraryConflictError) receipt.current = null;
+      needsRetry.current = true;
+      setFilingState("failed");
+    } finally {
+      pending.current = false;
+    }
+  }
+  const saved = useRef(onSaved);
+  saved.current = note => {
+    callbacks.current.onSaved(note);
+    if (!firstSave.current) return;
+    firstSave.current = false;
+    if (choice && filing && !filing.disabled) void file(note);
+    else if (choice) setFilingState("failed");
+    else setFilingState("done");
+  };
   const writer = useRef<CaptureWriter | null>(null);
   if (!writer.current)
     writer.current = new CaptureWriter(store, initialTags, setState, (note) =>
-      callbacks.current.onSaved(note),
+      saved.current(note),
     );
   const title = useRef<HTMLTextAreaElement>(null),
     body = useRef<HTMLDivElement>(null);
@@ -168,6 +223,7 @@ export function NewNote({
   const formatDraftPending = useRef(false);
   function leave(action: () => void) {
     if (
+      needsRetry.current || pending.current ||
       compactTagPending.current ||
       formatDraftPending.current ||
       !writer.current!.canLeave() ||
@@ -185,7 +241,7 @@ export function NewNote({
     title.current?.focus();
     const stop = registerCloseGuard(() => {
       const allowed =
-        !compactTagPending.current &&
+        !needsRetry.current && !compactTagPending.current &&
         !formatDraftPending.current &&
         writer.current!.canLeave() &&
         !pendingTag.current.trim();
@@ -256,12 +312,13 @@ export function NewNote({
     <header className="new-note-header">
       {!quick && (
         <nav className="new-note-breadcrumb" aria-label="Note location">
-          <FileText size={13} aria-hidden="true" />
+          {filing?.origin ? <i className="subject-dot" data-color={filing.origin.color} />
+            : <FileText size={13} aria-hidden="true" />}
           <button
-            aria-label="Back to notes"
+            aria-label={filing?.origin ? "Back to " + filing.origin.name : "Back to notes"}
             onClick={() => leave(() => callbacks.current.onBack())}
           >
-            All notes
+            {filing?.origin?.name ?? "All notes"}
           </button>
           <span aria-hidden="true">/</span>
           <span className="new-note-location">
@@ -365,6 +422,16 @@ export function NewNote({
             }
           }}
         />
+        {/* design: notes-subjects/note-new */}
+        {filing && (filingState === "done" && state.note
+          ? <NoteSubject {...filing} noteId={state.note.id} />
+          : <NoteSubject snapshot={filing.snapshot} value={choice}
+              disabled={filing.disabled || filingState !== "draft"} onChange={setChoice} />)}
+        {filingState === "failed" && state.note && <div role="alert" className="banner">
+          Note saved. Couldn’t file it in the subject.
+          {filing && <button disabled={filing.disabled} onClick={() => void file(state.note!)}>Retry filing</button>}
+          <button onClick={() => { needsRetry.current = false; setFilingState("done"); }}>Dismiss</button>
+        </div>}
         {!quick && (
           <CompactNoteTags
             tags={state.value.tags}

@@ -3,6 +3,8 @@ import type { Note } from "../domain/contracts";
 import { LibraryConflictError, type LibrarySnapshot, type NotesLibrary, type Subject } from "../library/contracts";
 import { FileText, Graph, MoreHorizontal, Pencil, Plus, Trash2 } from "./icons";
 import { plainText } from "./model";
+import { Menu } from "./Menu";
+import { useRouteHeading, type HeadingPresentation } from "./routeHeadingMotion";
 import { Dialog } from "./primitives";
 import "../styles/subject.css";
 
@@ -13,7 +15,9 @@ export type SubjectViewProps = {
   onSnapshot(snapshot: LibrarySnapshot): void;
   onOpen(noteId: string): void;
   onNewNote(subjectId: string, topicId: string | null): void;
-  onGraph(subjectId: string): void;
+  heading?: HeadingPresentation;
+  onManage?(action: "edit" | "delete"): void;
+  onGraph?(subjectId: string): void;
 };
 
 type Edit = {
@@ -37,8 +41,9 @@ export function SubjectView(props: SubjectViewProps) {
   return subject ? <Page key={props.snapshot.token.epoch + subject.id} {...props} subject={subject} /> : null;
 }
 
-function Page({ snapshot, subject, library, onSnapshot, onOpen, onNewNote, onGraph }: SubjectViewProps & { subject: Subject }) {
+function Page({ heading, onManage, snapshot, subject, library, onSnapshot, onOpen, onNewNote, onGraph }: SubjectViewProps & { subject: Subject }) {
   const { id, name, color, topics, examDate } = subject;
+  const headingRef = useRouteHeading(heading, "subject", "target");
   const [materials, setMaterials] = useState(false);
   const [edit, setEdit] = useState<Edit | null>(null);
   const [busy, setBusy] = useState(false);
@@ -134,9 +139,13 @@ function Page({ snapshot, subject, library, onSnapshot, onOpen, onNewNote, onGra
   // design: notes-subjects/subject-overview-phone
   return <section className="subject-view" aria-label={name}>
     <header>
-      <h1><i data-color={color} />{name}</h1>
-      <button onClick={() => onGraph(id)}><Graph />Graph</button>
+      <h1 ref={headingRef} tabIndex={-1}><i data-color={color} />{name}</h1>
+      {onGraph && <button onClick={() => onGraph(id)}><Graph />Graph</button>}
       <button className="primary" onClick={() => onNewNote(id, null)}><Plus />Add</button>
+      {onManage && <Menu label="Subject options" actions={[
+        { label: "Edit subject", icon: <Pencil />, onSelect: () => onManage("edit") },
+        { label: "Delete subject", icon: <Trash2 />, danger: true, onSelect: () => onManage("delete") },
+      ]} />}
     </header>
     <div role="tablist" aria-label={name}>
       {["Overview", "Materials"].map((label, index) => {
