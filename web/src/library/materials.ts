@@ -8,9 +8,9 @@ export const MATERIAL_ACTIONS: MaterialAction[] = [
 ];
 
 // Hash before entering the snapshot transaction. Receipts outlive deleted materials.
-async function digest(args: unknown[]) {
+export async function digest(args: unknown[], limit: number = LIBRARY_LIMITS.materialArguments) {
   const json = JSON.stringify(args);
-  if (json.length > LIBRARY_LIMITS.materialArguments) throw new LibraryCapacityError();
+  if (json.length > limit) throw new LibraryCapacityError();
   const bytes = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(json));
   return [Array.from(new Uint8Array(bytes), b => b.toString(16).padStart(2, "0")).join("")];
 }
@@ -88,7 +88,7 @@ export function validateMaterials(value: unknown, subjects: Subject[], membershi
   }
 }
 
-export function touch(m: Material) {
+export function touch(m: Pick<Material, "revision" | "updatedAt">) {
   m.revision++;
   m.updatedAt = new Date(Math.max(Date.now(), Date.parse(m.updatedAt))).toISOString();
 }
@@ -111,9 +111,9 @@ export function materialOperations(command: Command): Pick<NotesLibrary,
       const fields = checked(input), guard = token(expected);
       return command("material-create", await digest([fields, guard]), op, guard, ctx => {
         const state = checkTarget(ctx, fields);
-        if (state.version === 5 && state.materials.length >= LIBRARY_LIMITS.materials)
+        if ("materials" in state && state.materials.length >= LIBRARY_LIMITS.materials)
           throw new LibraryCapacityError();
-        const next = state.version === 5 ? state : { ...state, version: 5 as const, materials: [] as Material[] };
+        const next = "materials" in state ? state : { ...state, version: 5 as const, materials: [] as Material[] };
         ctx.library = next;
         const id = crypto.randomUUID(), now = new Date().toISOString();
         const base = { id, createdAt: now, updatedAt: now, revision: 1 };
@@ -152,7 +152,7 @@ export function materialOperations(command: Command): Pick<NotesLibrary,
     const args = [id, value, guard];
     return command(kind, kind === "material-update" ? await digest(args) : args, op, guard, ctx => {
       const state = ctx.library!;
-      const rows = state.version === 5 ? state.materials : [];
+      const rows = "materials" in state ? state.materials : [];
       const m = rows.find(row => row.id === id);
       if (!m) throw new Error("material_missing: This material is unavailable.");
       if (edit) edit(m, ctx);

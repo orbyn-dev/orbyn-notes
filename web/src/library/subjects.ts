@@ -12,7 +12,7 @@ import {
   type SubjectColor,
   type SubjectInput,
   type SubjectLibraryState,
-  type MaterialLibraryState,
+  type QuizAction,
   type MaterialAction,
   type Topic,
 } from "./contracts";
@@ -141,7 +141,7 @@ export type SubjectContext = {
   skipWrite: boolean;
 };
 export type Command = (
-  kind: SubjectAction | MaterialAction,
+  kind: SubjectAction | MaterialAction | QuizAction,
   args: unknown[],
   operationId: string,
   expected: LibraryToken,
@@ -150,7 +150,7 @@ export type Command = (
 
 // The first subject is the only write that moves a library to version 4. Version
 // 2 documents were read under the plain policy, so they hold no note links.
-function upgrade(ctx: SubjectContext): SubjectLibraryState | MaterialLibraryState {
+function upgrade(ctx: SubjectContext) {
   const state = ctx.library!;
   if ("subjects" in state) return state;
   const next: SubjectLibraryState = {
@@ -308,9 +308,15 @@ export function subjectOperations(
             (row) => row.subjectId !== id,
           );
           const result = revise(subject);
-          if (state.version !== 5) return result;
-          const count = state.materials.length;
+          if (!("materials" in state)) return result;
+          let count = state.materials.length;
           state.materials = state.materials.filter(m => m.subjectId !== id);
+          if (state.version === 6) {
+            count += state.quizzes.length + state.attempts.length;
+            state.quizzes = state.quizzes.filter(q => q.subjectId !== id);
+            state.attempts = state.attempts.filter(a => a.quiz.subjectId !== id);
+            count -= state.quizzes.length + state.attempts.length;
+          }
           return { ...result, removedCount: count - state.materials.length };
         },
       );
@@ -375,12 +381,20 @@ export function subjectOperations(
           const { state, subject } = activeSubject(ctx, subjectId);
           findTopic(subject, topicId);
           subject.topics = subject.topics.filter((row) => row.id !== topicId);
-          if (state.version === 5)
+          if ("materials" in state)
             for (const m of state.materials)
               if (m.topicId === topicId) {
                 m.topicId = null;
                 touch(m);
               }
+          if (state.version === 6) {
+            for (const quiz of state.quizzes) {
+              if (quiz.questions.some(q => q.topicId === topicId)) touch(quiz);
+              for (const q of quiz.questions) if (q.topicId === topicId) q.topicId = null;
+            }
+            for (const { attempt } of state.attempts)
+              for (const q of attempt.questions) if (q.topicId === topicId) q.topicId = null;
+          }
           for (const row of state.memberships)
             if (row.topicId === topicId) row.topicId = null;
           return revise(subject);
@@ -414,7 +428,7 @@ export function subjectOperations(
             state.memberships = state.memberships.filter(
               (row) => row.noteId !== id,
             );
-            if (state.version === 5) detachNotes(state.materials, new Set([id]), target?.subjectId);
+            if ("materials" in state) detachNotes(state.materials, new Set([id]), target?.subjectId);
             if (target) state.memberships.push({ noteId: id, ...target });
           } else {
             // Versions 1–3 have nothing to clear, so no receipt remembers the operation ID.

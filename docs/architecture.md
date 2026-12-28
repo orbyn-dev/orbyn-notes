@@ -205,6 +205,18 @@ receipts retain only a SHA-256 digest of the normalized arguments for replay.
 Deleting a subject removes its materials, deleting
 a topic clears their topic, and homework retains only notes filed in its subject.
 
+Planned quiz storage uses version 6. Only creating a quiz upgrades version 4
+or 5. Earlier versions expose empty lists. Up to 500 quizzes and 2,000 attempts
+share 8 MiB of UTF-8 JSON within the library cap. Receipts hash all arguments
+with SHA-256. Each attempt stores its position, subject, original title, kind,
+timer and reveal rule. `quizForAttempt` takes the ID, revision and shuffled
+questions from the attempt itself and uses its start time for both required
+dates. Use this view to resume or score even after a quiz changes or disappears.
+Only one unfinished attempt per quiz may be saved. Finished answers are immutable.
+Removing a topic clears question topic IDs throughout. Purging a note leaves
+its historical passage intact. Removing a subject deletes and counts both lists
+alongside its materials.
+
 The desktop app can open separate workspaces from its profile menu.
 Each extra workspace has its own `devices` record, keys and snapshot under
 `orbyn-notes:workspace:<uuid>`, owned by one account ID or the local library ID.
