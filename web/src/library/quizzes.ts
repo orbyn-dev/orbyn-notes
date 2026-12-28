@@ -168,6 +168,14 @@ export function quizOperations(command: Command): Pick<NotesLibrary,
         if (!source) fail("quiz_missing");
         const { subjectId, title, kind, timer, reveal } = source;
         const row = { revision: (old?.revision ?? 0) + 1, attempt, index, quiz: { subjectId, title, kind, timer, reveal } };
+        // Topic deletion can clear stored IDs while this attempt is open elsewhere.
+        if (old && Array.isArray(attempt.questions)) {
+          const topics = new Map(old.attempt.questions.map(q => [q.id, q.topicId]));
+          for (const question of attempt.questions) {
+            const topicId = topics.get(question?.id);
+            if (topicId !== undefined) question.topicId = topicId;
+          }
+        }
         checkAttempt(row, source);
         if (old) {
           if (attempt.mode !== old.attempt.mode || attempt.startedAt !== old.attempt.startedAt ||

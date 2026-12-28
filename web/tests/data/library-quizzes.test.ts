@@ -209,6 +209,22 @@ it("validates stored quizzes once for a title edit and reports staging failures"
   } finally { vi.restoreAllMocks(); }
 });
 
+it("autosaves and finishes an open attempt after another window deletes its topic", async () => {
+  const { lib, session, subjectId, topicId } = await fixture();
+  const cleared = await lib.deleteTopic(subjectId, topicId, (await read()).token, id());
+  const active = session.step({ type: "answer", choice: 2 }, 1);
+  const input = active.save();
+  const saved = await lib.saveAttempt(input, 0, 1, cleared.snapshot.token, id());
+  expect(input.questions[0]!.topicId).toBe(topicId);
+  expect(saved.snapshot.attempts[0]!.attempt.questions[0]!.topicId).toBeNull();
+  const done = active.step({ type: "finish" }, 2).save();
+  expect(done.questions[0]!.topicId).toBe(topicId);
+  await lib.saveAttempt(done, 0, 2, saved.snapshot.token, id());
+  const result = (await read()).attempts[0]!.attempt;
+  expect(result.finishedAt).not.toBeNull();
+  expect(result.questions[0]!.topicId).toBeNull();
+});
+
 it("guards autosaves even with a refreshed library token", async () => {
   const { lib, session } = await fixture();
   const row = (await read()).attempts[0]!;
