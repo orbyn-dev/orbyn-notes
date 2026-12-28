@@ -1598,3 +1598,21 @@ it("scopes candidates to the source filing while preserving existing references"
   await notes.library.setNoteSubject(b.id, filing, other.snapshot.token, crypto.randomUUID());
   expect((await links.search("Beta", a.id)).items).toHaveLength(1);
 });
+
+it("keeps suggestions scoped when a later library version carries subjects", async () => {
+  const { notes, links, a } = await setup();
+  await fileNote(notes, a.id);
+  const owner = noteLinkOwner(notes);
+  const snapshot = await owner.read();
+  // Simulate a future reader without changing the on-disk format.
+  Object.assign(snapshot.library, { version: 5 });
+  const read = vi.spyOn(owner, "read").mockResolvedValueOnce(snapshot);
+  try {
+    expect(await links.search("", a.id)).toMatchObject({
+      subjectName: "Biology",
+      items: [{ title: "Alpha" }],
+    });
+  } finally {
+    read.mockRestore();
+  }
+});

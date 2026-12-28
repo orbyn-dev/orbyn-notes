@@ -568,7 +568,7 @@ export function createNoteLinkService(
       let filed: Map<string, string> | undefined;
       let subjectId: string | undefined;
       let subjectName: string | null | undefined;
-      if (library.version === 4 && library.subjects.some(s => s.state === "active")) {
+      if ("subjects" in library && library.subjects.some(s => s.state === "active")) {
         if (sourceId !== undefined && !state.notes.some(n => n.id === sourceId && n.trashedAt === null))
           throw new NoteLinkError("note_link_invalid");
         filed = new Map(library.memberships.map(m => [m.noteId, m.subjectId]));
