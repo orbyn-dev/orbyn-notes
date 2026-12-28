@@ -130,10 +130,13 @@ function Editor({ library, snapshot, subject, deleting, onSaved, onClose, return
       <footer>
         <button type="button" disabled={action.busy} onClick={onClose}>Cancel</button>
         <button type="submit" disabled={action.busy || !!unavailable} className="subject-primary">
-          <span role="status">{action.busy ? "Saving…" : action.error && !clash ? "Retry" :
-            deleting ? "Delete subject" : subject ? "Save changes" : "Create subject"}</span>
+          {action.busy ? "Saving…" : action.error && !clash ? "Retry" :
+            deleting ? "Delete subject" : subject ? "Save changes" : "Create subject"}
         </button>
       </footer>
+      <span role="status" style={{ position: "absolute", clipPath: "inset(50%)" }}>
+        {action.busy ? "Saving…" : ""}
+      </span>
     </form>
   </Dialog>;
 }
