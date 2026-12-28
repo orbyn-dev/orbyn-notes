@@ -18,8 +18,8 @@ export function duration(seconds: number) {
 }
 
 // design: notes-subject-study/quiz-score, quiz-review, exam-score, exam-time-up (and -phone)
-export function QuizScore({ quiz, attempt, topicNames, subjectName, onLeave, onOpenSource, onRetry }:
-  QuizContext & { attempt: QuizAttempt }) {
+export function QuizScore({ quiz, attempt, saving, topicNames, subjectName, onLeave, onOpenSource, onRetry }:
+  QuizContext & { attempt: QuizAttempt; saving?: boolean }) {
   const score = scoreAttempt(quiz, attempt);
   const { questions, answers, elapsedMs } = attempt;
   const { timer } = rules(quiz, attempt.mode);
@@ -45,9 +45,9 @@ export function QuizScore({ quiz, attempt, topicNames, subjectName, onLeave, onO
       <small>How it is counted: 1 point for each right answer. Wrong answers and questions with no answer get 0. Nothing is taken away.
         {!exam && " Hints and how sure you were do not change the score."}</small>
       <div className="qp-row">
-        {!!score.missedIds.length && <button className="primary" onClick={() => onRetry(attempt)}>Retry the {score.missedIds.length} you missed</button>}
-        <button onClick={() => onRetry()}>Take it again, reshuffled</button>
-        <button onClick={onLeave}>Back to Study</button>
+        {!!score.missedIds.length && <button disabled={saving} className="primary" onClick={() => onRetry(attempt)}>Retry the {score.missedIds.length} you missed</button>}
+        <button disabled={saving} onClick={() => onRetry()}>Take it again, reshuffled</button>
+        <button disabled={saving} onClick={onLeave}>Back to Study</button>
       </div>
     </div>
     <div className="qp-breakdown">{(["byTopic", "byLevel"] as const).map(key =>

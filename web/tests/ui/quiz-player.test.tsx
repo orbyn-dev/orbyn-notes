@@ -1,5 +1,5 @@
 import { cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
-import { afterEach, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import { QuizPlayer, type QuizPlayerProps } from "../../src/ui/QuizPlayer";
 
 afterEach(cleanup);
@@ -49,9 +49,12 @@ it("withholds feedback and settles a hidden exam at its deadline before acceptin
   expect(props.onOpenSource).toHaveBeenCalledWith(props.quiz.questions[1]!.origin);
 });
 
-it("ignores shortcuts in the confirmation dialog and submits only on confirmation", async () => {
+beforeEach(() => {
   HTMLDialogElement.prototype.showModal = function () { this.setAttribute("open", ""); };
   HTMLDialogElement.prototype.close = function () { this.removeAttribute("open"); };
+});
+
+it("ignores shortcuts in the confirmation dialog and submits only on confirmation", async () => {
   const props = fixture();
   render(<QuizPlayer {...props}/>);
   click("Start exam");
@@ -86,4 +89,41 @@ it("keeps going after a failed save, pauses on leave and restores the checked qu
   click("Resume");
   expect(screen.getByText("✕ Not quite")).toBeTruthy();
   expect(screen.getByRole("timer").textContent).toBe("6:00");
+});
+
+it("guards score exits until the same submission saves", async () => {
+  const props = fixture(), finish = vi.fn().mockRejectedValueOnce(Error());
+  render(<QuizPlayer {...props} onFinish={finish}/>);
+  click("Start exam");
+  click("Submit exam");
+  fireEvent.click(within(screen.getByRole("dialog")).getByText("Submit exam"));
+  await screen.findByRole("alert");
+  for (const name of ["Back to Study", "Retry the 2 you missed", "Take it again, reshuffled"]) {
+    click(name);
+    click("Cancel");
+  }
+  expect(props.onLeave).not.toHaveBeenCalled();
+  expect(props.onRetry).not.toHaveBeenCalled();
+  click("Retry the 2 you missed");
+  click("Leave without saving");
+  expect(props.onRetry).toHaveBeenCalledWith(finish.mock.calls[0]![0]);
+  click("Try again");
+  await waitFor(() => expect(screen.queryByRole("alert")).toBeNull());
+  expect(finish.mock.calls[1]![0]).toBe(finish.mock.calls[0]![0]);
+  click("Back to Study");
+  expect(props.onLeave).toHaveBeenCalledOnce();
+});
+
+it("allows leaving after repeated save failures", async () => {
+  const props = fixture(), save = vi.fn(() => false);
+  render(<QuizPlayer {...props} onSave={save}/>);
+  click("Start exam");
+  click("Leave");
+  await screen.findByRole("alert");
+  click("Try again");
+  await screen.findByText("Leave without saving");
+  expect(save).toHaveBeenCalledTimes(2);
+  expect(props.onLeave).not.toHaveBeenCalled();
+  click("Leave without saving");
+  expect(props.onLeave).toHaveBeenCalledOnce();
 });

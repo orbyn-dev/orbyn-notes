@@ -34,7 +34,8 @@ function Player(props: QuizPlayerProps) {
     : quiz.kind === "exam" && !retryOf ? null : start());
   const current = useRef(session);
   const queue = useRef(Promise.resolve());
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<"progress" | "leave" | "score" | null>(null);
+  const [discard, setDiscard] = useState<(() => void) | null>(null);
   const [leaving, setLeaving] = useState(false);
   const [hidden, setHidden] = useState(false);
   const [confirm, setConfirm] = useState(false);
@@ -44,7 +45,7 @@ function Player(props: QuizPlayerProps) {
   useEffect(() => { heading.current?.focus(); }, [session?.index, active, session?.paused]);
 
   function begin() {
-    setReopened(false);
+    setFailed(null); setReopened(false);
     current.current = start();
     setSession(current.current);
   }
@@ -54,7 +55,7 @@ function Player(props: QuizPlayerProps) {
     const next = prev.step(action, now());
     current.current = next;
     setSession(next);
-    if (action.type === "resume") setReopened(false);
+    if (action.type === "resume") { setReopened(false); setFailed(null); }
     const before = remaining(prev), after = remaining(next);
     const locked = !prev.answers[prev.index]!.locked && next.answers[prev.index]!.locked;
     if (before !== null && after !== null && prev.index === next.index) {
@@ -64,14 +65,18 @@ function Player(props: QuizPlayerProps) {
     } else setNotice("");
     if (action.type === "tick" && !next.result && !locked) return;
     if (action.type === "check") heading.current?.focus();
-    if (leave) setLeaving(true);
+    persist(next, leave);
+  }
+  function persist(next: QuizSession, leave = false) {
+    if (leave || next.result) setLeaving(true);
     // Keep slow writes in order, including the final pause or submission.
     queue.current = queue.current.then(async () => {
       if (next.result) await onFinish(next.result);
       else if (await onSave(next.save(), next.index) === false) throw new Error("save");
-      setFailed(false);
+      setFailed(null);
       if (leave && !next.result) onLeave();
-    }).catch(() => { setFailed(true); }).finally(() => { if (leave) setLeaving(false); });
+    }).catch(() => setFailed(next.result ? "score" : leave ? "leave" : "progress"))
+      .finally(() => { if (leave || next.result) setLeaving(false); });
   }
 
   const row = session?.answers[session.index];
@@ -132,11 +137,27 @@ function Player(props: QuizPlayerProps) {
   };
   const leave = () => send({ type: "pause" }, true);
 
+  function exit(action: () => void) {
+    if (failed === "score") setDiscard(() => action);
+    else action();
+  }
   // design: notes-subject-study/quiz-question, quiz-hint, quiz-feedback, exam-question, exam-flagged, exam-submit (and -phone)
   return <section className="qp">
     <span className="qp-live" role="status">{notice}</span>
-    {failed && <p role="alert">Couldn’t save {result ? "your score" : "your progress"}. You can keep going.</p>}
-    {result ? <QuizScore {...props} attempt={result}/> : <>
+    {failed && !leaving && (!result || failed === "score") && <div role="alert" className="qp-row">
+      Couldn’t save {result ? "your score." : "your progress."}
+      {failed === "progress" ? " You can keep going." : <>
+        {failed === "leave" && " Your last answers may be lost."}
+        <button onClick={() => persist(session, !result)}>Try again</button>
+        {failed === "leave" && <button onClick={onLeave}>Leave without saving</button>}
+      </>}
+    </div>}
+    {discard && <Dialog title="Leave without saving your score?" onClose={() => setDiscard(null)}>
+      <button onClick={() => setDiscard(null)}>Cancel</button>
+      <button onClick={() => { setDiscard(null); discard(); }}>Leave without saving</button>
+    </Dialog>}
+    {result ? <QuizScore {...props} attempt={result} saving={leaving}
+      onLeave={() => exit(onLeave)} onRetry={attempt => exit(() => props.onRetry(attempt))}/> : <>
       <div className="qp-bar">
         <button disabled={leaving} onClick={leave}><LogOut/>Leave</button>
         <span className="qp-wide">{quiz.title}</span>
