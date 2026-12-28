@@ -8,7 +8,10 @@ import type {
 } from "../links/contracts";
 import type { EditorNoteLinks } from "./noteLinkViews";
 import "../styles/note-links.css";
+import "../search/subject.css";
 import { registerCloseGuard, trackOperation } from "../desktop/closeGuard";
+// design: notes-subjects/note-link-picker
+// design: notes-subjects/note-link-picker-phone
 export function NoteLinkPicker({
   owner,
   query: inlineQuery,
@@ -26,6 +29,8 @@ export function NoteLinkPicker({
   onClose: (restoreFocus?: boolean) => void;
   onQuery?: (query: string) => void;
 }) {
+  const [subjectName, setSubjectName] = useState<string | null>();
+  const scoped = subjectName !== undefined;
   const [closing, setClosing] = useState(false);
   const [sheet, setSheet] = useState(false);
   const [preparing, setPreparing] = useState(false);
@@ -132,24 +137,34 @@ export function NoteLinkPicker({
       const key = JSON.stringify(result.token);
       if (more && token.current !== key)
         throw Error("Notes changed. Search again.");
+      setSubjectName(result.subjectName);
       token.current = key;
       cursor.current = result.next;
       setNext(result.next);
       setItems((old) => (more ? [...old, ...result.items] : result.items));
     } catch (failure) {
-      if (alive.current && ticket === sequence.current)
+      if (alive.current && ticket === sequence.current) {
+        if (scoped) {
+          setItems([]);
+          setNext(null);
+          setSubjectName(null);
+        }
         setError(
           failure instanceof Error
             ? failure.message
             : "Couldn’t load notes. Try again.",
         );
+      }
     } finally {
       if (alive.current && ticket === sequence.current) setBusy(false);
     }
   }
   useEffect(() => {
     void read();
-    const stop = owner.service.subscribe(() => void read());
+    const stop = owner.service.subscribe(() => {
+      setSubjectName(name => name === undefined ? undefined : null);
+      void read();
+    });
     return () => {
       sequence.current++;
       stop();
@@ -221,6 +236,11 @@ export function NoteLinkPicker({
     try {
       const result = await owner.service.reference(item.target.noteId);
       if (!alive.current || ticket !== sequence.current) return;
+      if (scoped && JSON.stringify(result.token) !== token.current) {
+        setSubjectName(null);
+        await read();
+        return;
+      }
       if (
         !current.current.isCurrent() ||
         JSON.stringify(result.target) !== JSON.stringify(item.target)
@@ -231,12 +251,18 @@ export function NoteLinkPicker({
       current.current.onChoose(item.target);
       finish();
     } catch (failure) {
-      if (alive.current && ticket === sequence.current)
+      if (alive.current && ticket === sequence.current) {
+        if (scoped) {
+          setItems([]);
+          setNext(null);
+          setSubjectName(null);
+        }
         setError(
           failure instanceof Error
             ? failure.message
             : "Couldn’t link this note. Try again.",
         );
+      }
     } finally {
       pending.current = false;
       if (alive.current) setBusy(false);
@@ -245,7 +271,7 @@ export function NoteLinkPicker({
   useEffect(() => {
     const outside = (event: PointerEvent) => {
       if (!pending.current && !root.current?.contains(event.target as Node))
-        finish(false);
+        finish(event.target instanceof Element && event.target.classList.contains("subject-picker-scrim"));
     };
     document.addEventListener("pointerdown", outside);
     return () => document.removeEventListener("pointerdown", outside);
@@ -256,15 +282,24 @@ export function NoteLinkPicker({
       ?.scrollIntoView({ block: "nearest" });
   }, [active]);
   return createPortal(
+    <>
+    {scoped && <div className="subject-picker-scrim" aria-hidden="true" />}
     <div
       ref={root}
       className="note-link-picker"
       data-exiting={closing || undefined}
       data-sheet={sheet || undefined}
+      data-scoped={scoped || undefined}
       inert={closing}
       role="dialog"
-      aria-label="Link picker"
-      style={position}
+      aria-modal={scoped || undefined}
+      aria-label={scoped ? "Link in text" : "Link picker"}
+      style={scoped ? {
+        ...position, gap: sheet ? 14 : 12, padding: sheet ? "14px 18px 22px" : "20px 22px",
+        borderRadius: sheet ? "22px 22px 0 0" : 16,
+        ...(!sheet && { width: "min(460px, 100vw - 16px)", left: "50%", top: "50%",
+          translate: "-50% -50%", maxHeight: "90dvh" }),
+      } : position}
       onKeyDown={(event) => {
         if (composing.current || event.nativeEvent.isComposing) return;
         if (event.key === "Escape") {
@@ -272,7 +307,18 @@ export function NoteLinkPicker({
           event.stopPropagation();
           if (!pending.current) finish();
         } else if (event.key === "Tab") {
-          if (!pending.current) finish(false);
+          if (!scoped) {
+            if (!pending.current) finish(false);
+          } else {
+            event.preventDefault();
+            const controls = Array.from(root.current?.querySelectorAll<HTMLElement>(
+              'input, button:not(:disabled):not([role="option"])',
+            ) ?? []);
+            const index = controls.indexOf(event.target as HTMLElement);
+            controls[(index + (event.shiftKey ? -1 : 1) + controls.length) % controls.length]?.focus();
+          }
+        } else if (scoped && event.target instanceof HTMLButtonElement) {
+          return;
         } else if (
           ["ArrowUp", "ArrowDown"].includes(event.key) &&
           items.length
@@ -289,6 +335,7 @@ export function NoteLinkPicker({
         }
       }}
     >
+      {scoped && <strong style={{ fontSize: 16, fontWeight: 500 }}>Link in text</strong>}
       <div className="note-link-picker-head">
         <Search size={14} aria-hidden="true" />
         <input
@@ -325,7 +372,7 @@ export function NoteLinkPicker({
           ×
         </button>
       </div>
-      <div className="note-link-planned" aria-label="Planner links · Planned">
+      {!scoped && <div className="note-link-planned" aria-label="Planner links · Planned">
         <div>
           <CheckSquare size={13} aria-hidden="true" />
           <span>Tasks · Planner</span>
@@ -336,13 +383,15 @@ export function NoteLinkPicker({
           <span>Events · Planner</span>
           <small>Planned</small>
         </div>
-      </div>
-      <div className="note-link-group">Notes</div>
+      </div>}
+      <div className="note-link-group" aria-live="polite">{subjectName ? `In ${subjectName}` : "Notes"}</div>
       <div role="listbox" id="note-link-options" aria-label="Notes to link">
         {items.map((item, index) => (
           <button
             type="button"
             role="option"
+            tabIndex={scoped ? -1 : undefined}
+            style={scoped ? { minHeight: sheet ? 48 : 40, gap: 10, padding: "4px 6px" } : undefined}
             id={`note-link-option-${index}`}
             aria-selected={active === index}
             key={JSON.stringify(item.target)}
@@ -352,11 +401,11 @@ export function NoteLinkPicker({
             onClick={() => void choose(item)}
           >
             <FileText size={14} aria-hidden="true" />
-            <span>{item.title || "Untitled note"}</span>
+            <span style={scoped ? { flex: 1, textAlign: "left", fontWeight: 500 } : undefined}>{item.title || "Untitled note"}</span>
             <small>
               {item.thisNote
                 ? "This note"
-                : new Date(item.updatedAt).toLocaleDateString()}
+                : scoped ? "Note" : new Date(item.updatedAt).toLocaleDateString()}
             </small>
           </button>
         ))}
@@ -402,8 +451,9 @@ export function NoteLinkPicker({
           More notes
         </button>
       )}
-      <p className="note-link-hint">↑ ↓ to move · ⏎ to link · Esc to close</p>
-    </div>,
+      {!scoped && <p className="note-link-hint">↑ ↓ to move · ⏎ to link · Esc to close</p>}
+    </div>
+    </>,
     document.body,
   );
 }

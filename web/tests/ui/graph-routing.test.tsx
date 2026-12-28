@@ -244,6 +244,7 @@ const openB = async () => {
 it("puts Graph right after Linked, and only when links are available", async () => {
   const f = fixture();
   await openGraph();
+  expect(graph.props!.memory.filter).toBeUndefined();
   const names = within(screen.getByRole("navigation")).getAllByRole("button").map((b) => b.querySelector(".nav-label")?.textContent);
   expect(names[names.indexOf("Linked") + 1]).toBe("Graph");
   expect(row()).toHaveAttribute("aria-current", "page");
@@ -397,4 +398,65 @@ it("forgets the note to center on when the library locks", async () => {
   await screen.findByRole("heading", { name: "Graph" });
   act(() => model.invalidate!("closed"));
   expect(graph.props!.memory.centre).toBeNull();
+});
+
+it("lands on a created subject, highlights its row and opens just its graph", async () => {
+  const { props } = fixture();
+  const subject = { id: "bio", name: "Biology", topics: [{ id: "cells", name: "Cells" }], state: "active" as const,
+    order: 0, revision: 1, createdAt: "", updatedAt: "", examDate: null, color: "green" as const };
+  const result = { subject, snapshot: { ...snapshot, subjects: [subject] },
+    topic: null, note: null, tag: null, material: null, undo: null, removedCount: 0, replayed: false };
+  vi.mocked(props.library.createSubject).mockResolvedValue(result);
+  vi.mocked(props.library.deleteSubject).mockResolvedValue({ ...result, snapshot });
+  fireEvent.click((await screen.findAllByRole("button", { name: "New subject" }))[0]!);
+  fireEvent.change(screen.getByLabelText("Name"), { target: { value: "Biology" } });
+  fireEvent.click(screen.getByRole("button", { name: "Create subject" }));
+  const page = await screen.findByRole("region", { name: "Biology" });
+  const row = screen.getByRole("button", { name: "Biology, 0 notes" });
+  expect(row).toHaveAttribute("aria-current", "page");
+  fireEvent.click(within(page).getByRole("button", { name: "Graph" }));
+  await screen.findByRole("heading", { name: "Graph" });
+  expect(graph.props!.memory.filter).toEqual({ hidden: [], target: "bio", only: true });
+  expect(row).not.toHaveAttribute("aria-current");
+  const stop = registerCloseGuard(() => false);
+  try {
+    fireEvent.click(row);
+    expect(screen.getByRole("heading", { name: "Graph" })).toBeVisible();
+  } finally { stop(); }
+  fireEvent.click(row);
+  fireEvent.click(screen.getByRole("tab", { name: "Materials" }));
+  fireEvent.click(screen.getByRole("button", { name: "Add to Cells" }));
+  expect(screen.getByLabelText("Subject")).toHaveValue("bio");
+  expect(screen.getByLabelText("Topic")).toHaveValue("cells");
+  expect(screen.queryByRole("button", { name: "Sources" })).toBeNull();
+  fireEvent.click(screen.getByRole("button", { name: "Back to Biology" }));
+  fireEvent.click(screen.getByRole("button", { name: "Subject options" }));
+  fireEvent.click(screen.getByRole("menuitem", { name: "Delete subject" }));
+  fireEvent.click(screen.getByRole("button", { name: "Delete subject" }));
+  expect(await screen.findByRole("heading", { name: "All notes" })).toBeVisible();
+  expect(row).not.toBeInTheDocument();
+  fireEvent.click(screen.getAllByRole("button", { name: "New note" })[0]!);
+  expect(screen.getByLabelText("Note title")).toBeVisible();
+  expect(screen.queryByLabelText("Subject")).toBeNull();
+});
+
+it("inserts a source at the saved editor cursor as a normal note link", async () => {
+  const { NoteEditor } = await vi.importActual<typeof import("../../src/ui/NoteEditor")>("../../src/ui/NoteEditor");
+  const { base, service, props, view } = fixture();
+  await screen.findByRole("heading", { name: "All notes" });
+  view.unmount();
+  const subject = { id: "bio", name: "Biology", topics: [], state: "active" as const,
+    order: 0, revision: 1, createdAt: "", updatedAt: "", examDate: null, color: "green" as const };
+  const filed = { ...snapshot, subjects: [subject],
+    memberships: [a,b].map(n => ({ noteId: n.id, subjectId: subject.id, topicId: null })) };
+  vi.mocked(service.reference).mockResolvedValue({ token: snapshot.token, target: target("B") });
+  vi.mocked(base.update).mockImplementation(async (_, input) => ({ ...a, ...input, revision: 2 }));
+  render(<NoteEditor note={a} store={base} onSaved={vi.fn()} onBack={vi.fn()} onTrash={vi.fn()} onExport={vi.fn()}
+    filing={{ library: props.library, snapshot: filed, disabled: false, onSaved: vi.fn() }}
+    noteLinks={{ service, noteId: "A", onOpen: vi.fn() }} />);
+  fireEvent.click(screen.getByRole("button", { name: "Sources" }));
+  fireEvent.click(screen.getByRole("button", { name: "Link in text: B" }));
+  await waitFor(() => expect(base.update).toHaveBeenCalled());
+  expect(vi.mocked(base.update).mock.calls[0]![1].document?.content[0]?.content?.[0])
+    .toMatchObject({ type: "noteLink", attrs: { version: 1, target: target("B") } });
 });

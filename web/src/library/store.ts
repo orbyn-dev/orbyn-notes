@@ -667,7 +667,7 @@ export async function openNotesStore(
                 : notesSearchData(ctx.notes, {
                     epoch: commonState.epoch,
                     revision: commonState.revision,
-                  }),
+                  }, "subjects" in commonState ? commonState : undefined),
             };
           return wrote ? nextRecord : UNCHANGED_RECORD;
         } finally {

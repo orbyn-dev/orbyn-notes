@@ -564,9 +564,21 @@ export function createNoteLinkService(
         NOTE_LINK_LIMITS.searchUnits
       )
         throw new NoteLinkError("note_link_limit");
+      const library = state.library;
+      let filed: Map<string, string> | undefined;
+      let subjectId: string | undefined;
+      let subjectName: string | null | undefined;
+      if ("subjects" in library && library.subjects.some(s => s.state === "active")) {
+        if (sourceId !== undefined && !state.notes.some(n => n.id === sourceId && n.trashedAt === null))
+          throw new NoteLinkError("note_link_invalid");
+        filed = new Map(library.memberships.map(m => [m.noteId, m.subjectId]));
+        subjectId = sourceId === undefined ? undefined : filed.get(sourceId);
+        subjectName = library.subjects.find(s => s.id === subjectId)?.name ?? null;
+      }
       const matches = state.notes.filter(
           (note) =>
             note.trashedAt === null &&
+            (!filed || filed.get(note.id) === subjectId) &&
             note.title.toLocaleLowerCase().includes(query.toLocaleLowerCase()),
         ),
         offset = prior?.offset ?? 0;
@@ -587,7 +599,7 @@ export function createNoteLinkService(
           offset: offset + items.length,
         });
       }
-      return { token, items, next };
+      return subjectName === undefined ? { token, items, next } : { token, items, next, subjectName };
     },
     async reference(noteId) {
       if (typeof noteId !== "string")
