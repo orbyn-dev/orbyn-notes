@@ -139,7 +139,7 @@ sessions or generated exports. New workers wait for old windows to close rather
 than replacing a running editor. IndexedDB schema changes require separate
 compatibility review; changing the shell cache does not migrate user data.
 
-The shell installs planned reader app code and CSS. Only PDF.js, its module
+The shell installs reader app code and CSS. Only PDF.js, its module
 worker and versioned data files are cached on demand. Vite
 identifies their chunks by module ID before workers become build assets.
 The same shell cache stores only explicitly listed reader files on first
