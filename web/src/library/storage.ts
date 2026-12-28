@@ -64,7 +64,7 @@ export function readLibraryCommon(
 ): LibraryCommonState | null {
   if (value === null) return null;
   const { version } = value as { version?: unknown };
-  return version === 3 || version === 4 || version === 5
+  return version === 3 || version === 4 || version === 5 || version === 6
     ? validateLibraryCommon(value, notes)
     : normalizeLibrary(value, notes);
 }

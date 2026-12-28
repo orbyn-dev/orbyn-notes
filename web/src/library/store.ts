@@ -99,6 +99,7 @@ import {
   snapshot,
   syncMembership,
 } from "./model";
+import { quizOperations } from "./quizzes";
 import { materialOperations } from "./materials";
 import { subjectOperations, subjectResult } from "./subjects";
 import {
@@ -352,10 +353,10 @@ export async function openNotesStore(
           const envelope = readLibraryEnvelope(engine),
             header = envelope.value;
           const stored = (header as { version?: unknown } | null)?.version ?? 2;
-          if (stored !== 1 && stored !== 2 && stored !== 3 && stored !== 4 && stored !== 5)
+          if (stored !== 1 && stored !== 2 && stored !== 3 && stored !== 4 && stored !== 5 && stored !== 6)
             invalid();
-          // Versions 4 and 5 retain the same link index: link owners see version 3.
-          const rawVersion = stored === 4 || stored === 5 ? 3 : stored;
+          // Versions 4–6 retain the same link index: link owners see version 3.
+          const rawVersion = stored === 4 || stored === 5 || stored === 6 ? 3 : stored;
           const core = readCore(engine, rawVersion === 3 ? "notes" : "plain");
           const common = readLibraryCommon(header, core.notes);
           let library: LibraryState | null = null,
@@ -632,12 +633,12 @@ export async function openNotesStore(
             (changed || (!existed && ctx.library && options.initialize)) &&
             ctx.library
           ) {
-            stageLibrary(
-              engine,
-              ctx.library,
-              ctx.notes,
-              !options.erase && existed,
-            );
+            try {
+              stageLibrary(engine, ctx.library, ctx.notes, !options.erase && existed);
+            } catch (error) {
+              if (error instanceof LibraryCapacityError) rejectChange(error);
+              throw error;
+            }
             if (changed && ctx.collections)
               stageCollectionsForTransaction(engine, ctx.collections);
             finishCollectionsErase?.();
@@ -932,7 +933,9 @@ export async function openNotesStore(
             )
           : null,
       ...subjectResult(state, r),
-      material: state.version === 5 && r.type === "material"
+      quiz: state.version === 6 && r.type === "quiz"
+        ? structuredClone(state.quizzes.find(q => q.id === r.quizId) ?? null) : null,
+      material: "materials" in state && r.type === "material"
         ? structuredClone(state.materials.find(m => m.id === r.materialId) ?? null)
         : null,
       undo: canUndo ? structuredClone(r.type === "note" ? r.undo : null) : null,
@@ -1277,6 +1280,7 @@ export async function openNotesStore(
     },
     ...subjectOperations(command),
     ...materialOperations(command),
+    ...quizOperations(command),
     history: async (id) => {
       noteId(id);
       return access({

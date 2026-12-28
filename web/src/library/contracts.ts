@@ -5,6 +5,10 @@ import type {
   SourceReceipt,
   SourceAwareNoteUpdate,
 } from "../study/sourceContracts";
+import type { Quiz, QuizAttempt } from "../quiz/contracts";
+export type QuizInput = Omit<Quiz, "id" | "createdAt" | "updatedAt" | "revision">;
+export type SavedAttempt = { attempt: QuizAttempt; index: number; quiz: Omit<QuizInput, "questions"> };
+export type QuizAction = "quiz-create" | "quiz-update" | "quiz-delete" | "attempt-save" | "attempt-delete";
 export type LibraryToken = { epoch: string; revision: number };
 export type NoteSort = "edited" | "created" | "title";
 export type TagColor = string | null;
@@ -63,6 +67,7 @@ export type LibraryAction =
   | "empty-trash"
   | "legacy-erase"
   | "note-links-repair"
+  | QuizAction
   | MaterialAction
   | SubjectAction;
 export type MaterialAction = "material-create" | "material-update" | "material-delete" | "homework-done";
@@ -98,6 +103,7 @@ export type LibraryOperationReceipt = {
     | { type: "metadata" }
     | { type: "tag"; tagId: string }
     | { type: "subject"; subjectId: string; topicId: string | null; removedCount?: number }
+    | { type: "quiz"; quizId: string }
     | { type: "material"; materialId: string }
     | {
         type: "note";
@@ -156,13 +162,19 @@ export type MaterialLibraryState = Omit<SubjectLibraryState, "version"> & {
   version: 5;
   materials: Material[];
 };
+export type QuizLibraryState = Omit<MaterialLibraryState, "version"> & {
+  version: 6;
+  quizzes: Quiz[];
+  attempts: SavedAttempt[];
+};
 export type LibraryState =
+  | QuizLibraryState
   | MaterialLibraryState
   | SourceLibraryState
   | LinkedLibraryState
   | SubjectLibraryState;
 export type LibraryCommonState = Omit<SourceLibraryState, "version"> &
-  ({ version: 2 | 3 } | ({ version: 4 } & SubjectFields) | Omit<MaterialLibraryState, "noteLinks">);
+  ({ version: 2 | 3 } | ({ version: 4 } & SubjectFields) | Omit<MaterialLibraryState, "noteLinks"> | Omit<QuizLibraryState, "noteLinks">);
 export type LibrarySnapshot = {
   token: LibraryToken;
   notes: Note[];
@@ -171,6 +183,8 @@ export type LibrarySnapshot = {
   subjects: Subject[];
   memberships: NoteSubject[];
   materials: Material[];
+  quizzes: Quiz[];
+  attempts: SavedAttempt[];
   preferences: { sort: NoteSort };
 };
 export type LibraryReadResult =
@@ -186,6 +200,7 @@ export type LibraryMutationResult = {
   note: Note | null;
   tag: Tag | null;
   material: Material | null;
+  quiz: Quiz | null;
   subject: Subject | null;
   topic: Topic | null;
   undo: TrashUndo | null;
@@ -240,6 +255,11 @@ export interface NotesLibrary {
     expected: LibraryToken,
     operationId: string,
   ): Promise<LibraryMutationResult>;
+  createQuiz(input: QuizInput, expected: LibraryToken, operationId: string): Promise<LibraryMutationResult>;
+  updateQuiz(id: string, input: QuizInput, expected: LibraryToken, operationId: string): Promise<LibraryMutationResult>;
+  deleteQuiz(id: string, expected: LibraryToken, operationId: string): Promise<LibraryMutationResult>;
+  saveAttempt(attempt: QuizAttempt, index: number, expected: LibraryToken, operationId: string): Promise<LibraryMutationResult>;
+  deleteAttempt(id: string, expected: LibraryToken, operationId: string): Promise<LibraryMutationResult>;
   createMaterial(input: MaterialInput, expected: LibraryToken, operationId: string): Promise<LibraryMutationResult>;
   updateMaterial(id: string, input: MaterialInput, expected: LibraryToken, operationId: string): Promise<LibraryMutationResult>;
   deleteMaterial(id: string, expected: LibraryToken, operationId: string): Promise<LibraryMutationResult>;

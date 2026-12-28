@@ -151,7 +151,7 @@ function fixture() {
         metadata: [],
         subjects: [],
         memberships: [],
-        materials: [],
+        materials: [], quizzes: [], attempts: [],
         preferences: { sort: "edited" as const },
       },
     })),

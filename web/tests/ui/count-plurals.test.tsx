@@ -31,7 +31,7 @@ function snapshot(tags: Tag[]): LibrarySnapshot {
     metadata: [],
     subjects: [],
     memberships: [],
-    materials: [],
+    materials: [], quizzes: [], attempts: [],
     preferences: { sort: "edited" },
   };
 }

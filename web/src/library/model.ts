@@ -97,7 +97,9 @@ export function snapshot(
     notes,
     tags: state.tags,
     metadata: state.noteMetadata,
-    materials: state.version === 5 ? state.materials : [],
+    quizzes: state.version === 6 ? state.quizzes : [],
+    attempts: state.version === 6 ? state.attempts : [],
+    materials: "materials" in state ? state.materials : [],
     subjects: "subjects" in state ? state.subjects : [],
     memberships: "subjects" in state ? state.memberships : [],
     preferences: state.preferences,
@@ -214,7 +216,7 @@ export function removeNotes(state: LibraryState, ids: Set<string>): void {
   );
   if ("subjects" in state)
     state.memberships = state.memberships.filter((row) => !ids.has(row.noteId));
-  if (state.version === 5) detachNotes(state.materials, ids);
+  if ("materials" in state) detachNotes(state.materials, ids);
   if (state.version !== 2)
     state.noteLinks = state.noteLinks.filter((row) => !ids.has(row.noteId));
   for (const receipt of state.receipts)

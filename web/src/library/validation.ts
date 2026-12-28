@@ -17,6 +17,7 @@ import {
   validateSourceReceipt,
 } from "../study/sourceValidation";
 import { SUBJECT_ACTIONS, validateSubjects } from "./subjects";
+import { QUIZ_ACTIONS, validateQuizzes } from "./quizzes";
 import { MATERIAL_ACTIONS, validateMaterials } from "./materials";
 export const LEGACY_LIBRARY_BYTES = 64 * 1024 * 1024;
 export const SOURCE_LIBRARY_OVERHEAD = new TextEncoder().encode(
@@ -35,6 +36,7 @@ export const LIBRARY_LIMITS = {
   notes: 10000,
   subjects: 1000,
   topics: 200,
+  quizzes: 500, attempts: 2000, quizBytes: 8 * 1024 * 1024,
   materials: 2000,
   materialArguments: 32768,
   materialTitle: 200,
@@ -168,7 +170,8 @@ function validateLibraryState(
   recoverIndex = false,
 ): unknown {
   const declared = (value as { version?: unknown } | null)?.version;
-  const v5 = !legacy && declared === 5;
+  const v6 = !legacy && declared === 6;
+  const v5 = v6 || (!legacy && declared === 5);
   const filed = v5 || (!legacy && declared === 4);
   const linked = filed || (!legacy && declared === 3);
   const state = object(value, [
@@ -183,10 +186,11 @@ function validateLibraryState(
     "legacyDuplicateTags",
     ...(legacy ? [] : ["anchors", "sourceReceipts"]),
     ...(linked ? ["noteLinks"] : []),
+    ...(v6 ? ["quizzes", "attempts"] : []),
     ...(v5 ? ["materials"] : []),
     ...(filed ? ["subjects", "memberships"] : []),
   ]);
-  if (state.version !== (legacy ? 1 : v5 ? 5 : filed ? 4 : linked ? 3 : 2)) invalid();
+  if (state.version !== (legacy ? 1 : v6 ? 6 : v5 ? 5 : filed ? 4 : linked ? 3 : 2)) invalid();
   uuid(state.epoch);
   integer(state.revision);
   array(state.tags, LIBRARY_LIMITS.tags);
@@ -328,6 +332,7 @@ function validateLibraryState(
     ? validateSubjects(state.subjects, state.memberships, current)
     : new Set<string>();
   if (v5) validateMaterials(state.materials, state.subjects as Subject[], state.memberships as NoteSubject[]);
+  if (v6) validateQuizzes(state.quizzes, state.attempts, state.subjects as Subject[]);
   const receiptIds = new Set<string>();
   for (const item of state.receipts) {
     const row = object(item, [
@@ -370,6 +375,7 @@ function validateLibraryState(
         "legacy-erase",
         ...(linked ? ["note-links-repair"] : []),
         ...(filed ? SUBJECT_ACTIONS : []),
+        ...(v6 ? QUIZ_ACTIONS : []),
         ...(v5 ? MATERIAL_ACTIONS : []),
       ].includes(row.kind as string)
     )
@@ -382,7 +388,13 @@ function validateLibraryState(
     }
     const result = row.result as Record<string, unknown> | null;
     if (!result) invalid();
-    if (MATERIAL_ACTIONS.includes(row.kind as MaterialAction)) {
+    if (QUIZ_ACTIONS.some(action => action === row.kind)) {
+      if (!/^\["[a-f0-9]{64}"\]$/.test(row.arguments)) invalid();
+      const quiz = (row.kind as string).startsWith("quiz-");
+      object(result, quiz ? ["type", "quizId"] : ["type"]);
+      if (result.type !== (quiz ? "quiz" : "metadata")) invalid();
+      if (quiz) uuid(result.quizId);
+    } else if (MATERIAL_ACTIONS.includes(row.kind as MaterialAction)) {
       if ((row.kind === "material-create" || row.kind === "material-update") &&
           !/^\["[a-f0-9]{64}"\]$/.test(row.arguments)) invalid();
       object(result, ["type", "materialId"]);
@@ -421,7 +433,7 @@ function validateLibraryState(
       object(result, ["type", "subjectId", "topicId", ...(counted ? ["removedCount"] : [])]);
       if (counted) {
         integer(result.removedCount);
-        if (result.removedCount > LIBRARY_LIMITS.materials) invalid();
+        if (result.removedCount > LIBRARY_LIMITS.materials + (v6 ? LIBRARY_LIMITS.quizzes + LIBRARY_LIMITS.attempts : 0)) invalid();
       }
       uuid(result.subjectId);
       // Subjects stay as records; a topic may have been removed since.

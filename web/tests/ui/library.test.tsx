@@ -92,14 +92,14 @@ const snapshot: LibrarySnapshot = {
   ],
   subjects: [],
   memberships: [],
-  materials: [],
+  materials: [], quizzes: [], attempts: [],
   preferences: { sort: "edited" },
 };
 const result: LibraryMutationResult = {
   snapshot,
   note: null,
   tag: null,
-  subject: null, material: null,
+  subject: null, material: null, quiz: null,
   topic: null,
   undo: null,
   removedCount: 0,
