@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { plainText, projectNotes, safeLink } from "../../src/ui/model";
+import { copyTitle, plainText, projectNotes, safeLink } from "../../src/ui/model";
 import type { Note, NoteDocument, RichNode } from "../../src/domain/contracts";
 const note = (
   id: string,
@@ -136,5 +136,41 @@ describe("plain text projection", () => {
       ["1"],
     );
     expect(projectNotes([split], "stra sse", "", false)).toEqual([]);
+  });
+});
+describe("copy titles", () => {
+  it("keeps a normal title and an untitled note unchanged", () => {
+    expect(copyTitle("Trip plan")).toBe("Trip plan (copy)");
+    expect(copyTitle("")).toBe("Untitled note (copy)");
+  });
+  it("keeps a conflict copy of a normal title and an untitled note unchanged", () => {
+    expect(copyTitle("Trip plan", " (conflict copy)")).toBe(
+      "Trip plan (conflict copy)",
+    );
+    expect(copyTitle("", " (conflict copy)")).toBe(
+      "Untitled note (conflict copy)",
+    );
+  });
+  it("cuts a title that is already at the note title limit", () => {
+    const title = copyTitle("A".repeat(500));
+    expect(title.length).toBe(500);
+    expect(title.endsWith(" (copy)")).toBe(true);
+  });
+  it("cuts a conflict copy that is already at the note title limit", () => {
+    const title = copyTitle("A".repeat(500), " (conflict copy)");
+    expect(title.length).toBe(500);
+    expect(title.endsWith(" (conflict copy)")).toBe(true);
+  });
+  it("never leaves a dangling space before the suffix", () => {
+    expect(copyTitle(`abc${" ".repeat(490)}${"B".repeat(7)}`)).toBe("abc (copy)");
+  });
+  it("never cuts a surrogate pair in half", () => {
+    const title = copyTitle(`${"A".repeat(492)}\u{1f600}${"B".repeat(6)}`);
+    expect(title).not.toMatch(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])/);
+    expect(title.endsWith(" (copy)")).toBe(true);
+    expect(title.length).toBe(499);
+  });
+  it("falls back to an untitled copy when the cut title is only whitespace", () => {
+    expect(copyTitle(" ".repeat(500))).toBe("Untitled note (copy)");
   });
 });
