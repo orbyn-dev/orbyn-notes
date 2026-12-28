@@ -1,5 +1,5 @@
 import { screenRadius, type Camera, type Label, type Size } from "./geometry";
-import type { GraphModel } from "./model";
+import { countOf, type GraphModel } from "./model";
 
 export type Palette = {
   page: string;
@@ -10,6 +10,7 @@ export type Palette = {
   ring: string;
   tagEdge: string;
   font: string;
+  subjects?: Record<string, string>;
 };
 export type Scene = {
   model: GraphModel;
@@ -55,6 +56,7 @@ export function readPalette(element: Element): Palette {
     };
   const read = (name: string) => style.getPropertyValue(name).trim();
   return {
+    subjects: { green: read("--subject-green"), blue: read("--subject-blue"), purple: read("--subject-purple") },
     page: read("--main"),
     dot: read("--g-dot"),
     line: read("--g-line"),
@@ -75,6 +77,46 @@ export function paint(ctx: CanvasRenderingContext2D, scene: Scene) {
     sy = (i: number) => positions[i * 2 + 1]! * camera.scale + camera.y;
   ctx.setTransform(scene.density, 0, 0, scene.density, 0, 0);
   ctx.clearRect(0, 0, size.width, size.height);
+
+  model.subjects?.forEach((subject, i) => {
+    const group = model.groups![i]!;
+    const count = group.reduce((sum, n) => sum + shown[n]!, 0);
+    if (!count) return;
+    const corner = notes.length + i * 2;
+    const x = (sx(corner) + sx(corner + 1)) / 2, y = sy(corner);
+    const r = (sy(corner + 1) - y) / 2;
+    const color = palette.subjects?.[subject.color] ?? palette.dot;
+    const alpha = lit && !group.some(n => lit.has(n)) ? rest : 1;
+    ctx.beginPath();
+    ctx.arc(x, y + r, r, 0, TAU);
+    ctx.fillStyle = ctx.strokeStyle = color;
+    ctx.lineWidth = 1;
+    ctx.globalAlpha = alpha * 0.06;
+    ctx.fill();
+    ctx.globalAlpha = alpha * 0.45;
+    ctx.stroke();
+    ctx.globalAlpha = alpha;
+    ctx.font = `500 13px ${palette.font}`;
+    ctx.textAlign = "left";
+    ctx.textBaseline = "alphabetic";
+    const nameWidth = ctx.measureText(subject.name).width;
+    const caption = countOf(count, "note");
+    ctx.font = labelFont(palette, false);
+    const extra = r >= 60 ? ctx.measureText(caption).width + 8 : 0;
+    const width = Math.min(nameWidth + extra, 2 * r - 15);
+    if (width <= 0) return;
+    ctx.beginPath();
+    ctx.roundRect(x - (width + 15) / 2, y - 19, 8, 8, 3);
+    ctx.fill();
+    const left = x - (width - 15) / 2;
+    if (extra) {
+      ctx.fillStyle = palette.tagEdge;
+      ctx.fillText(caption, left + width - extra + 8, y - 10);
+    }
+    ctx.font = `500 13px ${palette.font}`;
+    ctx.fillStyle = palette.strong;
+    ctx.fillText(subject.name, left, y - 10, Math.max(1, width - extra));
+  });
 
   const strong = (a: number, b: number) =>
     !!lit &&
@@ -125,6 +167,8 @@ export function paint(ctx: CanvasRenderingContext2D, scene: Scene) {
       const color = scene.colourByTag ? notes[i]!.tag?.color : null,
         key = color
           ? `tag:${color}`
+          : notes[i]!.subject
+            ? (notes[i]!.linked ? "solid:" : "empty:") + notes[i]!.subject!.color
           : !notes[i]!.linked
             ? "hollow"
             : lit?.has(i) || i === scene.open
@@ -158,6 +202,15 @@ export function paint(ctx: CanvasRenderingContext2D, scene: Scene) {
           : palette.page;
       ctx.lineWidth =
         (tag ? 1 : key === "hollow" ? 1.4 : 1.5) * Math.min(1, camera.scale);
+      if (key.startsWith("solid:") || key.startsWith("empty:")) {
+        const tint = palette.subjects?.[key.slice(6)] ?? palette.dot;
+        if (key.startsWith("solid:")) ctx.fillStyle = tint;
+        else {
+          ctx.fillStyle = palette.page;
+          ctx.strokeStyle = tint;
+          ctx.lineWidth = 1.8 * Math.min(1, camera.scale);
+        }
+      }
       ctx.fill();
       ctx.stroke();
     }

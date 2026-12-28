@@ -10,6 +10,7 @@ import {
 /** Positions are [x0, y0, x1, y1, ...]. */
 export type LayoutInput = {
   count: number;
+  groups?: number[][];
   links: Uint32Array;
   /** Earlier positions. NaN marks a new dot. */
   start?: Float32Array;
@@ -55,6 +56,7 @@ function placed({ count, links, start, movable }: LayoutInput) {
 }
 
 export function createLayout(input: LayoutInput): Layout {
+  if (input.groups) return clusters(input.count, input.groups);
   const { count, links, start, movable, restart } = input,
     nodes = placed(input),
     edges = Array.from({ length: links.length / 2 }, (_, i) => ({
@@ -84,4 +86,39 @@ export function createLayout(input: LayoutInput): Layout {
       return out;
     },
   };
+}
+
+// Append two opposite corners per group for fitting and painting. The last
+// group reserves space for unfiled dots but never gets a circle or label.
+function clusters(count: number, groups: number[][]): Layout {
+  const points = new Float32Array(count * 2 + groups.length * 4);
+  const occupied = groups.map((_, i) => i).filter(i => groups[i]!.length);
+  const columns = Math.ceil(Math.sqrt(occupied.length));
+  const radius = (i: number) => Math.max(103, 34 * Math.sqrt(groups[i]!.length) + 26);
+  let top = 0;
+  for (let row = 0; row < occupied.length; row += columns) {
+    const line = occupied.slice(row, row + columns);
+    const half = Math.max(...line.map(radius));
+    let left = -line.reduce((sum, i) => sum + radius(i) + 15.8, 0);
+    for (const i of line) {
+      const r = radius(i), x = left + r + 15.8, y = top + half;
+      points.set([x - r, y - r, x + r, y + r], count * 2 + i * 4);
+      // A hub in the middle, then evenly spaced rings in rank order.
+      const group = groups[i]!;
+      points.set([x, y], group[0]! * 2);
+      const rings = Math.ceil((Math.sqrt(1 + 4 * (group.length - 1) / 3) - 1) / 2);
+      let next = 1;
+      for (let ring = 1; ring <= rings; ring++) {
+        const n = Math.min(6 * ring, group.length - next);
+        const distance = (r - 34) * ring / rings;
+        for (let j = 0; j < n; j++) {
+          const angle = (j + 0.5) * 2 * Math.PI / n;
+          points.set([x + distance * Math.cos(angle), y + distance * Math.sin(angle)], group[next++]! * 2);
+        }
+      }
+      left += 2 * r + 31.6;
+    }
+    top += half * 2 + 38;
+  }
+  return { step: () => true, positions: () => points };
 }

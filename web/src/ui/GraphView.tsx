@@ -77,6 +77,12 @@ function Message({
   );
 }
 
+// design: notes-subjects/subjects-graph
+// design: notes-subjects/subjects-graph-phone
+// design: notes-subjects/subjects-graph-one
+// design: notes-subjects/subjects-graph-one-phone
+// design: notes-subjects/subjects-graph-item
+// design: notes-subjects/subjects-graph-item-phone
 // design: notes/graph
 // design: notes/graph-tags
 // design: notes/graph-find
@@ -149,6 +155,7 @@ export function GraphView({
             ? "list"
             : "graph",
     ),
+    [filter, setFilter] = useState(memory.centre ? undefined : memory.filter),
     [hideChoice, setHideChoice] = useState(memory.hideUnlinked),
     [colour, setColour] = useState(memory.colourByTag),
     [query, setQuery] = useState(""),
@@ -159,28 +166,52 @@ export function GraphView({
   const searchSerial = useRef(0);
   useEffect(() => {
     memory.resume = null;
+    if (memory.centre) memory.filter = undefined;
   }, [memory]);
   const open = (noteId: string) => {
     memory.resume = view;
     onOpen(noteId);
   };
   const graph = result?.status === "ready" ? result.graph : null,
-    // The library object changes on every save, but only tags matter here.
+    // Rebuild only for fields used by the graph.
     tags = snapshot?.tags,
     metadata = snapshot?.metadata,
-    model = useMemo(
+    subjectRows = snapshot?.subjects?.length ? snapshot.subjects : null,
+    memberships = subjectRows ? snapshot?.memberships : null,
+    full = useMemo(
       () => (graph ? buildModel(graph, snapshot) : null),
-      [graph, tags, metadata],
+      [graph, tags, metadata, subjectRows, memberships],
     ),
-    large = !!model && model.notes.length > LARGE_LIBRARY,
+    large = !!full && full.notes.length > LARGE_LIBRARY,
     hide = hideChoice ?? large,
-    visible = useMemo(() => (model ? shown(model, hide) : []), [model, hide]),
+    // Thousands of hidden, unlinked dots must not shrink the linked ones.
+    compact = large && hide && !!full?.groups,
+    model = useMemo(() => {
+      if (!compact || !full?.groups) return full;
+      return { ...full, groups: full.groups.map(group => group.filter(i => full.notes[i]!.linked)) };
+    }, [full, compact]),
+    subjects = model?.subjects,
+    target = subjects?.find(s => s.id === filter?.target) ?? subjects?.[0],
+    only = !!target && filter?.only && target.id === filter.target,
+    hidden = useMemo(() => new Set(filter?.hidden), [filter]),
+    enabled = (id: string) => only ? id === target?.id : !hidden.has(id),
+    selected = subjects?.filter(s => enabled(s.id)).length,
+    visible = useMemo(() => {
+      if (!model) return [];
+      const rows = shown(model, hide);
+      if (!subjects || (!only && !hidden.size)) return rows;
+      return rows.filter(i => {
+        const subject = model.notes[i]!.subject;
+        return subject ? enabled(subject.id) : !only;
+      });
+    }, [model, hide, hidden, only, target]),
+    label = useMemo(() => model ? countText(model, visible, selected) : "", [model, visible, selected]),
     found = useMemo(
       () => (model ? matches(model, visible, query) : []),
       [model, visible, query],
     ),
     searching = query.trim() !== "",
-    ready = !!model && model.links.length > 0,
+    ready = !!model?.notes.length && (!!subjects || model.links.length > 0),
     loading = !failed && !result,
     slow = useSlow(loading),
     arranging = useSlow(settling && view === "graph" && ready);
@@ -190,7 +221,15 @@ export function GraphView({
     loading ? "pending" : "target",
   );
 
+  const chooseSubjects = (next?: GraphMemory["filter"]) => {
+    memory.camera = memory.centre = null;
+    memory.filter = next;
+    setFilter(next);
+    setGoTo(null);
+    step.current = -1;
+  };
   const chooseHide = (value: boolean) => {
+    if (large && subjects) memory.camera = null;
     memory.hideUnlinked = value;
     setHideChoice(value);
   };
@@ -371,6 +410,25 @@ export function GraphView({
     body = (
       <>
         {phone && switcher}
+        {subjects && target && (
+          <div className="graph-subjects" role="group" aria-label="Subjects shown">
+            <button type="button" aria-pressed={!only && selected === subjects.length}
+              onClick={() => chooseSubjects()}>All</button>
+            {subjects.map(({ id, name, color }) => (
+              <button key={id} type="button" aria-pressed={enabled(id)} onClick={() => {
+                const off = subjects.filter(s => s.id === id ? enabled(id) : !enabled(s.id));
+                chooseSubjects({ hidden: off.map(s => s.id), target: id });
+              }}>
+                <i style={{ color: `var(--subject-${color})` }} />{name}
+              </button>
+            ))}
+            <span />
+            <button type="button" aria-pressed={!!only}
+              onClick={() => chooseSubjects(only ? undefined : { hidden: [], target: target.id, only: true })}>
+              Only {target.name}
+            </button>
+          </div>
+        )}
         {!phone && (
           <div className="graph-tools">
             <button
@@ -427,7 +485,7 @@ export function GraphView({
               phone={phone}
               goTo={goTo}
               search={query.trim()}
-              label={countText(model, visible)}
+              label={label}
               onOpen={open}
               onSettling={setSettling}
               onFailed={() => {
@@ -462,7 +520,7 @@ export function GraphView({
         </h1>
         {!!model?.notes.length && (
           <span className="graph-count" role="status">
-            {countText(model, visible)}
+            {label}
           </span>
         )}
         {ready && (
