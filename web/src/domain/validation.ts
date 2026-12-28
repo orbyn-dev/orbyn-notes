@@ -183,6 +183,9 @@ type NoteInput = {
   document: NoteDocument;
   tags: string[];
 };
+/** The note title limit the store, the library catalog and the note export
+ * enforce on every title. */
+export const NOTE_TITLE_LIMIT = 500;
 /** A tag is read back as a label, so keep the letters the user typed and only
  * trim them, matching tagName(). Identity ignores case, so "a", "A" and " a"
  * cannot all be stored. Lowercase is the dedupe key rather than full Unicode
@@ -204,7 +207,7 @@ function normaliseTags(tags: string[]): string[] {
 function validateInputMetadata(input: NoteInput): void {
   if (
     typeof input.title !== "string" ||
-    input.title.length > 500 ||
+    input.title.length > NOTE_TITLE_LIMIT ||
     !Array.isArray(input.tags) ||
     input.tags.length > 100 ||
     input.tags.some((t) => typeof t !== "string" || t.length > 100)
