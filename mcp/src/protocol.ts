@@ -6,6 +6,10 @@ const fields = {
   text: { type: "string", minLength: 1, maxLength: 4000 },
   links: { type: "array", items: requestId, maxItems: 12, uniqueItems: true },
 };
+const subjectName = { type: "string", minLength: 1, maxLength: 100, pattern: "\\S" };
+const color = { type: "string", enum: ["green", "blue", "purple"] };
+const examDate = { type: ["string", "null"], pattern: "^\\d{4}-\\d{2}-\\d{2}$" };
+const changes = { name: subjectName, color, examDate };
 const tools = [
   {
     name: "notes_create",
@@ -30,6 +34,36 @@ const tools = [
     },
     annotations: { readOnlyHint: true, openWorldHint: false },
   },
+  {
+    name: "subjects_list",
+    description: "List active local subjects and live note counts in subject order.",
+    inputSchema: { type: "object", properties: {}, additionalProperties: false },
+    annotations: { readOnlyHint: true, openWorldHint: false },
+  },
+  {
+    name: "subjects_create",
+    description: "Create a local subject. Creating the first subject upgrades the stored library format.",
+    inputSchema: { type: "object", properties: changes, required: ["name", "color"], additionalProperties: false },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: false },
+  },
+  {
+    name: "subjects_update",
+    description: "Update a subject by current name. Pass null to clear the exam date.",
+    inputSchema: {
+      type: "object", properties: { subject: subjectName, ...changes },
+      required: ["subject"], minProperties: 2, additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: true, idempotentHint: true, openWorldHint: false },
+  },
+  {
+    name: "subjects_file_note",
+    description: "File an unfiled local note by exact, case-sensitive title. Can confirm title existence across the library.",
+    inputSchema: {
+      type: "object", properties: { title: { type: "string", maxLength: 500 }, subject: subjectName },
+      required: ["title", "subject"], additionalProperties: false,
+    },
+    annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: false },
+  },
 ];
 
 function record(value: unknown): value is Record<string, unknown> {
@@ -39,8 +73,41 @@ const validId = (v: unknown): v is string => typeof v === "string" && pattern.te
 const validText = (v: unknown, max: number) =>
   typeof v === "string" && v.length <= max && v.trim().length > 0;
 
+const validName = (v: unknown): v is string => validText(v, 100);
+const validColor = (v: unknown) => typeof v === "string" && color.enum.includes(v);
+function validDate(v: unknown) {
+  if (v === null) return true;
+  if (typeof v !== "string" || !new RegExp(examDate.pattern).test(v)) return false;
+  const time = Date.parse(v + "T00:00:00.000Z");
+  return Number.isFinite(time) && new Date(time).toISOString().startsWith(v);
+}
+
+function subjectReply(value: unknown) {
+  if (!record(value)) return;
+  const { name, color, examDate, noteCount } = value;
+  if (validName(name) && name === name.trim() && validColor(color) && validDate(examDate) &&
+      typeof noteCount === "number" && Number.isSafeInteger(noteCount) && noteCount >= 0)
+    return { name, color, examDate, noteCount };
+}
+
 function command(name: unknown, args: unknown) {
-  if (!record(args) || !validId(args.requestId)) return;
+  if (!record(args)) return;
+  const keys = Object.keys(args);
+  if (name === "subjects_list" && !keys.length) return { op: name };
+  if (name === "subjects_file_note" && keys.length === 2 && validName(args.subject) &&
+      typeof args.title === "string" && args.title.length <= 500)
+    return { op: name, title: args.title, subject: args.subject };
+  if (name === "subjects_create" || name === "subjects_update") {
+    const update = name === "subjects_update";
+    if (keys.every(key => Object.hasOwn(changes, key) || (update && key === "subject")) &&
+        (!update || (validName(args.subject) && keys.length >= 2)) &&
+        ((update && !("name" in args)) || validName(args.name)) &&
+        ((update && !("color" in args)) || validColor(args.color)) &&
+        (!("examDate" in args) || validDate(args.examDate)))
+      return { op: name, ...args };
+    return;
+  }
+  if (!validId(args.requestId)) return;
   const { requestId, title, text, links = [] } = args;
   if (name === "notes_read" && Object.keys(args).length === 1) return { op: "read", requestId };
   if (
@@ -59,6 +126,11 @@ function command(name: unknown, args: unknown) {
 
 const versions = ["2025-11-25", "2025-06-18", "2025-03-26", "2024-11-05"];
 const errors = new Set([
+  "subject_not_found",
+  "subject_name_taken",
+  "note_not_found",
+  "note_ambiguous",
+  "note_in_other_subject",
   "invalid_request",
   "unavailable",
   "request_conflict",
@@ -106,23 +178,41 @@ export function serve(call: (payload: NonNullable<ReturnType<typeof command>>) =
     const request = command(params.name, params.arguments);
     if (!request) return fail(-32602, "Invalid tool name or arguments");
     const reply = await call(request);
-    if (
-      !record(reply) ||
-      reply.requestId !== request.requestId ||
-      !Array.isArray(reply.links) ||
-      !Array.isArray(reply.backlinks) ||
-      !reply.links.every(validId) ||
-      !reply.backlinks.every(validId) ||
-      !validText(reply.title, fields.title.maxLength)
-    ) {
+    let data;
+    if (record(reply) && !("error" in reply)) {
+      if ("requestId" in request) {
+        const { requestId, title, links, backlinks } = reply;
+        if (requestId === request.requestId && Array.isArray(links) && Array.isArray(backlinks) &&
+            links.every(validId) && backlinks.every(validId) && validText(title, fields.title.maxLength))
+          data = { requestId, title, links, backlinks };
+      } else if (request.op === "subjects_list") {
+        if (Array.isArray(reply.subjects)) {
+          const subjects = reply.subjects.map(subjectReply);
+          if (subjects.every(Boolean)) data = { subjects };
+        }
+      } else if (request.op === "subjects_file_note" && request.subject !== undefined) {
+        const { title, subject, changed } = reply;
+        if (title === request.title && subject === request.subject.trim() && typeof changed === "boolean")
+          data = { title, subject, changed };
+      } else if (record(params.arguments)) {
+        const args = params.arguments;
+        const subject = subjectReply(reply);
+        const expectedName = args.name ?? args.subject;
+        const creating = request.op === "subjects_create";
+        if (subject && validName(expectedName) && subject.name === expectedName.trim() &&
+            (!("color" in args) || subject.color === args.color) &&
+            (creating ? subject.noteCount === 0 && subject.examDate === (args.examDate ?? null)
+                      : !("examDate" in args) || subject.examDate === args.examDate))
+          data = subject;
+      }
+    }
+    if (!data) {
       const text =
         record(reply) && typeof reply.error === "string" && errors.has(reply.error)
           ? reply.error
           : "desktop_unavailable";
       return send({ isError: true, content: [{ type: "text", text }] });
     }
-    const { requestId, title, links, backlinks } = reply;
-    const data = { requestId, title, links, backlinks };
     return send({ content: [{ type: "text", text: JSON.stringify(data) }], structuredContent: data });
   };
 }

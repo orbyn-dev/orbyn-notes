@@ -1,5 +1,10 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { NotesLibraryStore } from "../library/contracts";
+import { NOTE_TITLE_LIMIT } from "../domain/validation";
+import { isExamDate, SUBJECT_COLORS } from "../library/subjects";
+import {
+  LibraryConflictError, type LibraryMutationResult, type LibrarySnapshot,
+  type NotesLibraryStore, type Subject, type SubjectInput,
+} from "../library/contracts";
 import { NoteLinkError } from "../links/contracts";
 import { createNoteLinkService } from "../links/store";
 import { trackOperation } from "./closeGuard";
@@ -23,6 +28,42 @@ function valid(value: unknown): value is Request {
     new Set(r.links).size === r.links.length && !r.links.includes(r.requestId);
 }
 
+type SubjectRequest =
+  | { op: "subjects_list" }
+  | ({ op: "subjects_create" } & Omit<SubjectInput, "examDate"> & { examDate?: string | null })
+  | ({ op: "subjects_update"; subject: string } & Partial<SubjectInput>)
+  | { op: "subjects_file_note"; title: string; subject: string };
+
+function validName(value: unknown) {
+  return typeof value === "string" && value.length <= 100 && !!value.trim();
+}
+function validSubject(value: unknown): value is SubjectRequest {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const r = value as SubjectRequest;
+  const keys = Object.keys(r);
+  if (r.op === "subjects_list") return keys.length === 1;
+  if (r.op === "subjects_file_note")
+    return keys.length === 3 && validName(r.subject) &&
+      typeof r.title === "string" && r.title.length <= NOTE_TITLE_LIMIT;
+  if (r.op !== "subjects_create" && r.op !== "subjects_update") return false;
+  const update = r.op === "subjects_update";
+  return keys.every(k => ["op", "name", "color", "examDate"].includes(k) || (update && k === "subject")) &&
+    (!update || (validName(r.subject) && keys.length >= 3)) &&
+    ((update && !("name" in r)) || validName(r.name)) &&
+    ((update && !("color" in r)) || (!!r.color && SUBJECT_COLORS.includes(r.color))) &&
+    (!("examDate" in r) || r.examDate === null || isExamDate(r.examDate));
+}
+
+function summaries(snapshot: LibrarySnapshot) {
+  const live = new Set(snapshot.notes.filter(n => !n.trashedAt).map(n => n.id));
+  const counts = new Map<string, number>();
+  for (const { noteId, subjectId } of snapshot.memberships) {
+    if (live.has(noteId)) counts.set(subjectId, (counts.get(subjectId) ?? 0) + 1);
+  }
+  return ({ id, name, color, examDate }: Subject) =>
+    ({ name, color, examDate, noteCount: counts.get(id) ?? 0 });
+}
+
 // The caller serializes requests. Never accept a library ID from the client.
 export function desktopNoteSession(store: NotesLibraryStore) {
   const receipts = new Map<string, { id: string; input: string }>();
@@ -31,8 +72,80 @@ export function desktopNoteSession(store: NotesLibraryStore) {
   let revoked = false;
   service.onInvalidate(() => { revoked = true; });
   const unavailable = { error: "unavailable" };
+  let epoch: string | undefined;
+  async function subjects(r: SubjectRequest, retry?: { subjectId: string | undefined; noteId: string | undefined }): Promise<object> {
+    const { library } = store;
+    const read = await library.read();
+    if (revoked || read.mode !== "ready") return unavailable;
+    const { snapshot } = read;
+    const { token } = snapshot;
+    epoch ??= token.epoch;
+    if (epoch !== token.epoch) {
+      revoked = true;
+      return unavailable;
+    }
+    const active = snapshot.subjects.filter(s => s.state === "active");
+    if (r.op === "subjects_list")
+      return { subjects: active.sort((a, b) => a.order - b.order).map(summaries(snapshot)) };
+
+    const operation = crypto.randomUUID();
+    const current = r.op === "subjects_create" ? undefined : active.find(s => s.name === r.subject.trim());
+    if (retry && current?.id !== retry.subjectId) return { error: "save_failed" };
+    if (!current && r.op !== "subjects_create") return { error: "subject_not_found" };
+    let selectedNoteId: string | undefined;
+    let write: () => Promise<LibraryMutationResult>;
+    if (r.op === "subjects_file_note") {
+      const matches = snapshot.notes.filter(n => !n.trashedAt && n.title === r.title);
+      if (retry && !matches.some(n => n.id === retry.noteId)) return { error: "save_failed" };
+      if (!matches.length) return { error: "note_not_found" };
+      if (matches.length > 1) return { error: "note_ambiguous" };
+      const noteId = matches[0]!.id;
+      selectedNoteId = noteId;
+      const membership = snapshot.memberships.find(m => m.noteId === noteId);
+      if (membership) return membership.subjectId === current!.id
+        ? { title: r.title, subject: current!.name, changed: false }
+        : { error: "note_in_other_subject" };
+      const target = { subjectId: current!.id, topicId: null };
+      write = () => library.setNoteSubject(noteId, target, token, operation);
+    } else {
+      const input: SubjectInput = {
+        name: r.name?.trim() ?? current!.name,
+        color: r.color ?? current!.color,
+        examDate: r.examDate === undefined ? current?.examDate ?? null : r.examDate,
+      };
+      if (active.some(s => s.id !== current?.id && s.name === input.name))
+        return { error: "subject_name_taken" };
+      write = current
+        ? () => library.updateSubject(current.id, input, token, operation)
+        : () => library.createSubject(input, token, operation);
+    }
+
+    let result;
+    try {
+      result = await write();
+    } catch (error) {
+      if (revoked) return unavailable;
+      if (error instanceof LibraryConflictError) {
+        if (retry) throw error;
+        return subjects(r, { subjectId: current?.id, noteId: selectedNoteId });
+      }
+      // An uncertain commit can only be replayed with the same inputs, token and ID.
+      result = await write();
+    }
+    if (revoked) return unavailable;
+    if (r.op === "subjects_file_note") return { title: r.title, subject: current!.name, changed: true };
+    return result.subject ? summaries(result.snapshot)(result.subject) : unavailable;
+  }
+
   async function handle(r: unknown) {
     if (revoked) return unavailable;
+    if (validSubject(r)) {
+      try {
+        return await subjects(r);
+      } catch {
+        return revoked ? unavailable : { error: "save_failed" };
+      }
+    }
     if (!valid(r)) return { error: "invalid_request" };
     const { requestId } = r;
     let receipt = receipts.get(requestId);

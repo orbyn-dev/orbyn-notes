@@ -1661,3 +1661,151 @@ it("checks live targets and epoch again inside the creation transaction", async 
     .rejects.toMatchObject({ code: "note_link_unavailable" });
   expect(await notes.list()).toHaveLength(2);
 });
+
+it("desktop MCP manages active subjects and files existing notes by exact live title", async () => {
+  const { notes, a, b } = await setup();
+  const before = await fileNote(notes, a.id);
+  const session = desktopNoteSession(notes);
+  handles.add(session);
+  const { handle } = session;
+  const list = { op: "subjects_list" };
+  const create = { op: "subjects_create", name: " Art ", color: "blue", examDate: "2032-02-29" };
+  const update = { op: "subjects_update", subject: "Art" };
+  const file = { op: "subjects_file_note", subject: " Biology ", title: "Alpha" };
+  for (const bad of [
+    { ...list, requestId: "id" }, update, { ...update, color: "pink" },
+    { ...create, name: " " }, { ...create, examDate: "2031-02-29" }, { ...file, title: 2 },
+  ]) expect(await handle(bad)).toEqual({ error: "invalid_request" });
+  const art = { name: "Art", color: "blue", examDate: create.examDate, noteCount: 0 };
+  expect(await handle(create)).toEqual(art);
+  expect(await handle(create)).toEqual({ error: "subject_name_taken" });
+  expect(await handle({ ...update, name: "Biology" })).toEqual({ error: "subject_name_taken" });
+  expect(await handle({ ...update, subject: "art", color: "green" })).toEqual({ error: "subject_not_found" });
+  expect(await handle({ ...update, color: "purple" })).toEqual({ ...art, color: "purple" });
+  const updated = { ...art, examDate: null, color: "purple" };
+  expect(await handle({ ...update, examDate: null })).toEqual(updated);
+  const write = vi.spyOn(notes.library, "setNoteSubject");
+  expect(await handle(file)).toEqual({ title: "Alpha", subject: "Biology", changed: false });
+  expect(await handle({ ...file, subject: "Art" })).toEqual({ error: "note_in_other_subject" });
+  for (const title of ["alpha", "Alph", "Alpha ", "missing"])
+    expect(await handle({ ...file, title })).toEqual({ error: "note_not_found" });
+  const duplicate = await notes.create({ title: b.title, document, tags: [] });
+  const beta = { ...file, title: b.title, subject: "Art" };
+  expect(await handle(beta)).toEqual({ error: "note_ambiguous" });
+  expect(write).not.toHaveBeenCalled();
+  await notes.trash(duplicate.id, duplicate.revision);
+  expect(await handle(beta)).toEqual({ title: "Beta", subject: "Art", changed: true });
+  const read = await notes.library.read();
+  if (read.mode !== "ready") throw new Error("fixture not ready");
+  expect(read.snapshot.memberships).toContainEqual(before.memberships[0]);
+  expect(read.snapshot.memberships).toContainEqual({ noteId: b.id, subjectId: read.snapshot.subjects[1]!.id, topicId: null });
+  const biology = { name: "Biology", color: "green", examDate: null, noteCount: 1 };
+  expect(await handle(list)).toEqual({ subjects: [biology, { ...updated, noteCount: 1 }] });
+  await notes.trash(b.id, b.revision);
+  expect(await handle(beta)).toEqual({ error: "note_not_found" });
+  expect(await handle(list)).toEqual({ subjects: [biology, updated] });
+  const latest = await notes.library.read();
+  if (latest.mode !== "ready") throw new Error("fixture not ready");
+  await notes.library.deleteSubject(latest.snapshot.subjects[1]!.id, latest.snapshot.token, crypto.randomUUID());
+  expect(await handle(list)).toEqual({ subjects: [biology] });
+  expect(await handle(beta)).toEqual({ error: "subject_not_found" });
+  session.close();
+  for (const request of [list, create, { ...update, color: "blue" }, file])
+    expect(await handle(request)).toEqual({ error: "unavailable" });
+});
+
+it("desktop MCP rechecks conflicts and replays uncertain writes with the original receipt", async () => {
+  const { notes } = await setup();
+  const session = desktopNoteSession(notes);
+  handles.add(session);
+  const create = notes.library.createSubject.bind(notes.library);
+  const spy = vi.spyOn(notes.library, "createSubject").mockImplementationOnce(async (...args) => {
+    await create(...args);
+    throw new Error("lost reply");
+  });
+  const input = { op: "subjects_create", name: "Art", color: "green" };
+  expect(await session.handle(input)).toEqual({ name: "Art", color: "green", examDate: null, noteCount: 0 });
+  expect(spy.mock.calls[1]).toEqual(spy.mock.calls[0]);
+  spy.mockImplementationOnce(async (...args) => {
+    await create(args[0], args[1], crypto.randomUUID());
+    return create(...args);
+  });
+  expect(await session.handle({ ...input, name: "Music" })).toEqual({ error: "subject_name_taken" });
+  expect(spy).toHaveBeenCalledTimes(3);
+  spy.mockImplementation(async (...args) => {
+    await create({ ...args[0], name: crypto.randomUUID() }, args[1], crypto.randomUUID());
+    return create(...args);
+  });
+  expect(await session.handle({ ...input, name: "Maths" })).toEqual({ error: "save_failed" });
+  expect(spy).toHaveBeenCalledTimes(5);
+  expect(spy.mock.calls[4]![2]).not.toBe(spy.mock.calls[3]![2]);
+  lock();
+  expect(await session.handle({ op: "subjects_list" })).toEqual({ error: "unavailable" });
+});
+
+it.each([
+  ["update", "rename subject", "save_failed"],
+  ["file", "trash note", "save_failed"],
+  ["update", "replace subject", "save_failed"],
+  ["file", "replace subject", "save_failed"],
+  ["file", "replace note", "save_failed"],
+  ["file", "duplicate title", "note_ambiguous"],
+  ["file", "file elsewhere", "note_in_other_subject"],
+] as const)("desktop MCP rechecks %s after a conflict (%s)", async (action, race, error) => {
+  const { notes, a, b } = await setup();
+  const { library } = notes;
+  const before = await fileNote(notes, a.id);
+  const session = desktopNoteSession(notes);
+  handles.add(session);
+  const read = library.read.bind(library);
+  const update = library.updateSubject.bind(library);
+  const file = library.setNoteSubject.bind(library);
+  const writes = vi.spyOn(library, action === "update" ? "updateSubject" : "setNoteSubject");
+  vi.spyOn(library, "read").mockImplementationOnce(async () => {
+    const stale = await read();
+    const input = { name: "Biology", color: "green", examDate: null } as const;
+    if (race === "replace subject" || race === "rename subject") {
+      const renamed = await update(before.subjects[0]!.id, { ...input, name: "Science" }, before.token, crypto.randomUUID());
+      if (race === "replace subject") await library.createSubject(input, renamed.snapshot.token, crypto.randomUUID());
+    } else if (race === "file elsewhere") {
+      const other = await library.createSubject({ ...input, name: "Art" }, before.token, crypto.randomUUID());
+      await file(b.id, { subjectId: other.subject!.id, topicId: null }, other.snapshot.token, crypto.randomUUID());
+    } else {
+      if (race !== "duplicate title") await notes.trash(b.id, b.revision);
+      if (race !== "trash note") await notes.create({ title: b.title, document, tags: [] });
+    }
+    return stale;
+  });
+  const request = action === "update"
+    ? { op: "subjects_update", subject: "Biology", color: "blue" }
+    : { op: "subjects_file_note", subject: "Biology", title: b.title };
+  expect(await session.handle(request)).toEqual({ error });
+  expect(writes).toHaveBeenCalledTimes(1);
+});
+
+it("desktop MCP replays uncertain updates and filings with the same token and operation ID", async () => {
+  const { notes, a, b } = await setup();
+  await fileNote(notes, a.id);
+  const session = desktopNoteSession(notes);
+  handles.add(session);
+  const { library } = notes;
+  const update = library.updateSubject.bind(library);
+  const file = library.setNoteSubject.bind(library);
+  const updates = vi.spyOn(library, "updateSubject").mockImplementationOnce(async (...args) => {
+    await update(...args);
+    throw new Error("lost reply");
+  });
+  const filings = vi.spyOn(library, "setNoteSubject").mockImplementationOnce(async (...args) => {
+    await file(...args);
+    throw new Error("lost reply");
+  });
+  const subject = "Biology";
+  expect(await session.handle({ op: "subjects_update", subject, color: "blue" }))
+    .toEqual({ name: subject, color: "blue", examDate: null, noteCount: 1 });
+  expect(await session.handle({ op: "subjects_file_note", subject, title: b.title }))
+    .toEqual({ subject, title: b.title, changed: true });
+  for (const spy of [updates, filings]) {
+    expect(spy).toHaveBeenCalledTimes(2);
+    expect(spy.mock.calls[1]).toEqual(spy.mock.calls[0]);
+  }
+});

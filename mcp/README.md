@@ -3,7 +3,9 @@
 This local stdio server needs Node 24.15+ and a Windows or macOS desktop build with the
 MCP bridge. It does not attach to an already running app. Use only with a
 trusted client. Enabling it lets that client save up to 100 notes directly
-in the local workspace without a prompt for each note.
+in the local workspace without a prompt for each note. It also grants access
+to subject names, colours, exam dates and live note counts, and allows the
+client to create and edit subjects and file existing notes.
 
 1. Open the intended local workspace in Notes and quit from the profile menu.
 2. Configure the client to run `node` with the absolute path to
@@ -42,10 +44,24 @@ would lose the private stdin and stdout pipes. For a debug build omit
 
 The last response should include `walk` in `backlinks`. Graph shows the same
 edge. Links accept up to 12 distinct earlier request IDs in this session.
-Reads return the title and link metadata only. No tools list, edit or delete
-existing library notes.
+`notes_read` returns only the title and link metadata for session-created notes.
 
-Retry an identical create only within the same session. A changed payload
+| Tool | Arguments |
+| --- | --- |
+| subjects_list | `{}` |
+| subjects_create | `{"name":"Biology","color":"green","examDate":"2032-02-29"}` |
+| subjects_update | `{"subject":"Biology","color":"blue","examDate":null}` |
+| subjects_file_note | `{"title":"Mirror Lake","subject":"Biology"}` |
+
+Creating the first subject upgrades the stored library format. Updates keep
+omitted fields. A null exam date clears it. Subject names are trimmed and
+case-sensitive. `subjects_file_note` can confirm whether an exact title exists
+among live notes across the whole local library, including pre-existing notes.
+It matches case and whitespace exactly, rejects ambiguous titles and never
+moves a note between subjects or changes an existing topic. No tool lists
+notes, reads note text or deletes library content.
+
+Retry an identical `notes_create` only within the same session. A changed payload
 returns `request_conflict`. On `desktop_unavailable`, check the library before
 starting over. A disconnected session loses its request IDs, and an in-flight
 write might already have committed. Run `npm test` in this folder for protocol tests.
